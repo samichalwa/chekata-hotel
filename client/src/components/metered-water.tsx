@@ -393,16 +393,17 @@ function BillsTab() {
                     : <div className="text-sm tabular-nums"><div>{b.previousReading} → {b.currentReading}</div><div className="text-muted-foreground text-xs">{m3(b.consumption)} · {b.tariffName}</div></div>}
                   <div className="text-sm tabular-nums">
                     <div>Charges <span className="font-medium">{formatKES(b.currentCharges)}</span></div>
-                    <div className="text-xs text-muted-foreground">{b.balanceBroughtForward > 0.5 ? `arrears b/f ${formatKES(b.balanceBroughtForward)} · ` : b.balanceBroughtForward < -0.5 ? `credit b/f ${formatKES(-b.balanceBroughtForward)} · ` : ""}total due {formatKES(Math.max(0, b.totalDue))}</div>
+                    {b.status === "paid" ? <div className="text-xs text-muted-foreground" data-testid={`text-bill-paid-${b.id}`}>Paid {formatKES(b.amountPaid)}</div>
+                      : <div className="text-xs text-muted-foreground">{b.balanceBroughtForward > 0.5 ? `arrears b/f ${formatKES(b.balanceBroughtForward)} · ` : b.balanceBroughtForward < -0.5 ? `credit b/f ${formatKES(-b.balanceBroughtForward)} · ` : ""}total due {formatKES(Math.max(0, b.totalDue))}</div>}
                     {b.status === "partially_paid" && <div className="text-xs">Paid {formatKES(b.amountPaid)}</div>}
                     {b.status === "cancelled" && b.cancelReason && <div className="text-xs text-muted-foreground">Cancelled: {b.cancelReason}</div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1 md:col-span-3 lg:col-span-1 lg:flex-nowrap lg:justify-end">
                     <Badge variant={st.variant} data-testid={`status-bill-${b.id}`}>{st.label}</Badge>
-                    {open && <RecordPaymentButton endpoint={`/api/water-billing/customers/${b.customerId}/record-payment`} due={b.customerBalance} guestName={`${b.customerName} (${b.accountNo})`} summary={`Account balance — applied to the oldest bill first`} invalidate={[["/api/water-billing/bills"], ["/api/water-billing/customers"], ["/api/water-billing/summary"]]} testId={`bill-${b.id}`} compact />}
+                    {open && b.status !== "paid" && <RecordPaymentButton endpoint={`/api/water-billing/customers/${b.customerId}/record-payment`} due={b.customerBalance} guestName={`${b.customerName} (${b.accountNo})`} summary={`Account balance — applied to the oldest bill first`} invalidate={[["/api/water-billing/bills"], ["/api/water-billing/customers"], ["/api/water-billing/summary"]]} testId={`bill-${b.id}`} compact />}
                     {b.documentId && b.documentToken && <Button size="icon" variant="ghost" asChild title="Open PDF"><a href={buildDocumentPdfUrl(b.documentId, b.documentToken)} target="_blank" rel="noreferrer" data-testid={`button-bill-pdf-${b.id}`}><FileText className="h-4 w-4" /></a></Button>}
-                    {open && <Button size="icon" variant="ghost" title="WhatsApp with PDF link" onClick={() => whatsapp(b)} data-testid={`button-bill-whatsapp-${b.id}`}><MessageCircle className="h-4 w-4" /></Button>}
-                    {open && <Button size="icon" variant="ghost" title="Resend email + SMS" disabled={resend.isPending} onClick={() => resend.mutate(b)} data-testid={`button-bill-resend-${b.id}`}><Send className="h-4 w-4" /></Button>}
+                    {open && b.status !== "paid" && <Button size="icon" variant="ghost" title="WhatsApp with PDF link" onClick={() => whatsapp(b)} data-testid={`button-bill-whatsapp-${b.id}`}><MessageCircle className="h-4 w-4" /></Button>}
+                    {open && b.status !== "paid" && <Button size="icon" variant="ghost" title="Resend email + SMS" disabled={resend.isPending} onClick={() => resend.mutate(b)} data-testid={`button-bill-resend-${b.id}`}><Send className="h-4 w-4" /></Button>}
                     {open && <Button size="icon" variant="ghost" title={b.kind === "penalty" ? "Waive penalty" : "Cancel bill"} onClick={() => { setCancel(b); setReason(""); }} data-testid={`button-bill-cancel-${b.id}`}><Ban className="h-4 w-4" /></Button>}
                   </div>
                 </div>
