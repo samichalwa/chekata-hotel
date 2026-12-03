@@ -331,7 +331,7 @@ function BillsTab() {
   const { toast } = useToast();
   const { data: me } = useCurrentUser();
   const [month, setMonth] = useState("");
-  const [status, setStatus] = useState("current");
+  const [status, setStatus] = useState("open"); // paid bills are archived: shown only under "Paid (archived)"
   const [search, setSearch] = useState("");
   const [cancel, setCancel] = useState<Bill | null>(null);
   const [reason, setReason] = useState("");
@@ -364,7 +364,7 @@ function BillsTab() {
         <div className="space-y-1.5"><Label htmlFor="wbl-month">Month</Label><Input id="wbl-month" type="month" className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="input-bills-month" /></div>
         <div className="space-y-1.5"><Label>Status</Label>
           <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-48" data-testid="select-bills-status"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="current">All except cancelled</SelectItem><SelectItem value="all">All incl. cancelled</SelectItem><SelectItem value="open">Unpaid / part paid</SelectItem><SelectItem value="paid">Paid</SelectItem><SelectItem value="cancelled">Cancelled</SelectItem></SelectContent></Select></div>
+            <SelectContent><SelectItem value="open">Unpaid / part paid</SelectItem><SelectItem value="paid">Paid (archived)</SelectItem><SelectItem value="cancelled">Cancelled</SelectItem><SelectItem value="current">All except cancelled</SelectItem><SelectItem value="all">All incl. cancelled</SelectItem></SelectContent></Select></div>
         <div className="space-y-1.5 flex-1 min-w-[10rem]"><Label htmlFor="wbl-search">Search</Label><Input id="wbl-search" placeholder="Name, account, bill or meter no." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-bills-search" /></div>
         {month && <Button variant="ghost" size="sm" onClick={() => setMonth("")}>All months</Button>}
       </Card>
@@ -375,7 +375,7 @@ function BillsTab() {
         <Button variant="outline" asChild data-testid="button-water-report"><a href={`/api/water-billing/report/excel?from=${from}&to=${to}`}><FileSpreadsheet className="h-4 w-4 mr-1" />Download .xlsx</a></Button>
       </Card>
       {isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card> : shown.length === 0 ? (
-        <Card className="p-8 text-center text-sm text-muted-foreground">No bills{month ? ` for ${monthLabel(month)}` : ""} yet. Enter readings in the Readings tab, then press Raise bills.</Card>
+        <Card className="p-8 text-center text-sm text-muted-foreground">{status === "open" ? `No unpaid bills${month ? ` for ${monthLabel(month)}` : ""}. Paid bills are under Status → Paid (archived).` : `No bills${month ? ` for ${monthLabel(month)}` : ""} yet. Enter readings in the Readings tab, then press Raise bills.`}</Card>
       ) : (
         <div className="space-y-2">
           {shown.map((b) => {
