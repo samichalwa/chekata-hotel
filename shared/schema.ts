@@ -586,6 +586,7 @@ export const settings = pgTable("settings", {
   dailyReportEnabled: integer("daily_report_enabled").notNull().default(0),
   dailyReportTime: text("daily_report_time").notNull().default("21:00"), // HH:MM, Africa/Nairobi
   dailyReportEmails: text("daily_report_emails"), // comma-separated
+  officeAlertEmails: text("office_alert_emails"), // comma-separated: emailed whenever staff send payments/readings to the office
   dailyReportSmsPhones: text("daily_report_sms_phones"), // comma-separated; SMS carries a PDF link
   dailyReportWhatsappPhone: text("daily_report_whatsapp_phone"), // prefills the WhatsApp share button
   dailyReportPush: integer("daily_report_push").notNull().default(1), // push to users with the dashboard module

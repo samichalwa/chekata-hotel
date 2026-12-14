@@ -246,6 +246,15 @@ export function startMeterAutoBillingSchedule(log: (m: string) => void) {
 }
 
 // ---------------- Routes ----------------
+/** In-app + push to the office, and an email to Settings → Office alerts, when a reader saves readings. */
+async function readingsAlert(moduleKey: "water-sales" | "tenants", kind: string, lines: string[], req: Request, linkPath: string) {
+  if (!lines.length) return;
+  const { officeAlert } = await import("./director");
+  await officeAlert(moduleKey, { category: "system", title: `${kind} readings sent by ${who(req)}: ${lines.length} meter${lines.length === 1 ? "" : "s"}`,
+    body: lines.length <= 3 ? lines.join(" · ") : `${lines.slice(0, 3).join(" · ")} · +${lines.length - 3} more`, linkPath, lines },
+    { excludeUserId: Number((req as any).user?.id), base: baseUrl(req) });
+}
+
 export function registerMeterReadingRoutes(app: Express) {
   const M = requireModule("meter-readings");
   const ANY = requireAnyModule(["meter-readings", "water-sales", "tenants"]);
@@ -262,7 +271,7 @@ export function registerMeterReadingRoutes(app: Express) {
   });
   app.post("/api/meter-reader/payment-claims", M, async (req, res) => {
     try {
-      const r = await submitWaterPaymentClaim(Number(req.body?.customerId), String(req.body?.message ?? ""), readerName(req));
+      const r = await submitWaterPaymentClaim(Number(req.body?.customerId), String(req.body?.message ?? ""), readerName(req), { excludeUserId: Number((req as any).user?.id), base: baseUrl(req) });
       res.status(201).json({ ...r, checks: r.checks.filter((x: any) => x.key !== "balance") });
     } catch (e: any) { res.status(e?.status ?? 400).json({ error: e?.message ?? "Failed" }); }
   });
@@ -328,7 +337,16 @@ export function registerMeterReadingRoutes(app: Express) {
     })));
   });
   app.put("/api/meter-reader/water", M, async (req, res) => {
-    try { res.json(await saveWaterReadings(req.body, who(req))); } catch (e) { fail(res, e); }
+    try {
+      const since = Date.now();
+      const out = await saveWaterReadings(req.body, who(req));
+      if (out.saved > 0) {
+        const rows = await sql`SELECT c.name, c.account_no, r.previous_reading, r.current_reading, r.consumption, r.reading_date FROM water_readings r JOIN water_customers c ON c.id = r.customer_id
+          WHERE r.recorded_by = ${who(req)} AND r.updated_at >= ${since} ORDER BY c.name` as any[];
+        void readingsAlert("water-sales", "Water", rows.map((x) => `${x.name} (${x.account_no}): ${n(x.previous_reading)} → ${n(x.current_reading)} = ${n(x.consumption)} m³ (read ${x.reading_date})`), req, "/water-sales");
+      }
+      res.json(out);
+    } catch (e) { fail(res, e); }
   });
 
   // Electricity meters (tenant leases with an electricity rate) — units only.
@@ -339,7 +357,16 @@ export function registerMeterReadingRoutes(app: Express) {
       reading: r.reading ? { ...r.reading, awaitingStaff: false } : null })));
   });
   app.put("/api/meter-reader/electricity", M, async (req, res) => {
-    try { res.json(await saveElectricityReadings(req.body, who(req))); } catch (e) { fail(res, e); }
+    try {
+      const since = Date.now();
+      const out = await saveElectricityReadings(req.body, who(req));
+      if (out.saved > 0) {
+        const rows = await sql`SELECT t.name, s.shop_number, l.id AS lease_id, m.start_reading, m.end_reading, m.consumption, m.reading_date FROM meter_readings m JOIN tenancy_leases l ON l.id = m.lease_id
+          JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id WHERE m.recorded_by = ${who(req)} AND m.updated_at >= ${since} ORDER BY t.name` as any[];
+        void readingsAlert("tenants", "Electricity", rows.map((x) => `${x.name} (Shop ${x.shop_number ?? x.lease_id}): ${n(x.start_reading)} → ${n(x.end_reading)} = ${n(x.consumption)} units (read ${x.reading_date})`), req, "/tenants");
+      }
+      res.json(out);
+    } catch (e) { fail(res, e); }
   });
 
   app.post("/api/meter-reader/scan", M, async (req, res) => {

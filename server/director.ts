@@ -543,6 +543,26 @@ export async function notifyUserByFullName(fullName: string, input: NotifyInput)
   }
 }
 
+// Something sent to the office (meter readings, pasted payments): in-app + push to the module's users,
+// and an email to Settings → Office alerts. Never throws.
+export async function officeAlert(moduleKey: ModuleKey, input: NotifyInput & { lines?: string[] }, opts: { excludeUserId?: number; base?: string } = {}): Promise<void> {
+  try {
+    await notifyModuleUsers(moduleKey, input, opts.excludeUserId);
+    const settings = await storage.getSettings() as any;
+    const to = String(settings.officeAlertEmails ?? "").split(/[,;\n]/).map((x: string) => x.trim()).filter(Boolean);
+    if (!to.length) return;
+    const { sendTransactionalEmail } = await import("./email");
+    const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
+    const link = opts.base && input.linkPath ? `${opts.base}/#${input.linkPath}` : null;
+    const html = `<p><b>${esc(input.title)}</b></p>${input.body && !input.lines?.length ? `<p>${esc(input.body)}</p>` : ""}`
+      + (input.lines?.length ? `<ul>${input.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : "")
+      + (link ? `<p><a href="${link}">Open in CHAIMS</a></p>` : "");
+    for (const addr of to) await sendTransactionalEmail({ settings, to: addr, subject: input.title, html }).catch(() => null);
+  } catch (err) {
+    console.error("[office-alert] failed:", err);
+  }
+}
+
 function currentUserId(req: Request): number {
   return Number((req as any).user?.id);
 }

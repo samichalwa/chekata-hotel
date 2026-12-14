@@ -240,7 +240,7 @@ const claimOut = (r: any) => ({ id: r.id, customerId: r.customer_id, customerNam
   submittedBy: r.submitted_by, submittedAt: Number(r.submitted_at), reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at === null ? null : Number(r.reviewed_at), reviewNote: r.review_note, postedAmount: r.posted_amount === null ? null : n(r.posted_amount) });
 
 /** Meter reader: submit a pasted message for a water customer. */
-export async function submitWaterPaymentClaim(customerId: number, message: string, by: string) {
+export async function submitWaterPaymentClaim(customerId: number, message: string, by: string, alert: { excludeUserId?: number; base?: string } = {}) {
   const text = String(message ?? "").trim().slice(0, 1500);
   if (!text) throw new HttpError(400, "Paste the M-Pesa or bank message.");
   const [c] = await sql`SELECT * FROM water_customers WHERE id = ${customerId}` as any[];
@@ -257,9 +257,10 @@ export async function submitWaterPaymentClaim(customerId: number, message: strin
       ON CONFLICT (payment_reference) DO NOTHING RETURNING *` as any[];
     if (!row) throw new HttpError(409, duplicateRefMessage(p.code, "a water payment sent to the office for checking"));
     const warn = r.checks.filter((x) => !x.ok).length;
-    const { notifyModuleUsers } = await import("./director");
-    void notifyModuleUsers("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kes(n(p.amount))}`,
-      body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales" });
+    const { officeAlert } = await import("./director");
+    void officeAlert("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kes(n(p.amount))}`,
+      body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales",
+      lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kes(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok).map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
     return claimOut({ ...row, name: c.name, account_no: c.account_no });
   } finally { if (k) inFlight.delete(k); }
 }

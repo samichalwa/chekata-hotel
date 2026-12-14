@@ -23,6 +23,7 @@ import { useCurrentUser } from "@/hooks/use-auth";
 import type { Settings, Tax, SafeUser, ModuleKey, Staff } from "@shared/schema";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_CATEGORY_GROUPS } from "@shared/schema";
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
+import { OfficeAlertsCard } from "@/components/office-alerts-settings";
 import { ReceiptPostingSettingsTab } from "@/components/receipt-posting-settings";
 import { OnlineBookingSettingsTab } from "@/components/online-booking-settings";
 import { CompanyInfoSettingsTab } from "@/components/company-info-settings";
@@ -966,6 +967,7 @@ export default function SettingsPage() {
         </TabsList>
         <TabsContent value="hotel" className="pt-4">
           <HotelEmailTab />
+          {currentUser?.isAdmin && <OfficeAlertsCard />}
         </TabsContent>
         <TabsContent value="taxes" className="pt-4">
           <TaxesTab />
