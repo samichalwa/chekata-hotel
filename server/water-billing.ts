@@ -256,11 +256,11 @@ export async function submitWaterPaymentClaim(customerId: number, message: strin
       VALUES (${customerId}, ${text}, ${p.code}, ${p.amount}, ${p.paidAt}, ${p.counterpartyName}, ${p.recipient}, ${p.account}, ${JSON.stringify(r.checks)}, 'pending', ${by}, ${Date.now()})
       ON CONFLICT (payment_reference) DO NOTHING RETURNING *` as any[];
     if (!row) throw new HttpError(409, duplicateRefMessage(p.code, "a water payment sent to the office for checking"));
-    const warn = r.checks.filter((x) => !x.ok).length;
+    const warn = r.checks.filter((x) => !x.ok && x.key !== "balance").length; // over the balance is fine: the rest goes to deposit/advance
     const { officeAlert } = await import("./director");
     void officeAlert("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kes(n(p.amount))}`,
       body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales",
-      lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kes(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok).map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
+      lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kes(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok && x.key !== "balance").map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
     return claimOut({ ...row, name: c.name, account_no: c.account_no });
   } finally { if (k) inFlight.delete(k); }
 }
