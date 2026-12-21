@@ -792,7 +792,7 @@ export async function applyDisconnectNotices(base: string) {
     const balance = await balanceOf(customerId);
     const left = r2(held - applied);
     const required = await depositRequired(customerId, months);
-    const topUp = Math.max(0, Math.round(required - left));
+    const topUp = Math.max(0, r2(required - left));
     const bf = bills.map((b) => b.bill_number).join(", ");
     const payBy = day > 1 ? ordinal(day - 1) : "1st";
     const parts = [
