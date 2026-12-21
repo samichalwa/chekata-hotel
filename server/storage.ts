@@ -1427,6 +1427,9 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     deposit_applied REAL NOT NULL DEFAULT 0, deposit_left REAL NOT NULL DEFAULT 0, deposit_required REAL NOT NULL DEFAULT 0,
     top_up REAL NOT NULL DEFAULT 0, balance_after REAL NOT NULL DEFAULT 0, payment_id INTEGER, journal_entry_id INTEGER,
     sms_status TEXT, email_status TEXT, created_at BIGINT NOT NULL)`;
+  // Pump operator alerts: when "do not pump" was sent, and when "you can pump again" followed the payment.
+  await ensureColumn("water_disconnect_notices", "pump_stop_at", "BIGINT");
+  await ensureColumn("water_disconnect_notices", "pump_resume_at", "BIGINT");
   await sql`CREATE TABLE IF NOT EXISTS sms_log (
     id SERIAL PRIMARY KEY, created_at BIGINT NOT NULL, recipient TEXT, phone TEXT, message TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'Other',
     status TEXT NOT NULL, error TEXT, provider_status TEXT, cost TEXT, message_id TEXT)`;

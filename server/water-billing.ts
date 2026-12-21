@@ -20,9 +20,11 @@ import { readMeterPhoto, normSerial } from "./meter-vision";
 import { calcWaterCharge, calcWaterChargeStep, consumptionOf, validateTariff, normalizeBands, monthLabel, type WaterBand } from "@shared/water-billing";
 import { firstName } from "@shared/names";
 import { recordWaterDeposit, depositShortfall } from "./water-deposits";
+import { notifyModuleUsers } from "./director";
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const ordinal = (d: number) => `${d}${d % 100 >= 11 && d % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][d % 10] ?? "th")}`;
 const kes = (v: number) => `KES ${Math.round(v).toLocaleString("en-KE")}`;
 /** Exact amount: shows cents only when there are any (KES 77.50, KES 50). */
 const kesExact = (v: number) => `KES ${(Math.round(v * 100) / 100).toLocaleString("en-KE", { minimumFractionDigits: Number.isInteger(Math.round(v * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -93,7 +95,7 @@ async function issueBillDocument(bill: any, customer: any) {
       recipientName: customer.name, recipientEmail: customer.email || null, issueDate: prettyDate(bill.bill_date),
       lineItems: [{ label: charge.daily ? "Daily late payment penalty" : "Late payment penalty", detail: penaltyDetail(charge), amount: n(bill.current_charges) }],
       totalAmount: n(bill.current_charges), amountPaid: 0, balance: Math.max(0, n(bill.total_due)), broughtForward: n(bill.balance_brought_forward),
-      notes: `Late payment penalty on water bill ${charge.forBillNumber} · Account ${customer.account_no}${customer.meter_number ? ` · Meter ${customer.meter_number}` : ""}. Please pay ${kes(Math.max(0, n(bill.total_due)))} now to clear your water account.`,
+      notes: `Late payment penalty on water bill ${charge.forBillNumber} · Account ${customer.account_no}${customer.meter_number ? ` · Meter ${customer.meter_number}` : ""}. Please pay ${kesExact(Math.max(0, n(bill.total_due)))} now to clear your water account.`,
     });
   }
   const [photo] = await sql`SELECT photo_url, photo_meter_verified, reading_date FROM water_readings WHERE id = ${bill.reading_id}` as any[];
@@ -106,12 +108,12 @@ async function issueBillDocument(bill: any, customer: any) {
     meterPhotoCaption: photo?.photo_url ? `Meter ${customer.meter_number ?? ""} read ${prettyDate(photo.reading_date)}: ${bill.current_reading} m³${photo.photo_meter_verified === 0 ? " (meter number not readable in the photo)" : ""}.` : undefined,
     notes: [
       `Water bill for ${monthLabel(bill.period_month)}${photo?.reading_date ? ` (meter read ${prettyDate(photo.reading_date)})` : ""} · Account ${customer.account_no}${customer.meter_number ? ` · Meter ${customer.meter_number}` : ""}${customer.location ? ` · ${customer.location}` : ""}.`,
-      `Please pay ${kes(Math.max(0, n(bill.total_due)))} by ${prettyDate(bill.due_date)}${Math.abs(bf) > 0.5 ? ` (this month's charges ${bf > 0 ? "plus arrears" : "less credit"} brought forward)` : ""}.`,
+      `Please pay ${kesExact(Math.max(0, n(bill.total_due)))} by ${prettyDate(bill.due_date)}${Math.abs(bf) > 0.5 ? ` (this month's charges ${bf > 0 ? "plus arrears" : "less credit"} brought forward)` : ""}.`,
     ].filter(Boolean).join(" "),
   });
 }
 
-const penaltyDetail = (ch: any) => `${ch.daily ? "daily " : ""}${n(ch.percent)}% of ${kes(n(ch.base))} unpaid on bill ${ch.forBillNumber} (due ${prettyDate(ch.forDueDate)}${ch.daysLate ? `, ${ch.daysLate} days late` : ""})${ch.catchUp ? ` for ${prettyDate(ch.forDay)}, held while a payment was checked and then rejected` : ""}`;
+const penaltyDetail = (ch: any) => `${ch.daily ? "daily " : ""}${n(ch.percent)}% of ${kesExact(n(ch.base))} unpaid on bill ${ch.forBillNumber} (due ${prettyDate(ch.forDueDate)}${ch.daysLate ? `, ${ch.daysLate} days late` : ""})${ch.catchUp ? ` for ${prettyDate(ch.forDay)}, held while a payment was checked and then rejected` : ""}`;
 const payText = (settings: any, customer: any) => settings.mpesaNumber
   ? settings.mpesaPaymentType === "paybill" ? ` Pay via M-Pesa Paybill ${settings.mpesaNumber}, Acc ${settings.mpesaAccountNumber || customer.account_no}.` : settings.mpesaPaymentType === "phone" ? ` Pay via M-Pesa to ${settings.mpesaNumber}.` : ` Pay via M-Pesa Till ${settings.mpesaNumber}.`
   : "";
@@ -119,10 +121,10 @@ function billSms(settings: any, bill: any, customer: any, pdfUrl: string | null)
   const pay = payText(settings, customer);
   if (bill.kind === "penalty") {
     const ch = JSON.parse(bill.charge_json);
-    return `Dear ${firstName(customer.name)}, a late payment penalty of ${kes(n(bill.current_charges))} (${penaltyDetail(ch)}) has been added to your ${settings.hotelName || "The Chekata"} water account ${customer.account_no}. Total due ${kes(Math.max(0, n(bill.total_due)))}.${pay}${pdfUrl ? ` Invoice: ${pdfUrl}` : ""}`;
+    return `Dear ${firstName(customer.name)}, a late payment penalty of ${kesExact(n(bill.current_charges))} (${penaltyDetail(ch)}) has been added to your ${settings.hotelName || "The Chekata"} water account ${customer.account_no}. Total due ${kesExact(Math.max(0, n(bill.total_due)))}.${pay}${pdfUrl ? ` Invoice: ${pdfUrl}` : ""}`;
   }
   const bf = n(bill.balance_brought_forward);
-  return `Dear ${firstName(customer.name)}, your ${settings.hotelName || "The Chekata"} water bill ${bill.bill_number} for ${monthLabel(bill.period_month)}${bill.reading_date ? ` (meter read ${prettyDate(bill.reading_date)})` : ""}: ${fmtM3(n(bill.consumption))}, ${kes(n(bill.current_charges))}.${Math.abs(bf) > 0.5 ? ` ${bf > 0 ? "Arrears" : "Credit"} ${kes(Math.abs(bf))}.` : ""} Total due ${kes(Math.max(0, n(bill.total_due)))} by ${prettyDate(bill.due_date)}.${pay}${pdfUrl ? ` Bill: ${pdfUrl}` : ""}`;
+  return `Dear ${firstName(customer.name)}, your ${settings.hotelName || "The Chekata"} water bill ${bill.bill_number} for ${monthLabel(bill.period_month)}${bill.reading_date ? ` (meter read ${prettyDate(bill.reading_date)})` : ""}: ${fmtM3(n(bill.consumption))}, ${kesExact(n(bill.current_charges))}.${Math.abs(bf) > 0.5 ? ` ${bf > 0 ? "Arrears" : "Credit"} ${kesExact(Math.abs(bf))}.` : ""} Total due ${kesExact(Math.max(0, n(bill.total_due)))} by ${prettyDate(bill.due_date)}.${pay}${pdfUrl ? ` Bill: ${pdfUrl}` : ""}`;
 }
 
 /** Applies payments oldest-bill-first and rewrites each bill's amount_paid/status. */
@@ -136,6 +138,19 @@ async function reallocate(customerId: number) {
     const status = paid >= due - 0.01 ? "paid" : paid > 0.01 ? "partially_paid" : "unpaid";
     await sql`UPDATE water_bills SET amount_paid = ${paid}, status = ${status} WHERE id = ${b.id}`;
   }
+  await pumpResumeCheck(customerId);
+}
+
+/** Once a customer the pump operator was told to stop has cleared the balance, tell them they can pump again (once). */
+async function pumpResumeCheck(customerId: number) {
+  try {
+    const [w] = await sql`SELECT 1 FROM water_disconnect_notices WHERE customer_id = ${customerId} AND pump_stop_at IS NOT NULL AND pump_resume_at IS NULL LIMIT 1` as any[];
+    if (!w || (await balanceOf(customerId)) > 0.5) return;
+    const done = await sql`UPDATE water_disconnect_notices SET pump_resume_at = ${Date.now()} WHERE customer_id = ${customerId} AND pump_stop_at IS NOT NULL AND pump_resume_at IS NULL RETURNING id` as any[];
+    if (!done.length) return;
+    const [c] = await sql`SELECT name, account_no FROM water_customers WHERE id = ${customerId}` as any[];
+    await notifyModuleUsers("meter-readings", { category: "water", title: `You can pump water to ${c?.name ?? "this customer"} again`, body: `${c?.account_no ?? ""} has paid the overdue water bill.`, linkPath: "/meter-readings" });
+  } catch (e) { console.error("[water] pump resume alert failed:", e); }
 }
 
 // ---------- payments ----------
@@ -153,7 +168,7 @@ export async function postWaterPayment(o: { customerId: number; amount: number; 
     const reference = String(o.reference ?? "").trim().toUpperCase() || null;
     if (!o.allowAdvance && !(due > 0.004)) throw new HttpError(409, "This account has nothing to pay.");
     if (!(amount > 0)) throw new HttpError(400, "Enter the amount received.");
-    if (!o.allowAdvance && amount > due + 0.5) throw new HttpError(400, `That is more than the balance of ${kes(due)}.`);
+    if (!o.allowAdvance && amount > due + 0.5) throw new HttpError(400, `That is more than the balance of ${kesExact(due)}.`);
     if (!["cash", "mpesa", "card", "bank_transfer"].includes(method)) throw new HttpError(400, "Choose how the customer paid.");
     if (method === "mpesa" && !reference) throw new HttpError(400, "Enter the M-Pesa code.");
     if (reference) {
@@ -180,11 +195,11 @@ export async function postWaterPayment(o: { customerId: number; amount: number; 
       recipientName: c.name, recipientEmail: c.email || null, issueDate: prettyDate(today()),
       lineItems: [...alloc.map((a) => ({ label: `Payment towards water bill ${a.billNumber}`, amount: a.amount })), ...(advance > 0.004 ? [{ label: "Advance payment (credit on account)", amount: advance }] : [])],
       totalAmount: Math.max(0, due), amountPaid: amount, balance: Math.max(0, balance), paymentAmount: amount, paymentMethod: method, paymentReference: reference,
-      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${balance > 0.5 ? `Remaining balance: ${kes(balance)}.` : balance < -0.5 ? `Credit on account: ${kes(-balance)}, used on your next bill.` : "Account fully paid."}`,
+      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${balance > 0.5 ? `Remaining balance: ${kesExact(balance)}.` : balance < -0.5 ? `Credit on account: ${kesExact(-balance)}, used on your next bill.` : "Account fully paid."}`,
     }).catch(() => null) : null;
     if (c.phone) {
       const settings = await storage.getSettings();
-      void sendSms({ source: "Water payment", settings, to: c.phone, message: `Hi ${firstName(c.name)}, payment received for your water account ${c.account_no}: ${kes(amount)}${reference ? ` (${reference})` : ""}. ${balance > 0.5 ? `Balance: ${kes(balance)}.` : balance < -0.5 ? `Credit on account: ${kes(-balance)}.` : "Paid in full."} Thank you.` }).catch(() => null);
+      void sendSms({ source: "Water payment", settings, to: c.phone, message: `Hi ${firstName(c.name)}, payment received for your water account ${c.account_no}: ${kesExact(amount)}${reference ? ` (${reference})` : ""}. ${balance > 0.5 ? `Balance: ${kesExact(balance)}.` : balance < -0.5 ? `Credit on account: ${kesExact(-balance)}.` : "Paid in full."} Thank you.` }).catch(() => null);
     }
     return { ok: true, paymentId: Number(p.id), amount, balance, allocation: alloc, _document: doc ? { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken } : null };
   } finally { if (lock) inFlight.delete(lock); }
@@ -208,7 +223,7 @@ export async function checkPaymentMessage(message: string, customer: any, exclud
   const checks: ClaimCheck[] = [];
   const add = (key: string, label: string, ok: boolean, detail: string, block = false) => checks.push({ key, label, ok, block: !ok && block, detail });
   add("code", viaMpesa ? "M-Pesa code" : "Bank reference", !!ref && (!p.code || MPESA_CODE_RE.test(p.code)), ref ? `${ref}${viaMpesa ? "" : " (bank transfer)"}` : "No M-Pesa code or bank reference found in the message", true);
-  add("amount", "Amount", p.amount != null && p.amount > 0, p.amount != null ? kes(p.amount) : "No amount found in the message", true);
+  add("amount", "Amount", p.amount != null && p.amount > 0, p.amount != null ? kesExact(p.amount) : "No amount found in the message", true);
   if (ref) {
     const used = await findReferenceUse(ref, excludeClaimId ? { table: "water_payment_claims", id: excludeClaimId } : {});
     add("unused", "Code not used before", !used, used ? `Already used on ${used}` : "Not used anywhere in the system", true);
@@ -227,7 +242,7 @@ export async function checkPaymentMessage(message: string, customer: any, exclud
   add("recipient", "Paid to us", toUs, p.direction === "received" ? `Received by the business${p.counterpartyName ? ` from ${p.counterpartyName}` : ""}${p.account ? ` · account ${p.account}${accountOk ? "" : " (not one of our accounts)"}` : ""}` : `${p.recipient ?? "Recipient not found"}${p.account ? ` · account ${p.account}` : ""}`);
   if (customer) {
     const due = await balanceOf(Number(customer.id));
-    if (p.amount != null) add("balance", "Within balance", p.amount <= due + 0.5, `Balance ${kes(due)}${p.amount > due + 0.5 ? ` — the message is ${kes(p.amount - due)} more` : ""}`);
+    if (p.amount != null) add("balance", "Within balance", p.amount <= due + 0.5, `Balance ${kesExact(due)}${p.amount > due + 0.5 ? ` — the message is ${kesExact(p.amount - due)} more` : ""}`);
   }
   return { parsed: { ...p, code: ref }, method: viaMpesa ? "mpesa" : "bank_transfer", checks, blocked: checks.filter((c) => c.block) };
 }
@@ -258,9 +273,9 @@ export async function submitWaterPaymentClaim(customerId: number, message: strin
     if (!row) throw new HttpError(409, duplicateRefMessage(p.code, "a water payment sent to the office for checking"));
     const warn = r.checks.filter((x) => !x.ok && x.key !== "balance").length; // over the balance is fine: the rest goes to deposit/advance
     const { officeAlert } = await import("./director");
-    void officeAlert("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kes(n(p.amount))}`,
+    void officeAlert("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kesExact(n(p.amount))}`,
       body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales",
-      lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kes(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok && x.key !== "balance").map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
+      lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kesExact(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok && x.key !== "balance").map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
     return claimOut({ ...row, name: c.name, account_no: c.account_no });
   } finally { if (k) inFlight.delete(k); }
 }
@@ -335,10 +350,10 @@ async function statementPdf(st: NonNullable<Awaited<ReturnType<typeof statement>
   y += 10;
   if (y > 720) { doc.addPage(); y = 48; }
   doc.font("Helvetica").fontSize(9.5).fillColor(dark);
-  doc.text(`Total billed: ${kes(st.totalBilled)}`, 300, y, { width: 247, align: "right" });
-  doc.text(`Total paid: ${kes(st.totalPaid)}`, 300, y + 15, { width: 247, align: "right" });
+  doc.text(`Total billed: ${kesExact(st.totalBilled)}`, 300, y, { width: 247, align: "right" });
+  doc.text(`Total paid: ${kesExact(st.totalPaid)}`, 300, y + 15, { width: 247, align: "right" });
   doc.font("Helvetica-Bold").fontSize(11).fillColor(st.balance > 0.5 ? brand : dark)
-    .text(st.balance >= -0.5 ? `Balance due: ${kes(Math.max(0, st.balance))}` : `In credit: ${kes(-st.balance)}`, 300, y + 32, { width: 247, align: "right" });
+    .text(st.balance >= -0.5 ? `Balance due: ${kesExact(Math.max(0, st.balance))}` : `In credit: ${kesExact(-st.balance)}`, 300, y + 32, { width: 247, align: "right" });
   doc.font("Helvetica").fontSize(8).fillColor(muted).text("All amounts in Kenya Shillings (KES), tax inclusive.", 48, y + 36, { width: 240 });
   doc.end();
   return done;
@@ -779,10 +794,15 @@ export async function applyDisconnectNotices(base: string) {
     const required = await depositRequired(customerId, months);
     const topUp = Math.max(0, Math.round(required - left));
     const bf = bills.map((b) => b.bill_number).join(", ");
-    const message = `Dear ${firstName(c.name)}, your ${hotel} water account ${c.account_no} is overdue (bill ${bf}, due ${prettyDate(bills[0].due_date)}).`
-      + (applied > 0.5 ? ` Your deposit of ${kes(applied)} has been applied to the unpaid bill.` : "")
-      + (balance > 0.5 ? ` Balance still owing: ${kes(balance)}.` : " Your bill is now cleared.")
-      + ` Your water supply is now due for disconnection. To stay connected${balance > 0.5 ? `, pay the balance and` : ","} reinstate your deposit${topUp > 0 ? ` of ${kes(topUp)}` : ""} (${months} months' average consumption${left > 0.5 && required > 0 ? ` is ${kes(required)}; you still hold ${kes(left)}` : ""}).${payText(s, c)}`;
+    const payBy = day > 1 ? ordinal(day - 1) : "1st";
+    const parts = [
+      `Dear ${firstName(c.name)}, your ${hotel} water account ${c.account_no} is overdue (bill ${bf}, due ${prettyDate(bills[0].due_date)}).`,
+      applied > 0.5 ? (balance > 0.5 ? `Your deposit of ${kesExact(applied)} has been applied to the bill.` : `Your deposit of ${kesExact(applied)} has been applied and your bill is now cleared.`) : (balance > 0.5 ? "" : "Your bill is now cleared."),
+      balance > 0.5 ? `Balance still owing: ${kesExact(balance)}. Water will not be pumped to you until this balance is paid.` : "",
+      `Paying your water bill on time is your obligation and does not depend on reminders. From now on each month's bill must be paid by the ${payBy} of the following month, or pumping stops.`,
+      topUp > 0 ? (left > 0.5 ? `Please also top up your deposit by ${kesExact(topUp)} to ${kesExact(required)} (${months} months' average consumption).` : `Please also pay a deposit of ${kesExact(required)} (${months} months' average consumption).`) : "",
+    ].filter(Boolean);
+    const message = parts.join(" ") + payText(s, c);
     let sms = "skipped", email = "skipped";
     if (c.phone) {
       const r = await sendSms({ source: "Water disconnection notice", settings: s, to: c.phone, message }).catch((e: any) => ({ ok: false, error: e?.message }));
@@ -794,15 +814,18 @@ export async function applyDisconnectNotices(base: string) {
         const pdf = await statementPdf(st!);
         const r = await sendTransactionalEmail({ settings: s, to: c.email, toName: c.name, subject: `Water account ${c.account_no}: due for disconnection`,
           html: `<p>Dear ${firstName(c.name)},</p><p>Your ${hotel} water account <b>${c.account_no}</b> is overdue (bill ${bf}, due ${prettyDate(bills[0].due_date)}).</p>`
-            + (applied > 0.5 ? `<p>Your deposit of <b>${kes(applied)}</b> has been applied to the unpaid bill.</p>` : "")
-            + `<p>${balance > 0.5 ? `Balance still owing: <b>${kes(balance)}</b>.` : "Your bill is now cleared."}</p>`
-            + `<p>Your water supply is now <b>due for disconnection</b>. To stay connected${balance > 0.5 ? ", pay the balance and" : ","} reinstate your deposit${topUp > 0 ? ` of <b>${kes(topUp)}</b>` : ""} (${months} months' average consumption${left > 0.5 && required > 0 ? ` is ${kes(required)}; you still hold ${kes(left)}` : ""}).</p>`
+            + parts.slice(1).map((t) => `<p>${t}</p>`).join("")
             + `${payText(s, c) ? `<p>${payText(s, c).trim()}</p>` : ""}<p>Your statement is attached.</p><p>${hotel}</p>`,
           attachment: { filename: `Water-statement-${c.account_no}-${date}.pdf`, content: pdf } });
         email = r.ok ? "sent" : `failed: ${(r as any).error ?? ""}`;
       } catch (e: any) { email = `failed: ${e?.message ?? e}`; }
     }
-    for (const id of claimed) await sql`UPDATE water_disconnect_notices SET deposit_applied = ${applied}, deposit_left = ${left}, deposit_required = ${required}, top_up = ${topUp},
+    let pumpStopAt: number | null = null;
+    if (balance > 0.5) {
+      await notifyModuleUsers("meter-readings", { category: "water", title: `Do not pump water to ${c.name}`, body: `${c.account_no} owes ${kesExact(balance)}. Do not pump until the bill is paid. You'll get an alert when it is.`, linkPath: "/meter-readings" });
+      pumpStopAt = Date.now();
+    }
+    for (const id of claimed) await sql`UPDATE water_disconnect_notices SET pump_stop_at = ${pumpStopAt}, deposit_applied = ${applied}, deposit_left = ${left}, deposit_required = ${required}, top_up = ${topUp},
       balance_after = ${balance}, payment_id = ${paymentId}, journal_entry_id = ${journalId}, sms_status = ${sms}, email_status = ${email} WHERE id = ${id}`;
     out.push({ customerId, customer: c.name, applied, balance, required, topUp, sms, email });
   }
@@ -821,11 +844,13 @@ export async function sendWaterReminders(base: string, penalties: Awaited<Return
   for (const b of open) { const k = Number(b.customer_id); byCustomer.set(k, [...(byCustomer.get(k) ?? []), b]); }
   const pct = n(s.waterPenaltyPercent ?? 5), grace = Number(s.waterPenaltyGraceDays ?? 10), penaltyOn = Number(s.waterPenaltyEnabled ?? 1) === 1 && pct > 0;
   const paused = await pendingClaimCustomers();
+  const noticedToday = new Set((await sql`SELECT DISTINCT customer_id FROM water_disconnect_notices WHERE run_date = ${date} AND sms_status IS NOT NULL` as any[]).map((r) => Number(r.customer_id)));
   const results: { customerId: number; customer: string; balance: number; sms: string; email: string }[] = [];
   for (const [customerId, bills] of Array.from(byCustomer)) {
     const balance = bal.get(customerId)?.balance ?? 0;
     if (balance <= 0.5) continue; // settled (or in credit): reminders stop
     if (paused.has(customerId)) continue; // a pasted M-Pesa payment is waiting for the office to confirm
+    if (noticedToday.has(customerId)) continue; // got the disconnection notice today: one message a day
     const newToday = [...penalties.filter((p) => p.customerId === customerId),
       ...bills.filter((b) => b.kind === "penalty" && b.bill_date === date && !penalties.some((p) => p.billNumber === b.bill_number))
         .map((b) => { const ch = JSON.parse(b.charge_json || "{}"); return { amount: n(b.current_charges), percent: n(ch.percent), daily: !!ch.daily, forBillNumber: ch.forBillNumber ?? b.bill_number }; })];
@@ -846,7 +871,7 @@ export async function sendWaterReminders(base: string, penalties: Awaited<Return
       ? `${kesExact(billOwed)} + late payment penalty ${kesExact(penaltyOwed)} = ${kesExact(balance)} owed`
       : `${kesExact(balance)} owed${overdue > 0.5 ? "" : `, due ${prettyDate(oldest.due_date)}`}`;
     const [dn] = await sql`SELECT x.deposit_applied, x.top_up FROM water_disconnect_notices x JOIN water_bills b ON b.id = x.bill_id WHERE x.customer_id = ${customerId} AND b.status IN ('unpaid', 'partially_paid') ORDER BY x.id DESC LIMIT 1` as any[];
-    const depositText = dn ? `${n(dn.deposit_applied) > 0.5 ? ` Your deposit of ${kesExact(n(dn.deposit_applied))} has been used to clear your pending bill.` : ""}${n(dn.top_up) > 0.5 ? ` Please reinstate your deposit of ${kesExact(n(dn.top_up))}.` : ""}` : "";
+    const depositText = dn ? `${n(dn.deposit_applied) > 0.5 ? ` Your deposit of ${kesExact(n(dn.deposit_applied))} has been applied to your pending bill.` : ""}${n(dn.top_up) > 0.5 ? ` Please reinstate your deposit of ${kesExact(n(dn.top_up))}.` : ""}` : "";
     const message = `Dear ${firstName(c.name)}, your ${hotel} water account ${c.account_no}: ${owedText}.${depositText}${payText(s, c)}${link ? ` Bill: ${link}` : ""}`;
     let sms = "skipped", email = "skipped";
     if (Number(s.waterReminderSms ?? 1) === 1 && c.phone) {
@@ -857,7 +882,7 @@ export async function sendWaterReminders(base: string, penalties: Awaited<Return
       try {
         const st = await statement(customerId);
         const pdf = await statementPdf(st!);
-        const rows = bills.map((b) => `<tr><td style="padding:4px 10px 4px 0">${b.bill_number}</td><td style="padding:4px 10px 4px 0">${b.kind === "penalty" ? "Late payment penalty" : `Water bill ${monthLabel(b.period_month)}`}</td><td style="padding:4px 10px 4px 0">Due ${prettyDate(b.due_date)}</td><td style="padding:4px 0;text-align:right">${kes(unpaid(b))}</td></tr>`).join("");
+        const rows = bills.map((b) => `<tr><td style="padding:4px 10px 4px 0">${b.bill_number}</td><td style="padding:4px 10px 4px 0">${b.kind === "penalty" ? "Late payment penalty" : `Water bill ${monthLabel(b.period_month)}`}</td><td style="padding:4px 10px 4px 0">Due ${prettyDate(b.due_date)}</td><td style="padding:4px 0;text-align:right">${kesExact(unpaid(b))}</td></tr>`).join("");
         const r = await sendTransactionalEmail({ settings: s, to: c.email, toName: c.name, subject: `Water account ${c.account_no}: ${kesExact(balance)} owed`,
           html: `<p>Dear ${firstName(c.name)},</p><p>Your ${hotel} water account <b>${c.account_no}</b>: <b>${owedText}</b>.</p>${depositText ? `<p>${depositText.trim()}</p>` : ""}<table style="border-collapse:collapse;font-size:14px">${rows}</table><p>${payText(s, c).trim()}</p><p>Your statement is attached.</p><p>${hotel}</p>`,
           attachment: { filename: `Water-statement-${c.account_no}-${date}.pdf`, content: pdf } });
@@ -890,7 +915,7 @@ export async function runWaterDaily(base: string, opts: { reminders: boolean }) 
       const days = list.map((p) => p.forDay).sort();
       const [bal] = await sql`SELECT total_due FROM water_bills WHERE id = ${last.bill.id}` as any[];
       const message = list.length === 1 ? billSms(s, last.bill, c, last.pdfUrl)
-        : `Dear ${firstName(c.name)}, late payment penalties of ${kes(total)} (${new Set(days).size === 1 ? `for ${prettyDate(days[0])}` : `${new Set(days).size} days, ${prettyDate(days[0])} to ${prettyDate(days[days.length - 1])}`}, on bill${new Set(list.map((p) => p.forBillNumber)).size > 1 ? "s" : ""} ${Array.from(new Set(list.map((p) => p.forBillNumber))).join(", ")}) have been added to your ${s.hotelName || "The Chekata"} water account ${c.account_no}${list.some((p) => p.catchUp) ? ", including days held while your payment was checked and then rejected" : ""}. Total due ${kes(Math.max(0, n(bal?.total_due ?? last.bill.total_due)))}.${payText(s, c)}${last.pdfUrl ? ` Invoice: ${last.pdfUrl}` : ""}`;
+        : `Dear ${firstName(c.name)}, late payment penalties of ${kesExact(total)} (${new Set(days).size === 1 ? `for ${prettyDate(days[0])}` : `${new Set(days).size} days, ${prettyDate(days[0])} to ${prettyDate(days[days.length - 1])}`}, on bill${new Set(list.map((p) => p.forBillNumber)).size > 1 ? "s" : ""} ${Array.from(new Set(list.map((p) => p.forBillNumber))).join(", ")}) have been added to your ${s.hotelName || "The Chekata"} water account ${c.account_no}${list.some((p) => p.catchUp) ? ", including days held while your payment was checked and then rejected" : ""}. Total due ${kesExact(Math.max(0, n(bal?.total_due ?? last.bill.total_due)))}.${payText(s, c)}${last.pdfUrl ? ` Invoice: ${last.pdfUrl}` : ""}`;
       const r = await sendSms({ source: "Water bill", settings: s, to: c.phone, message }).catch((e: any) => ({ ok: false, error: e?.message }));
       sms = r.ok ? "sent" : `failed: ${(r as any).error ?? ""}`;
     }
@@ -1225,7 +1250,7 @@ export function registerWaterBillingRoutes(app: Express) {
     const due = await balanceOf(a.customerId);
     const shortfall = await depositShortfall(a.customerId);
     if (!(a.amount > 0)) throw new HttpError(400, "Enter the amount received.");
-    if (a.cap > 0 && a.amount > a.cap + 0.5) throw new HttpError(400, `That is more than the message amount of ${kes(a.cap)}.`);
+    if (a.cap > 0 && a.amount > a.cap + 0.5) throw new HttpError(400, `That is more than the message amount of ${kesExact(a.cap)}.`);
     // 1) pending bills, 2) deposit still to reinstate, 3) the rest stays on the account as an advance.
     const billPart = r2(Math.min(a.amount, Math.max(0, due)));
     const depositPart = r2(Math.min(a.amount - billPart, Math.max(0, shortfall)));
@@ -1260,7 +1285,7 @@ export function registerWaterBillingRoutes(app: Express) {
       if (!mine) return res.status(409).json({ error: "Someone else is confirming this payment." });
       try {
         const { due, out, deposit, advance } = await postBillsThenDeposit({ customerId, amount, cap: n(cl.amount), method: isMpesaMessage(cl.raw_message) ? "mpesa" : "bank_transfer", reference: cl.payment_reference, by: who(req), claimId: id, paidAt: cl.paid_at, base: baseUrl(req) });
-        const note = [String(req.body?.note ?? "").trim(), deposit ? `${kes(deposit.amount)} to deposit` : ""].filter(Boolean).join(" · ") || null;
+        const note = [String(req.body?.note ?? "").trim(), deposit ? `${kesExact(deposit.amount)} to deposit` : ""].filter(Boolean).join(" · ") || null;
         await sql`UPDATE water_payment_claims SET status = 'confirmed', customer_id = ${customerId}, reviewed_by = ${who(req)}, reviewed_at = ${Date.now()}, payment_id = ${out?.paymentId ?? null}, posted_amount = ${r2((out?.amount ?? 0) + (deposit?.amount ?? 0))},
           review_note = ${note} WHERE id = ${id}`;
         res.json({ ...(out ?? { ok: true, amount: 0, balance: due }), depositAmount: deposit?.amount ?? 0, depositTotal: deposit?.total ?? null, advance });
@@ -1325,7 +1350,7 @@ export function registerWaterBillingRoutes(app: Express) {
       claimId = Number(row.id);
       const { due, out, deposit, advance } = await postBillsThenDeposit({ customerId, amount, cap: n(p.amount), method: r.method, reference: p.code!, by: who(req), claimId, paidAt: p.paidAt, base: baseUrl(req) });
       await sql`UPDATE water_payment_claims SET status = 'confirmed', reviewed_by = ${who(req)}, reviewed_at = ${Date.now()}, payment_id = ${out?.paymentId ?? null}, posted_amount = ${r2((out?.amount ?? 0) + (deposit?.amount ?? 0))},
-        review_note = ${deposit ? `Pasted and posted by the office · ${kes(deposit.amount)} to deposit` : "Pasted and posted by the office"} WHERE id = ${claimId}`;
+        review_note = ${deposit ? `Pasted and posted by the office · ${kesExact(deposit.amount)} to deposit` : "Pasted and posted by the office"} WHERE id = ${claimId}`;
       res.status(201).json({ ...(out ?? { ok: true, amount: 0, balance: due }), reference: p.code, depositAmount: deposit?.amount ?? 0, depositTotal: deposit?.total ?? null, advance });
     } catch (e: any) {
       if (claimId) await sql`DELETE FROM water_payment_claims WHERE id = ${claimId} AND status = 'posting'`.catch(() => null);
