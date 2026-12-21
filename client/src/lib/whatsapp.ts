@@ -1,3 +1,4 @@
+import { tidyGreeting } from "@shared/names";
 // Click-to-send WhatsApp helper. No API key, account, or approval needed —
 // wa.me opens WhatsApp (app or web) with the message pre-filled; staff still
 // taps Send themselves. Good enough for guests paying by M-Pesa where we
@@ -30,7 +31,7 @@ export function buildWhatsAppLink(
 ): string | null {
   const normalized = normalizeKenyanPhone(phone);
   if (!normalized) return null;
-  const text = environment === "test" ? `TEST COMPANY — ${message}` : message;
+  const text = environment === "test" ? `TEST COMPANY — ${tidyGreeting(message)}` : tidyGreeting(message);
   return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
 }
 

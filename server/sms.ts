@@ -2,6 +2,7 @@ import type { Settings } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
 import { logTestMessage } from "./test-environment";
 import { sql } from "./storage";
+import { tidyGreeting } from "@shared/names";
 
 export interface SendSmsInput {
   settings: Settings;
@@ -18,6 +19,7 @@ type CoreResult = SendSmsResult & { phone?: string | null; cost?: string | null;
 
 /** Every SMS the system tries to send is recorded in sms_log (Settings → SMS log). Logging never blocks or fails a send. */
 export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
+  input = { ...input, message: tidyGreeting(input.message) };
   let r: CoreResult;
   try { r = await sendSmsCore(input); } catch (e: any) { r = { ok: false, error: e?.message ?? "SMS failed" }; }
   try {

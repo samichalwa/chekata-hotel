@@ -1,5 +1,6 @@
 import type { Settings } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
+import { tidyGreeting } from "@shared/names";
 import { logTestMessage } from "./test-environment";
 
 export interface SendEmailInput {
@@ -20,7 +21,8 @@ export interface SendEmailResult {
 // as a plain HTTPS fetch call so no native dependencies are required — this
 // keeps the app portable to shared/cPanel hosting.
 export async function sendTransactionalEmail(input: SendEmailInput): Promise<SendEmailResult> {
-  const { settings, to, toName, subject, html, attachment } = input;
+  const { settings, to, toName, subject, attachment } = input;
+  const html = tidyGreeting(input.html);
 
   // Test environment: never actually send. Log the attempt and report
   // success back to the caller so PDFs still get generated/attached and
