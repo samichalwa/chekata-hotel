@@ -56,10 +56,10 @@ export function WifiSettingsCard() {
         {field("wifiStaffDevices", "Staff devices", { type: "number", min: "1", max: "10" })}
         {field("wifiGuestDevices", "Hotel guest devices", { type: "number", min: "1", max: "10" })}
         {field("wifiGuestEndTime", "Guest access ends on check-out day at", { placeholder: "11:00" })}
-        {field("wifiNetworkName", "Wi-Fi network name", { placeholder: "e.g. Chekata Guest" })}
+        {field("wifiNetworkName", "Wi-Fi network name", { placeholder: "e.g. Chekata WiFi" })}
         <div className="col-span-2">{field("wifiPortalUrl", "Login page address", { placeholder: "e.g. http://wifi.thechekata.com/login" })}</div>
       </div>
-      {bad ? <p className="text-xs text-destructive">{bad}</p> : <p className="text-xs text-muted-foreground">The login page address is printed in the table QR codes and sent in the voucher SMS.</p>}
+      {bad ? <p className="text-xs text-destructive">{bad}</p> : <p className="text-xs text-muted-foreground">The login page address is printed in the table QR codes.</p>}
       <Button size="sm" disabled={!dirty || !!bad || save.isPending} onClick={() => save.mutate()} data-testid="button-save-wifi-settings"><Save className="h-4 w-4 mr-1" />{save.isPending ? "Saving…" : "Save"}</Button>
     </Card>
   );
