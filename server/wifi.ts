@@ -315,7 +315,8 @@ export function registerWifiRoutes(app: Express) {
       } catch (e: any) { console.warn(`[wifi] receipt for voucher ${v.id}: ${e?.message ?? e}`); }
 
       const net = st.wifiNetworkName ? ` "${st.wifiNetworkName}"` : "";
-      const message = `Hi ${firstName(customerName)}, your Chekata Wi-Fi voucher is ${code} for ${dataMb.toLocaleString("en-KE")} MB. Connect to the${net} Wi-Fi, choose Voucher and sign in with this code and your phone number. Use it within ${hoursText(hours)} of first sign-in.`;
+      const portal = String(st.wifiPortalUrl ?? "").trim(); // Settings → Hotel & Email → Wi-Fi hotspot → Login page address
+      const message = `Hi ${firstName(customerName)}, your Chekata Wi-Fi voucher is ${code} for ${dataMb.toLocaleString("en-KE")} MB. Connect to the${net} Wi-Fi${portal ? `, open ${portal}` : ""}, choose Voucher and sign in with this code and your phone number. Use it within ${hoursText(hours)} of first sign-in.`;
       let smsStatus = "not sent";
       if (b.sendSms !== false) {
         const r = await sendSms({ settings: st, to: `0${ph}`, message, source: "Wi-Fi voucher" });
