@@ -26,7 +26,7 @@ import { calcWaterCharge, calcWaterChargeStep, consumptionOf, validateTariff, mo
 import { firstName } from "@shared/names";
 
 type Tariff = { id: number; name: string; bands: WaterBand[]; serviceCharge: number; minimumCharge: number; active: number; notes: string | null; customers?: number };
-type Customer = { id: number; accountNo: string; name: string; phone: string | null; email: string | null; location: string | null; meterNumber: string | null; tariffId: number; tariffName: string | null; openingReading: number; connectionDate: string | null; status: "active" | "disconnected"; depositAmount: number; depositPosted?: number; disconnectNotice?: { date: string; topUp: number } | null; depositToReinstate?: number; depositReference: string | null; depositDate: string | null; notes: string | null; lastReading: number | null; lastMonth: string | null; balance: number };
+type Customer = { noticeDate?: string | null; id: number; accountNo: string; name: string; phone: string | null; email: string | null; location: string | null; meterNumber: string | null; tariffId: number; tariffName: string | null; openingReading: number; connectionDate: string | null; status: "active" | "disconnected"; depositAmount: number; depositPosted?: number; disconnectNotice?: { date: string; topUp: number } | null; depositToReinstate?: number; depositReference: string | null; depositDate: string | null; notes: string | null; lastReading: number | null; lastMonth: string | null; balance: number };
 type ReadingRow = { customerId: number; accountNo: string; name: string; location: string | null; meterNumber: string | null; status: string; tariff: { name: string; bands: WaterBand[]; serviceCharge: number; minimumCharge: number }; previousReading: number; laterMonth: string | null; lastReadingDate?: string | null;
   monthBilled: { used: number; charged: number; bills: number };
   history: { id: number; readingDate: string; currentReading: number; consumption: number; meterReplaced: boolean; billId: number | null; billNumber: string | null; billStatus: string | null; billAmount: number | null }[];
@@ -499,6 +499,16 @@ function CustomersTab() {
   const { toast } = useToast();
   const [edit, setEdit] = useState<Customer | "new" | null>(null);
   const [stmt, setStmt] = useState<Customer | null>(null);
+  const { data: me } = useCurrentUser();
+  const noticeWhatsApp = async (c: Customer) => {
+    const w = window.open("", "_blank"); // opened on the tap so the browser doesn't block it
+    try {
+      const r = await (await apiRequest("GET", `/api/water-billing/customers/${c.id}/notice-whatsapp`)).json();
+      const link = buildWhatsAppLink(r.phone, r.text, me?.environment);
+      if (!link) { w?.close(); toast({ title: "No valid phone number on this customer", variant: "destructive" }); return; }
+      if (w) w.location.href = link; else window.location.href = link;
+    } catch (e) { w?.close(); toast({ title: "Couldn't open WhatsApp", description: errMsg(e), variant: "destructive" }); }
+  };
   const [dep, setDep] = useState<Customer | null>(null);
   const [search, setSearch] = useState("");
   const [del, setDel] = useState<Customer | null>(null);
@@ -534,6 +544,7 @@ function CustomersTab() {
                   <div className="flex justify-end flex-wrap gap-1">
                     <RecordPaymentButton endpoint={`/api/water-billing/customers/${c.id}/record-payment`} due={c.balance} guestName={`${c.name} (${c.accountNo})`} summary="Account balance — applied to the oldest bill first" invalidate={[["/api/water-billing/bills"], ["/api/water-billing/customers"], ["/api/water-billing/summary"]]} testId={`wc-${c.id}`} compact />
                     <Button size="sm" variant="outline" title="Deposit" onClick={() => setDep(c)} data-testid={`button-deposit-${c.id}`}><PiggyBank className="h-4 w-4 mr-1" />Deposit</Button>
+                    {c.noticeDate && <Button size="icon" variant="ghost" title="WhatsApp overdue notice with bill PDF" onClick={() => noticeWhatsApp(c)} data-testid={`button-notice-whatsapp-${c.id}`}><MessageCircle className="h-4 w-4" /></Button>}
                     <Button size="icon" variant="ghost" title="Statement" onClick={() => setStmt(c)} data-testid={`button-statement-${c.id}`}><FileText className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" title="Edit" onClick={() => setEdit(c)} data-testid={`button-edit-customer-${c.id}`}><Pencil className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" title="Delete" onClick={() => setDel(c)} data-testid={`button-delete-customer-${c.id}`}><Trash2 className="h-4 w-4" /></Button>

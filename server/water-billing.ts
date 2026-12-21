@@ -724,6 +724,19 @@ async function depositRequired(customerId: number, months: number) {
   return Math.round(rows.reduce((t, r) => t + n(r.current_charges), 0) / rows.length * months);
 }
 
+/** The overdue-notice wording, shared by the SMS, the email and the WhatsApp message. */
+function noticeParts(o: { hotel: string; c: any; bf: string; dueDate: string; applied: number; balance: number; left: number; required: number; topUp: number; months: number; day: number }) {
+  const { hotel, c, bf, dueDate, applied, balance, left, required, topUp, months, day } = o;
+  const payBy = day > 1 ? ordinal(day - 1) : "1st";
+  return [
+      `Dear ${firstName(c.name)}, your ${hotel} water account ${c.account_no} is overdue (bill ${bf}, due ${prettyDate(dueDate)}).`,
+      applied > 0.5 ? (balance > 0.5 ? `Your deposit of ${kesExact(applied)} has been applied to the bill.` : `Your deposit of ${kesExact(applied)} has been applied and your bill is now cleared.`) : (balance > 0.5 ? "" : "Your bill is now cleared."),
+      balance > 0.5 ? `Balance still owing: ${kesExact(balance)}. Water will not be pumped to you until this balance is paid.` : "",
+      `Paying your water bill on time is your obligation and does not depend on reminders. From now on each month's bill must be paid by the ${payBy} of the following month, or pumping stops.`,
+      topUp > 0 ? (left > 0.5 ? `Please also top up your deposit by ${kesExact(topUp)} to ${kesExact(required)} (${months} months' average consumption).` : `Please also pay a deposit of ${kesExact(required)} (${months} months' average consumption).`) : "",
+  ].filter(Boolean);
+}
+
 /**
  * On the disconnection day (default the 25th of the month after the bill month) a still-unpaid bill
  * triggers, once per bill: the deposit held is applied to the unpaid balance (Dr deposits held, Cr water
@@ -794,14 +807,7 @@ export async function applyDisconnectNotices(base: string) {
     const required = await depositRequired(customerId, months);
     const topUp = Math.max(0, r2(required - left));
     const bf = bills.map((b) => b.bill_number).join(", ");
-    const payBy = day > 1 ? ordinal(day - 1) : "1st";
-    const parts = [
-      `Dear ${firstName(c.name)}, your ${hotel} water account ${c.account_no} is overdue (bill ${bf}, due ${prettyDate(bills[0].due_date)}).`,
-      applied > 0.5 ? (balance > 0.5 ? `Your deposit of ${kesExact(applied)} has been applied to the bill.` : `Your deposit of ${kesExact(applied)} has been applied and your bill is now cleared.`) : (balance > 0.5 ? "" : "Your bill is now cleared."),
-      balance > 0.5 ? `Balance still owing: ${kesExact(balance)}. Water will not be pumped to you until this balance is paid.` : "",
-      `Paying your water bill on time is your obligation and does not depend on reminders. From now on each month's bill must be paid by the ${payBy} of the following month, or pumping stops.`,
-      topUp > 0 ? (left > 0.5 ? `Please also top up your deposit by ${kesExact(topUp)} to ${kesExact(required)} (${months} months' average consumption).` : `Please also pay a deposit of ${kesExact(required)} (${months} months' average consumption).`) : "",
-    ].filter(Boolean);
+    const parts = noticeParts({ hotel, c, bf, dueDate: bills[0].due_date, applied, balance, left, required, topUp, months, day });
     const message = parts.join(" ") + payText(s, c);
     let sms = "skipped", email = "skipped";
     if (c.phone) {
@@ -1035,8 +1041,30 @@ export function registerWaterBillingRoutes(app: Express) {
     res.json(rows.map((c) => ({ id: c.id, accountNo: c.account_no, name: c.name, phone: c.phone, email: c.email, location: c.location, meterNumber: c.meter_number,
       tariffId: c.tariff_id, tariffName: c.tariff_name, openingReading: n(c.opening_reading), connectionDate: c.connection_date, status: c.status,
       depositAmount: n(c.deposit_amount), depositPosted: n(c.deposit_posted), disconnectNotice: c.cut_notice ? { date: c.cut_notice.run_date, topUp: n(c.cut_notice.top_up) } : null,
-      depositToReinstate: c.last_notice && n(c.last_notice.deposit_required) > n(c.deposit_amount) + 0.5 ? r2(n(c.last_notice.deposit_required) - n(c.deposit_amount)) : 0, depositReference: c.deposit_reference, depositDate: c.deposit_date, notes: c.notes,
+      depositToReinstate: c.last_notice && n(c.last_notice.deposit_required) > n(c.deposit_amount) + 0.5 ? r2(n(c.last_notice.deposit_required) - n(c.deposit_amount)) : 0, noticeDate: c.last_notice?.run_date ?? null, depositReference: c.deposit_reference, depositDate: c.deposit_date, notes: c.notes,
       lastReading: c.last_reading === null ? null : n(c.last_reading), lastMonth: c.last_month, balance: bal.get(Number(c.id))?.balance ?? 0 })));
+  });
+  // The latest overdue notice as a WhatsApp message (click-to-send), with the bill PDF link.
+  app.get("/api/water-billing/customers/:id/notice-whatsapp", W, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const s = await storage.getSettings() as any;
+      const [c] = await sql`SELECT * FROM water_customers WHERE id = ${id}` as any[];
+      if (!c) return res.status(404).json({ error: "Customer not found" });
+      const [last] = await sql`SELECT run_date FROM water_disconnect_notices WHERE customer_id = ${id} ORDER BY id DESC LIMIT 1` as any[];
+      if (!last) return res.status(404).json({ error: "No overdue notice has been sent to this customer" });
+      const rows = await sql`SELECT n.*, b.bill_number, b.due_date,
+          (SELECT d.id FROM documents d WHERE d.category = 'water_bill' AND d.source_id = b.id AND d.doc_type = 'invoice' ORDER BY d.id DESC LIMIT 1) AS doc_id,
+          (SELECT d.public_token FROM documents d WHERE d.category = 'water_bill' AND d.source_id = b.id AND d.doc_type = 'invoice' ORDER BY d.id DESC LIMIT 1) AS doc_token
+        FROM water_disconnect_notices n JOIN water_bills b ON b.id = n.bill_id WHERE n.customer_id = ${id} AND n.run_date = ${last.run_date} ORDER BY b.id` as any[];
+      const f = rows[0];
+      const months = Math.max(1, Number(s.waterDepositMonths ?? 3)), day = Math.max(1, Number(s.waterDisconnectDay ?? 25));
+      const parts = noticeParts({ hotel: s.hotelName || "The Chekata", c, bf: rows.map((r) => r.bill_number).join(", "), dueDate: f.due_date,
+        applied: n(f.deposit_applied), balance: n(f.balance_after), left: n(f.deposit_left), required: n(f.deposit_required), topUp: n(f.top_up), months, day });
+      const docs = rows.filter((r) => r.doc_id && r.doc_token).map((r) => `${baseUrl(req)}/api/public/documents/${r.doc_id}/pdf?token=${r.doc_token}`);
+      const text = parts.join(" ") + payText(s, c) + (docs.length ? `\n\nView/download your bill (PDF): ${docs.join(" ")}` : "");
+      res.json({ phone: c.phone, text, date: last.run_date });
+    } catch (e) { fail(res, e); }
   });
   app.post("/api/water-billing/customers", W, async (req, res) => {
     try {
