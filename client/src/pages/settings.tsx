@@ -24,6 +24,7 @@ import type { Settings, Tax, SafeUser, ModuleKey, Staff } from "@shared/schema";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_CATEGORY_GROUPS } from "@shared/schema";
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
 import { OfficeAlertsCard } from "@/components/office-alerts-settings";
+import { WifiSettingsCard } from "@/components/wifi-settings";
 import { ReceiptPostingSettingsTab } from "@/components/receipt-posting-settings";
 import { OnlineBookingSettingsTab } from "@/components/online-booking-settings";
 import { CompanyInfoSettingsTab } from "@/components/company-info-settings";
@@ -968,6 +969,7 @@ export default function SettingsPage() {
         <TabsContent value="hotel" className="pt-4">
           <HotelEmailTab />
           {currentUser?.isAdmin && <OfficeAlertsCard />}
+          {currentUser?.isAdmin && <WifiSettingsCard />}
         </TabsContent>
         <TabsContent value="taxes" className="pt-4">
           <TaxesTab />

@@ -35,6 +35,7 @@ const SOURCES: { table: string; label: string }[] = [
   { table: "water_deposits", label: "a water meter deposit" },
   { table: "water_payment_claims", label: "a water payment sent to the office for checking" },
   { table: "table_reservations", label: "a table reservation" },
+  { table: "wifi_vouchers", label: "a Wi-Fi voucher sale" },
 ];
 
 /** Returns a human description of where the reference was already used, or null when it is free. */

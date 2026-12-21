@@ -26,8 +26,8 @@ const TZ = 3 * 3600_000;
 const nairobiDate = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10);
 export const nairobiToday = () => nairobiDate(Date.now());
 const parse = (j: unknown): any => { try { return JSON.parse(String(j || "{}")); } catch { return {}; } };
-const LINK: Record<string, string> = { accommodation: "/accommodation", facility: "/facilities", movie: "/movie-room", bar: "/bar-restaurant", restaurant: "/bar-restaurant", tenancy: "/tenants", water: "/water-sales", water_bill: "/water-sales" };
-const STREAM: Record<string, string> = { accommodation: "Accommodation", facility: "Conference & facilities", movie: "Movie room", bar: "Bar", restaurant: "Restaurant", tenancy: "Shop rent & electricity", water: "Water sales", water_bill: "Metered water bills" };
+const LINK: Record<string, string> = { accommodation: "/accommodation", facility: "/facilities", movie: "/movie-room", bar: "/bar-restaurant", restaurant: "/bar-restaurant", tenancy: "/tenants", water: "/water-sales", water_bill: "/water-sales", wifi: "/wifi" };
+const STREAM: Record<string, string> = { accommodation: "Accommodation", facility: "Conference & facilities", movie: "Movie room", bar: "Bar", restaurant: "Restaurant", tenancy: "Shop rent & electricity", water: "Water sales", water_bill: "Metered water bills", wifi: "Wi-Fi hotspot vouchers" };
 
 function result(group: string, id: string, title: string, description: string, items: CheckItem[], level: "warn" | "fail", okText: string, badText: (k: number) => string): CheckResult {
   return { id, group, title, description, status: items.length ? level : "pass", count: items.length, summary: items.length ? badText(items.length) : okText, items: items.slice(0, MAX_ITEMS) };

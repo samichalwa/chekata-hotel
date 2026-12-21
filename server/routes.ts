@@ -1,5 +1,6 @@
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerWaterBillingRoutes } from "./water-billing";
+import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
 import { registerWaterDepositRoutes } from "./water-deposits";
@@ -292,6 +293,7 @@ export async function registerRoutes(
   registerPublicDailyReportRoute(app);
   registerPublicBookingRoutes(app);
   registerShpmsPublicRoutes(app);
+  registerWifiRadiusRoutes(app);
 
   // ---------- Everything below requires a signed-in, active user ----------
   app.use("/api", requireAuth);
@@ -3567,6 +3569,7 @@ export async function registerRoutes(
 
   // ---------- Owner / Director briefing + in-app notifications ----------
   registerWaterBillingRoutes(app);
+  registerWifiRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);
   registerWaterDepositRoutes(app);

@@ -16,6 +16,7 @@ export const RECEIPT_CATEGORIES = [
   { key: "water", label: "Water sales" },
   { key: "water_bill", label: "Metered water bills" },
   { key: "tenancy", label: "Shop rent & electricity" },
+  { key: "wifi", label: "Wi-Fi hotspot vouchers" },
 ] as const;
 
 export interface ReceiptPostingConfig {

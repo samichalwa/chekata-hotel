@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+<title>The Chekata Hotel — Wi-Fi</title>
+<!-- MikroTik hotspot login page. Upload this folder (login.html + img/) to the router's hotspot
+     directory; md5.js is the router's own default file. The user name and password built below are
+     checked by FreeRADIUS against CHAIMS (see server/wifi.ts for the format). -->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#16120e;color:#2a2118;
+    background-image:radial-gradient(ellipse at top,#3a2c1d 0%,#16120e 70%);display:flex;justify-content:center;padding:16px}
+  .wrap{width:100%;max-width:420px}
+  .card{background:#fbf7f1;border-radius:18px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  .logo{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover}
+  .body{padding:18px 18px 20px}
+  @media (max-width:360px){h1{font-size:16px!important}.tab{font-size:11px!important}}
+  h1{font-size:18px;margin:0 0 4px;text-align:center;color:#3b2c1a;letter-spacing:.3px}
+  .sub{font-size:13px;text-align:center;color:#7a6650;margin:0 0 14px}
+  .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px}
+  .tab{border:1px solid #d9c9b2;background:#fff;border-radius:10px;padding:9px 2px;font-size:12px;line-height:1.2;font-weight:600;color:#5a4630;cursor:pointer;text-align:center}
+  .tab.on{background:#8a6420;border-color:#8a6420;color:#fff}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 5px;color:#4a3a28}
+  input{width:100%;font-size:16px;padding:11px 12px;border:1px solid #d3c2a8;border-radius:10px;background:#fff;color:#2a2118}
+  input:focus{outline:2px solid #b88a35;border-color:#b88a35}
+  .hint{font-size:12px;color:#857159;margin:5px 0 0}
+  .btn{width:100%;margin-top:16px;padding:13px;font-size:16px;font-weight:700;border:0;border-radius:12px;color:#fff;cursor:pointer;
+    background:linear-gradient(180deg,#a87a2a,#7d5716)}
+  .err{background:#fdecea;color:#8a1c12;border:1px solid #f1b7b0;border-radius:10px;padding:10px 12px;font-size:13.5px;margin-bottom:12px}
+  .pane{display:none}.pane.on{display:block}
+  .fixed{font-size:13px;background:#f3ebdf;border-radius:10px;padding:9px 12px;margin-top:10px}
+  .foot{text-align:center;font-size:12px;color:#bfae96;margin:14px 0 4px}
+</style>
+</head>
+<body>
+$(if chap-id)
+<form name="sendin" action="$(link-login-only)" method="post" style="display:none">
+  <input type="hidden" name="username">
+  <input type="hidden" name="password">
+  <input type="hidden" name="dst" value="$(link-orig)">
+  <input type="hidden" name="popup" value="true">
+</form>
+<script src="/md5.js"></script>
+$(endif)
+<div class="wrap">
+  <div class="card">
+    <img class="logo" src="img/chekata-logo.jpg" alt="The Chekata Hotel">
+    <div class="body">
+      <h1>Welcome to The Chekata Wi&#8209;Fi</h1>
+      <p class="sub">Choose how you're staying with us today.</p>
+      $(if error)<div class="err" id="err">$(error)</div>$(endif)
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" data-k="G">Hotel guest</button>
+        <button type="button" class="tab" data-k="P">Patron</button>
+        <button type="button" class="tab" data-k="S">Staff</button>
+        <button type="button" class="tab" data-k="V">Voucher</button>
+      </div>
+      <form name="login" action="$(link-login-only)" method="post" onsubmit="return go()">
+        <input type="hidden" name="username">
+        <input type="hidden" name="password">
+        <input type="hidden" name="dst" value="$(link-orig)">
+        <input type="hidden" name="popup" value="true">
+
+        <div class="pane" id="pane-G">
+          <label for="g-last">Last name (as on your booking)</label>
+          <input id="g-last" autocomplete="family-name" autocapitalize="words">
+          <label for="g-room">Room number</label>
+          <input id="g-room" autocapitalize="characters">
+          <p class="hint">Works until your check-out day.</p>
+        </div>
+
+        <div class="pane" id="pane-P">
+          <label for="p-phone">Phone number (the one on your bill)</label>
+          <input id="p-phone" type="tel" inputmode="tel" placeholder="07…" autocomplete="tel">
+          <div id="p-fixed" class="fixed" style="display:none"></div>
+          <div id="p-code-wrap">
+            <label for="p-code">Table code</label>
+            <input id="p-code" autocapitalize="characters" placeholder="On the card on your table">
+          </div>
+          <p class="hint">Give your waiter your phone number with your order.</p>
+        </div>
+
+        <div class="pane" id="pane-S">
+          <label for="s-last">Last name</label>
+          <input id="s-last" autocomplete="family-name" autocapitalize="words">
+          <label for="s-id">National ID number</label>
+          <input id="s-id" inputmode="numeric">
+        </div>
+
+        <div class="pane" id="pane-V">
+          <label for="v-code">Voucher code</label>
+          <input id="v-code" autocapitalize="characters" placeholder="From your SMS or slip">
+          <label for="v-phone">Phone number</label>
+          <input id="v-phone" type="tel" inputmode="tel" placeholder="07…" autocomplete="tel">
+          <p class="hint">Buy a voucher at reception or the bar.</p>
+        </div>
+
+        <button class="btn" type="submit">Connect</button>
+      </form>
+    </div>
+  </div>
+  <p class="foot">The Chekata Hotel · Stay. Dine. Meet.</p>
+</div>
+<script>
+(function(){
+  var kind = "G";
+  var q = {}; (location.search || "").replace(/^\?/, "").split("&").forEach(function(p){ var a = p.split("="); if (a[0]) q[decodeURIComponent(a[0])] = decodeURIComponent((a[1] || "").replace(/\+/g, " ")); });
+  var table = (q.t || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  function el(id){ return document.getElementById(id); }
+  function pick(k){
+    kind = k;
+    var tabs = document.querySelectorAll(".tab");
+    for (var i = 0; i < tabs.length; i++) tabs[i].className = "tab" + (tabs[i].getAttribute("data-k") === k ? " on" : "");
+    ["G","P","S","V"].forEach(function(x){ el("pane-" + x).className = "pane" + (x === k ? " on" : ""); });
+    try { localStorage.setItem("chekata-wifi-kind", k); } catch (e) {}
+  }
+  var tabs = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabs.length; i++) tabs[i].onclick = function(){ pick(this.getAttribute("data-k")); var e = el("err"); if (e) e.style.display = "none"; };
+  if (table) { el("p-fixed").style.display = "block"; el("p-fixed").innerHTML = "Table code: <b>" + table + "</b>"; el("p-code-wrap").style.display = "none"; }
+  var saved = ""; try { saved = localStorage.getItem("chekata-wifi-kind") || ""; } catch (e) {}
+  pick(table ? "P" : (/^[GPSV]$/.test(saved) ? saved : "G"));
+
+  var last = function(v){ v = String(v || "").trim().split(/\s+/); return v[v.length - 1].toLowerCase().replace(/[^a-z]/g, ""); };
+  var phone9 = function(v){ var d = String(v || "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; };
+  var code = function(v){ return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+  function stop(msg){ var e = el("err"); if (!e) { e = document.createElement("div"); e.id = "err"; e.className = "err"; var t = document.querySelector(".tabs"); t.parentNode.insertBefore(e, t); } e.style.display = "block"; e.textContent = msg; return false; }
+
+  window.go = function(){
+    var u = "", p = "";
+    if (kind === "G") {
+      p = last(el("g-last").value); var r = code(el("g-room").value).toLowerCase();
+      if (!p || !r) return stop("Enter your last name and room number.");
+      u = "G-" + r;
+    } else if (kind === "P") {
+      p = phone9(el("p-phone").value); var t = table || code(el("p-code").value);
+      if (!p) return stop("Enter your phone number.");
+      if (!t) return stop("Enter the table code from the card on your table.");
+      u = "P-" + t + "-" + p;
+    } else if (kind === "S") {
+      p = last(el("s-last").value); var id = code(el("s-id").value);
+      if (!p || !id) return stop("Enter your last name and national ID number.");
+      u = "S-" + id;
+    } else {
+      var v = code(el("v-code").value); p = phone9(el("v-phone").value);
+      if (!v || !p) return stop("Enter your voucher code and phone number.");
+      u = "V-" + v;
+    }
+    $(if chap-id)
+    var f = document.sendin;
+    f.username.value = u;
+    f.password.value = hexMD5('$(chap-id)' + p + '$(chap-challenge)');
+    f.submit();
+    return false;
+    $(endif)
+    var g = document.login;
+    g.username.value = u; g.password.value = p;
+    return true;
+  };
+})();
+</script>
+</body>
+</html>

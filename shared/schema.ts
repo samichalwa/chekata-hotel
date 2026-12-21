@@ -312,10 +312,11 @@ export const tables = pgTable("tables", {
   outlet: text("outlet").notNull().default("both"), // bar | restaurant | both
   capacity: integer("capacity"),
   active: integer("active").notNull().default(1),
+  wifiCode: text("wifi_code"), // short code in the table's Wi-Fi QR (patron hotspot login); set by the server only
   payToken: text("pay_token"), // secret for the table's "scan to pay your bill" QR (#/pay/t/<token>); set by the server only
 });
 
-export const insertTableSchema = createInsertSchema(tables).omit({ id: true, payToken: true });
+export const insertTableSchema = createInsertSchema(tables).omit({ id: true, payToken: true, wifiCode: true });
 export type InsertTableRow = z.infer<typeof insertTableSchema>;
 export type TableRow = typeof tables.$inferSelect;
 
@@ -586,6 +587,18 @@ export const settings = pgTable("settings", {
   dailyReportEnabled: integer("daily_report_enabled").notNull().default(0),
   dailyReportTime: text("daily_report_time").notNull().default("21:00"), // HH:MM, Africa/Nairobi
   dailyReportEmails: text("daily_report_emails"), // comma-separated
+  // Guest Wi-Fi hotspot (Wi-Fi Hotspot module): how long each kind of user stays online and on how many devices.
+  wifiGuestDevices: integer("wifi_guest_devices").notNull().default(3),
+  wifiGuestEndTime: text("wifi_guest_end_time").notNull().default("11:00"), // HH:MM on the check-out date
+  wifiPatronHours: real("wifi_patron_hours").notNull().default(3),
+  wifiPatronDevices: integer("wifi_patron_devices").notNull().default(1),
+  wifiStaffHours: real("wifi_staff_hours").notNull().default(3),
+  wifiStaffDevices: integer("wifi_staff_devices").notNull().default(1),
+  wifiPricePerMb: real("wifi_price_per_mb").notNull().default(0.5), // KES per MB: a voucher's data = amount paid ÷ this
+  wifiVoucherDays: real("wifi_voucher_days").notNull().default(30), // voucher data must be used within this many days of first sign-in
+  wifiVoucherDevices: integer("wifi_voucher_devices").notNull().default(1),
+  wifiNetworkName: text("wifi_network_name"), // shown on table QR cards and voucher messages
+  wifiPortalUrl: text("wifi_portal_url"), // hotspot login page address the table QR opens
   officeAlertEmails: text("office_alert_emails"), // comma-separated: emailed whenever staff send payments/readings to the office
   dailyReportSmsPhones: text("daily_report_sms_phones"), // comma-separated; SMS carries a PDF link
   dailyReportWhatsappPhone: text("daily_report_whatsapp_phone"), // prefills the WhatsApp share button
@@ -725,6 +738,7 @@ export const MODULE_KEYS = [
   "meter-readings",
   "kitchen",
   "message-log",
+  "wifi",
 ] as const;
 export type ModuleKey = typeof MODULE_KEYS[number];
 
@@ -760,6 +774,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "meter-readings": "Meter Readings",
   kitchen: "Kitchen Screen",
   "message-log": "Message Log",
+  wifi: "Wi-Fi Hotspot",
 };
 
 // Cosmetic grouping used both by the Settings > Users module-access checkboxes
@@ -769,7 +784,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 // group here — all 25 operational modules, covered exactly once.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Operations", keys: ["dashboard", "accommodation", "maintenance", "meter-readings"] },
-  { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing"] },
+  { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing", "wifi"] },
   { label: "Water", keys: ["water-sales"] },
   { label: "Finance & Accounting", keys: ["finance-daily", "finance", "budgeting", "documents", "expenses"] },
   { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },

@@ -402,7 +402,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   // and an invoice issued with a payment already on it (paid at booking) carries its amountPaid.
   const CAT_MODULE: Record<string, ModuleKey> = {
     accommodation: "accommodation", facility: "facilities", movie: "movie-room", bar: "bar-restaurant",
-    restaurant: "bar-restaurant", water: "water-sales", water_bill: "water-sales", tenancy: "tenants",
+    restaurant: "bar-restaurant", water: "water-sales", water_bill: "water-sales", tenancy: "tenants", wifi: "wifi",
   };
   const cats = Object.keys(CAT_MODULE).filter((c) => can(CAT_MODULE[c]));
   let collections: null | {

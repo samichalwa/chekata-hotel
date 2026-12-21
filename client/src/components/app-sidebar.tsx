@@ -33,6 +33,7 @@ import {
   PiggyBank,
   Boxes,
   Droplets,
+  Wifi,
   Gauge,
   UserCog,
 } from "lucide-react";
@@ -82,6 +83,7 @@ const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
   { title: "Budgeting", url: "/budgeting", icon: PiggyBank, key: "budgeting" },
   { title: "Assets", url: "/assets", icon: Boxes, key: "assets" },
   { title: "Water Sales", url: "/water-sales", icon: Droplets, key: "water-sales" },
+  { title: "Wi-Fi Hotspot", url: "/wifi", icon: Wifi, key: "wifi" },
   { title: "Inventory", url: "/inventory", icon: Package, key: "inventory" },
   { title: "Purchasing", url: "/purchasing", icon: ShoppingCart, key: "purchasing" },
   { title: "Internal Requisitions", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions" },

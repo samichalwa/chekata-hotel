@@ -1373,6 +1373,33 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("water_bill_payments", "reverse_reason", "TEXT");
   await ensureColumn("water_bill_payments", "reversed_by", "TEXT");
   await ensureColumn("water_bill_payments", "reversed_at", "BIGINT");
+  await ensureColumn("settings", "wifi_guest_devices", "INTEGER NOT NULL DEFAULT 3");
+  await ensureColumn("settings", "wifi_guest_end_time", "TEXT NOT NULL DEFAULT '11:00'");
+  await ensureColumn("settings", "wifi_patron_hours", "REAL NOT NULL DEFAULT 3");
+  await ensureColumn("settings", "wifi_patron_devices", "INTEGER NOT NULL DEFAULT 1");
+  await ensureColumn("settings", "wifi_staff_hours", "REAL NOT NULL DEFAULT 3");
+  await ensureColumn("settings", "wifi_staff_devices", "INTEGER NOT NULL DEFAULT 1");
+  await ensureColumn("settings", "wifi_network_name", "TEXT");
+  await ensureColumn("settings", "wifi_price_per_mb", "REAL NOT NULL DEFAULT 0.5");
+  await ensureColumn("settings", "wifi_voucher_days", "REAL NOT NULL DEFAULT 30");
+  await ensureColumn("settings", "wifi_voucher_devices", "INTEGER NOT NULL DEFAULT 1");
+  await ensureColumn("settings", "wifi_portal_url", "TEXT");
+  await ensureColumn("tables", "wifi_code", "TEXT");
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_tables_wifi_code ON tables (wifi_code)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS wifi_vouchers (
+    id SERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, data_mb REAL NOT NULL, price_per_mb REAL NOT NULL, hours REAL NOT NULL, devices INTEGER NOT NULL DEFAULT 1,
+    customer_name TEXT, phone TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, payment_method TEXT, payment_reference TEXT,
+    document_id INTEGER, sms_status TEXT, status TEXT NOT NULL DEFAULT 'active', sold_by TEXT, created_at BIGINT NOT NULL,
+    first_used_at BIGINT, expires_at BIGINT, cancelled_by TEXT, cancelled_at BIGINT, cancel_reason TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS wifi_grants (
+    id SERIAL PRIMARY KEY, kind TEXT NOT NULL, subject_key TEXT NOT NULL, subject_label TEXT NOT NULL, mac TEXT NOT NULL,
+    username TEXT NOT NULL, nas_ip TEXT, ip_address TEXT, started_at BIGINT NOT NULL, expires_at BIGINT NOT NULL,
+    online INTEGER NOT NULL DEFAULT 0, last_seen_at BIGINT, bytes_in BIGINT NOT NULL DEFAULT 0, bytes_out BIGINT NOT NULL DEFAULT 0,
+    session_id TEXT, ended_at BIGINT, ended_by TEXT, prev_in BIGINT NOT NULL DEFAULT 0, prev_out BIGINT NOT NULL DEFAULT 0)`);
+  // prev_in/prev_out: data used by this device's earlier (finished) router sessions.
+  await ensureColumn("wifi_grants", "prev_in", "BIGINT NOT NULL DEFAULT 0");
+  await ensureColumn("wifi_grants", "prev_out", "BIGINT NOT NULL DEFAULT 0");
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS idx_wifi_grants_subject ON wifi_grants (subject_key, expires_at)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS water_payment_claims (
     id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL, raw_message TEXT NOT NULL, payment_reference TEXT NOT NULL, amount REAL NOT NULL,
     paid_at BIGINT, payer_name TEXT, recipient TEXT, account TEXT, checks_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending',
