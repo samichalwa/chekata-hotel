@@ -148,7 +148,7 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
             {rows.map((v) => (
               <TableRow key={v.id} data-testid={`row-wifi-voucher-${v.id}`}>
                 <TableCell className="font-mono font-semibold">{v.code}</TableCell>
-                <TableCell className="text-sm">{v.customer_name || "—"}<div className="text-xs text-muted-foreground">{v.phone}</div></TableCell>
+                <TableCell className="text-sm">{v.customer_name ? <>{v.customer_name}<div className="text-xs text-muted-foreground">{v.phone}</div></> : v.phone}</TableCell>
                 <TableCell className="text-sm">{Number(v.data_mb).toLocaleString()} MB<div className="text-xs text-muted-foreground">{Number(v.used_mb).toFixed(1)} MB used</div></TableCell>
                 <TableCell className="text-right text-sm">{kes(Number(v.amount))}<div className="text-xs text-muted-foreground">{v.payment_method === "mpesa" ? "M-Pesa" : v.payment_method}{v.payment_reference ? ` ${v.payment_reference}` : ""}</div></TableCell>
                 <TableCell className="text-sm">{when(v.created_at)}<div className="text-xs text-muted-foreground">{v.sold_by}</div></TableCell>
@@ -168,10 +168,7 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
               <Input id="wifi-amount" type="number" min="1" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} data-testid="input-wifi-amount" />
               <p className="text-xs text-muted-foreground" data-testid="text-wifi-mb">{amt > 0 ? `Gives ${mb.toLocaleString()} MB at KES ${rate} per MB, to use within ${days} days of first sign-in.` : `KES ${rate} per MB.`}</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5"><Label htmlFor="wifi-name">Customer name</Label><Input id="wifi-name" value={f.customerName} onChange={(e) => setF({ ...f, customerName: e.target.value })} data-testid="input-wifi-name" /></div>
-              <div className="space-y-1.5"><Label htmlFor="wifi-phone">Phone</Label><Input id="wifi-phone" inputMode="tel" placeholder="07…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="input-wifi-phone" /></div>
-            </div>
+            <div className="space-y-1.5"><Label htmlFor="wifi-phone">Phone number</Label><Input id="wifi-phone" inputMode="tel" placeholder="07…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="input-wifi-phone" /></div>
             <>
               <div className="space-y-1.5"><Label>Paid by</Label>
                 <Select value={f.paymentMethod} onValueChange={(v) => setF({ ...f, paymentMethod: v })}>
