@@ -124,6 +124,15 @@ const STREAMS: StreamDef[] = [
       return { amount: n(r.amount), count: n(r.count) };
     },
   },
+  {
+    key: "wifi", label: "Wi-Fi Hotspot (Internet)", module: "wifi", link: "/wifi",
+    query: async ({ from, to }) => {
+      const [a, b] = dayBoundsMs(from, to);
+      const [r] = await sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count
+        FROM wifi_vouchers WHERE status <> 'cancelled' AND created_at >= ${a} AND created_at < ${b}`;
+      return { amount: n(r.amount), count: n(r.count) };
+    },
+  },
 ];
 
 export interface DirectorAlert {
