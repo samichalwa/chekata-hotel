@@ -9,6 +9,7 @@ import { registerMeterReadingRoutes, saveElectricityReadings } from "./meter-rea
 import { postReceiptToFinance, receivedOn, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { runDailyChecks, runTaxCheck, latestRun, runHistory, previousMonth, integrityWorkbook } from "./integrity";
 import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefMessage, findReferenceUse } from "./payment-refs";
+import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
 import { registerPublicBookingRoutes, registerOnlineBookingStaffRoutes, hasPendingBillPayment } from "./public-booking";
 import type { Express } from "express";
 import { z } from "zod";
@@ -135,11 +136,16 @@ export async function registerRoutes(
   app.post("/api/auth/login", async (req, res) => {
     try {
       const { username, password, environment } = req.body as { username?: string; password?: string; environment?: string };
-      if (!username || !password) return res.status(400).json({ error: "Username and password are required." });
+      if (typeof username !== "string" || typeof password !== "string" || !username.trim() || !password) return res.status(400).json({ error: "Username and password are required." });
       const wantsTest = environment === "test";
       if (wantsTest && !isTestDbConfigured()) {
         return res.status(400).json({ error: "The Test database has not been configured on this server yet." });
       }
+      // Too many wrong passwords from this connection (for this account, or overall)? Wait first.
+      const limits = await signInLimits();
+      const pairKey = `login|${req.ip}|${username.trim().toLowerCase().slice(0, 200)}`;
+      const taken = takeAttempt([{ key: pairKey, max: limits.max }, { key: `login-ip|${req.ip}`, max: limits.perIp }], limits.windowMs);
+      if ("waitMinutes" in taken) return tooMany(res, taken.waitMinutes, "failed sign-in attempts");
       // The whole lookup + verify runs INSIDE the target environment so
       // `storage.getUserByUsername` reads the right database — by default
       // (no `environment` in the request) this is a no-op, since
@@ -158,7 +164,8 @@ export async function registerRoutes(
         if (!wantsTest && !user.isAdmin && !user.canAccessLive) return { error: "You don't have Live environment access. Ask an administrator to grant it." as const, forbidden: true };
         return { user };
       };
-      const result = wantsTest ? await runWithEnvironment("test", attempt) : await attempt();
+      const result = await (wantsTest ? runWithEnvironment("test", attempt) : attempt()).catch((e) => { taken.undo(); throw e; });
+      if (!("error" in result) || result.forbidden) { taken.undo(); clearAttempts(pairKey); } // the password was right
       if ("error" in result) {
         return res.status(result.forbidden ? 403 : 401).json({ error: result.error });
       }
@@ -190,8 +197,13 @@ export async function registerRoutes(
   app.post("/api/auth/forgot-password", async (req, res) => {
     try {
       const { username } = req.body as { username?: string };
-      if (!username) return res.json(GENERIC_RESET_RESPONSE);
+      if (typeof username !== "string" || !username.trim()) return res.json(GENERIC_RESET_RESPONSE);
       const uname = username.trim().toLowerCase();
+      const limits = await signInLimits();
+      const taken = takeAttempt([{ key: `forgot-ip|${req.ip}`, max: limits.max }], limits.windowMs);
+      if ("waitMinutes" in taken) return tooMany(res, taken.waitMinutes, "password reset requests");
+      // One account can't be flooded with reset emails from many connections; the reply stays the same.
+      if ("waitMinutes" in takeAttempt([{ key: `forgot-user|${uname.slice(0, 200)}`, max: limits.max }], limits.windowMs)) return res.json(GENERIC_RESET_RESPONSE);
       const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(uname);
       const user = await storage.getUserByUsername(uname);
       // Only accounts whose username IS an email address can receive a reset link this way
@@ -237,7 +249,10 @@ export async function registerRoutes(
   app.post("/api/auth/reset-password", async (req, res) => {
     try {
       const { token, password } = req.body as { token?: string; password?: string };
-      if (!token || !password) return res.status(400).json({ error: "Token and new password are required." });
+      if (typeof token !== "string" || typeof password !== "string" || !token || !password) return res.status(400).json({ error: "Token and new password are required." });
+      const limits = await signInLimits();
+      const taken = takeAttempt([{ key: `reset-ip|${req.ip}`, max: limits.perIp }], limits.windowMs);
+      if ("waitMinutes" in taken) return tooMany(res, taken.waitMinutes, "password reset attempts");
       if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters." });
       const record = await storage.getPasswordResetToken(token);
       if (!record || record.usedAt || record.expiresAt < Date.now()) {
@@ -1579,6 +1594,10 @@ export async function registerRoutes(
   app.put("/api/settings", requireModule("settings"), requireAdminUsername, async (req, res) => {
     try {
       const data = insertSettingsSchema.partial().parse(req.body);
+      const outside = (v: unknown, min: number, max: number) => v !== undefined && !(Number.isInteger(v) && (v as number) >= min && (v as number) <= max);
+      if (outside(data.loginMaxAttempts, 3, 50)) return res.status(400).json({ error: "Wrong passwords allowed must be a whole number from 3 to 50." });
+      if (outside(data.loginLockMinutes, 1, 1440)) return res.status(400).json({ error: "Waiting time must be a whole number from 1 to 1440 minutes." });
+      if (outside(data.onlineHoldHours, 0, 720)) return res.status(400).json({ error: "Booking hold must be a whole number from 0 to 720 hours." });
       res.json(await storage.updateSettings(data));
     } catch (err) { handleZodError(res, err); }
   });

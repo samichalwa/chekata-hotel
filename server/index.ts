@@ -12,6 +12,7 @@ import { startWaterReminderSchedule } from "./water-billing";
 import { startTestMessageLogPurgeSchedule } from "./test-environment";
 import { startDailyReportSchedule } from "./daily-report";
 import { startIntegritySchedule } from "./integrity";
+import { startBookingHoldSchedule } from "./public-booking";
 
 const app = express();
 const httpServer = createServer(app);
@@ -138,6 +139,8 @@ app.use((req, res, next) => {
   // Owner/director daily close report (email PDF + SMS link + push) at the time set in Settings.
   startDailyReportSchedule(log);
   startIntegritySchedule(log);
+  // Unverified online bookings stop holding rooms/seats after the time set in Settings.
+  startBookingHoldSchedule(log);
 
   // ALWAYS serve the app on the port specified in the environment variable PORT
   // Other ports are firewalled. Default to 5000 if not specified.

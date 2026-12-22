@@ -15,6 +15,7 @@ import { randomBytes } from "crypto";
 import { customerBill, customerByNo, customerByToken, ensureCustomerToken, getCustomer, hasPendingCustomerPayment, applyCustomerPayment, timeLabel } from "./pos";
 import type { PosCustomer } from "@shared/schema";
 import { firstName } from "@shared/names";
+import { runWithEnvironment } from "./db-context";
 
 // ---------- helpers ----------
 function nairobiNow() {
@@ -34,7 +35,7 @@ const todayLabel = () => new Date().toLocaleDateString("en-GB", { day: "numeric"
 const hits = new Map<string, number[]>();
 function rateLimit(max: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${req.path}|${req.ip}`;
+    const key = `${req.path.toLowerCase().replace(/\/+$/, "")}|${req.ip}`; // routes ignore case and a trailing slash, so the limit must too
     const now = Date.now();
     const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
     if (list.length >= max) return res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." });
@@ -50,6 +51,7 @@ function rowToPayment(r: any): OnlinePayment {
     mpesaCode: r.mpesa_code, amount: Number(r.amount), amountDue: Number(r.amount_due), paidAt: r.paid_at == null ? null : Number(r.paid_at),
     payerName: r.payer_name, recipient: r.recipient, rawMessage: r.raw_message, status: r.status, reviewedBy: r.reviewed_by,
     reviewedAt: r.reviewed_at == null ? null : Number(r.reviewed_at), reviewNote: r.review_note, createdAt: Number(r.created_at), summary: r.summary,
+    holdReleasedAt: r.hold_released_at == null ? null : Number(r.hold_released_at),
   };
 }
 function rowToReservation(r: any): TableReservation {
@@ -588,6 +590,83 @@ export function registerPublicBookingRoutes(app: Express) {
   });
 }
 
+// ---------- booking holds ----------
+const HELD_KINDS = ["room", "movie"];
+const SEAT_RELEASED_NOTE = "Online booking — hold ended before the payment was verified";
+const holdHours = (s: any) => { const h = Number(s.onlineHoldHours ?? 12); return Number.isFinite(h) && h > 0 ? h : 0; };
+
+/** Frees rooms and movie seats whose M-Pesa payment nobody verified in time. The payment itself stays "To verify". */
+export async function releaseExpiredHolds(): Promise<number> {
+  const hours = holdHours(await storage.getSettings());
+  if (!hours) return 0;
+  const due = await sql`SELECT * FROM online_payments WHERE status = 'pending' AND hold_released_at IS NULL AND kind IN ${sql(HELD_KINDS)} AND created_at < ${Date.now() - hours * 3600_000} ORDER BY id` as any[];
+  let released = 0;
+  for (const row of due) {
+    const p = rowToPayment(row);
+    const done = await sql.begin(async (tx: any) => {
+      // Lock the payment so it can't be verified or rejected halfway through.
+      const still = await tx`SELECT id FROM online_payments WHERE id = ${p.id} AND status = 'pending' AND hold_released_at IS NULL FOR UPDATE`;
+      if (!still.length) return false;
+      const freed = p.kind === "room"
+        ? await tx`UPDATE accommodation_bookings SET status = 'cancelled', notes = COALESCE(notes, '') || ${` | Hold ended after ${hours} hours without verification`} WHERE booking_ref = ${p.targetRef} AND status = 'pending_payment' AND amount_paid = 0 RETURNING id`
+        : await tx`UPDATE movie_seat_bookings SET status = 'cancelled', notes = ${SEAT_RELEASED_NOTE} WHERE booking_ref = ${p.targetRef} AND status = 'booked' AND amount_paid = 0 RETURNING id`;
+      if (!freed.length) return false; // staff already handled the booking
+      await tx`UPDATE online_payments SET hold_released_at = ${Date.now()} WHERE id = ${p.id}`;
+      return true;
+    });
+    if (!done) continue;
+    released += 1;
+    const what = p.kind === "room" ? "room is" : "seats are";
+    void notifyModuleUsers(KIND_MODULE[p.kind], { category: "booking", title: `Booking hold ended — M-Pesa ${p.mpesaCode} not verified`, body: `${p.guestName}: ${p.summary}. The ${what} open for booking again. If the money was received, you can still verify it.`, linkPath: "/online-bookings" });
+  }
+  return released;
+}
+
+/** Puts a released booking back when its payment is verified late. Returns an error when the space has since been taken. */
+async function restoreHold(p: OnlinePayment): Promise<string | null> {
+  if (p.kind === "room") {
+    const bk = (await storage.listAccommodationBookings()).find((x) => x.bookingRef === p.targetRef);
+    if (!bk) return "This room booking was deleted. Reject the payment instead and refund the guest if needed.";
+    if (bk.status !== "cancelled") return null;
+    const rooms = await storage.listRooms();
+    const own = rooms.find((r) => r.id === bk.roomId);
+    const free = (await freeRooms(bk.checkIn, bk.checkOut)).filter((r) => r.id === bk.roomId || (own && r.type === own.type && r.rate === bk.rate))
+      .sort((a, z) => Number(z.id === bk.roomId) - Number(a.id === bk.roomId) || a.name.localeCompare(z.name));
+    for (const r of free) {
+      const back = await sql`UPDATE accommodation_bookings SET status = 'pending_payment', room_id = ${r.id} WHERE id = ${bk.id} AND status = 'cancelled'
+        AND NOT EXISTS (SELECT 1 FROM accommodation_bookings o WHERE o.room_id = ${r.id} AND o.id <> ${bk.id} AND o.status NOT IN ('cancelled', 'checked_out') AND o.check_in < ${bk.checkOut} AND o.check_out > ${bk.checkIn}) RETURNING id` as any[];
+      if (back.length) return null;
+    }
+    return "The hold ended and no room of this type is free for those dates any more. Move or cancel another booking first, or reject this payment and refund the guest.";
+  }
+  if (p.kind === "movie") {
+    const all = await storage.listMovieSeatBookings();
+    const mine = all.filter((b) => b.bookingRef === p.targetRef && b.status === "cancelled" && b.notes === SEAT_RELEASED_NOTE);
+    const lost = mine.filter((m) => all.some((o) => o.id !== m.id && o.showId === m.showId && o.status !== "cancelled" && o.seatRow === m.seatRow && o.seatNumber === m.seatNumber));
+    if (lost.length) return `The hold ended and seat${lost.length > 1 ? "s" : ""} ${lost.map((x) => `${x.seatRow}${x.seatNumber}`).join(", ")} ${lost.length > 1 ? "have" : "has"} since been booked by someone else. Reject this payment and refund the guest, or book other seats for them.`;
+    for (const m of mine) await storage.updateMovieSeatBooking(m.id, { status: "booked" } as any);
+  }
+  return null;
+}
+
+let holdsBusy = false;
+export function startBookingHoldSchedule(log: (m: string) => void) {
+  const tick = async () => {
+    if (holdsBusy) return;
+    holdsBusy = true;
+    try {
+      for (const env of (process.env.TEST_DATABASE_URL ? ["live", "test"] : ["live"]) as ("live" | "test")[]) {
+        await runWithEnvironment(env, async () => {
+          const n = await releaseExpiredHolds();
+          if (n) log(`booking holds (${env}): ${n} released`);
+        }).catch((e: any) => log(`booking holds (${env}) failed: ${e?.message ?? e}`));
+      }
+    } finally { holdsBusy = false; }
+  };
+  setTimeout(tick, 60_000);
+  setInterval(tick, 5 * 60_000);
+}
+
 // ---------- staff routes (register AFTER requireAuth) ----------
 const KIND_MODULE: Record<OnlinePayment["kind"], ModuleKey> = { movie: "movie-room", table: "bar-restaurant", room: "accommodation", bill: "bar-restaurant" };
 const kindsFor = (user: any) => (Object.keys(KIND_MODULE) as OnlinePayment["kind"][]).filter((k) => hasModule(user, KIND_MODULE[k]));
@@ -638,7 +717,8 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
     res.json(rows.map((r) => {
       const p = rowToPayment(r);
       const parsed = parseMpesaMessage(p.rawMessage);
-      return { ...p, recipientOk: recipientMatches(parsed, s.mpesaBusinessName || s.hotelName, s.mpesaNumber), amountOk: p.amount + 0.5 >= p.amountDue };
+      const holdUntil = p.status === "pending" && !p.holdReleasedAt && HELD_KINDS.includes(p.kind) && holdHours(s) ? p.createdAt + holdHours(s) * 3600_000 : null;
+      return { ...p, holdUntil, recipientOk: recipientMatches(parsed, s.mpesaBusinessName || s.hotelName, s.mpesaNumber), amountOk: p.amount + 0.5 >= p.amountDue };
     }));
   });
 
@@ -667,7 +747,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const note = str(req.body?.note, 300) || null;
       if (p.kind === "room") {
         const bk = (await storage.listAccommodationBookings()).find((x) => x.bookingRef === p.targetRef);
-        if (!bk || bk.status === "cancelled") return res.status(409).json({ error: "This room booking was cancelled in Accommodation. Reject the payment instead and refund the guest if needed." });
+        if (!bk || (bk.status === "cancelled" && !p.holdReleasedAt)) return res.status(409).json({ error: "This room booking was cancelled in Accommodation. Reject the payment instead and refund the guest if needed." });
       }
       let billOrder: Awaited<ReturnType<typeof storage.getOrder>> | null = null;
       const billCustomer = p.kind === "bill" ? await customerByNo(p.targetRef) : undefined;
@@ -682,8 +762,15 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
         if (p.amount + 0.5 < billOrder.totalAmount) return res.status(409).json({ error: `The bill is now ${kes(billOrder.totalAmount)} but the guest paid ${kes(p.amount)}. Collect the balance and close the bill in Bar & Restaurant, or reject this payment.` });
       }
             // Claim it atomically so two staff can't verify the same payment.
-      const claimed = await sql`UPDATE online_payments SET status = 'verified', reviewed_by = ${who}, reviewed_at = ${Date.now()}, review_note = ${note} WHERE id = ${p.id} AND status = 'pending' RETURNING id` as any[];
+      const claimed = await sql`UPDATE online_payments SET status = 'verified', reviewed_by = ${who}, reviewed_at = ${Date.now()}, review_note = ${note} WHERE id = ${p.id} AND status = 'pending' RETURNING id, hold_released_at` as any[];
       if (!claimed.length) return res.status(409).json({ error: "This payment was already reviewed." });
+      if (claimed[0].hold_released_at != null) {
+        const problem = await restoreHold(p).catch((e: any) => `Couldn't put the booking back: ${e?.message ?? e}`);
+        if (problem) {
+          await sql`UPDATE online_payments SET status = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL WHERE id = ${p.id}`;
+          return res.status(409).json({ error: problem });
+        }
+      }
       const s = await storage.getSettings();
       let docResult: any = null;
       if (p.kind === "movie") {

@@ -25,6 +25,7 @@ import { MODULE_KEYS, MODULE_LABELS, MODULE_CATEGORY_GROUPS } from "@shared/sche
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
 import { OfficeAlertsCard } from "@/components/office-alerts-settings";
 import { WifiSettingsCard } from "@/components/wifi-settings";
+import { SignInSecurityCard } from "@/components/sign-in-security";
 import { ReceiptPostingSettingsTab } from "@/components/receipt-posting-settings";
 import { OnlineBookingSettingsTab } from "@/components/online-booking-settings";
 import { CompanyInfoSettingsTab } from "@/components/company-info-settings";
@@ -992,6 +993,7 @@ export default function SettingsPage() {
         )}
         {currentUser?.isAdmin && (
           <TabsContent value="users" className="pt-4">
+            <SignInSecurityCard />
             <UsersTab />
           </TabsContent>
         )}

@@ -47,7 +47,7 @@ function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
     setSentMessage(null);
     forgot.mutate(values, {
       onSuccess: (body) => setSentMessage(body.message),
-      onError: () => setSentMessage("If that account has an email on file, a password reset link has been sent to it."),
+      onError: (err: any) => String(err?.message ?? "").startsWith("429") ? form.setError("username", { message: extractErrorMessage(String(err.message)) }) : setSentMessage("If that account has an email on file, a password reset link has been sent to it."),
     });
   };
 

@@ -23,7 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
 import { useCurrentUser, canAccess } from "@/hooks/use-auth";
 
-export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean };
+export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean; holdUntil: number | null };
 const RES_LABEL: Record<string, string> = { confirmed: "Confirmed", seated: "Seated", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" };
 const when = (ms: number | null) => ms ? new Date(ms).toLocaleString("en-GB", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 
@@ -64,6 +64,7 @@ export function ReviewDialog({ row, onClose }: { row: Row; onClose: () => void }
           <span className="text-muted-foreground">M-Pesa time</span><span className="text-right tabular-nums">{when(row.paidAt)}</span>
           <span className="text-muted-foreground">Submitted</span><span className="text-right tabular-nums">{when(row.createdAt)}</span>
         </div>
+        {row.holdReleasedAt && <p className="text-sm text-destructive flex gap-1" data-testid="text-hold-ended"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /> The hold ended on {when(row.holdReleasedAt)}. Verifying puts the booking back if the {row.kind === "room" ? "room type is" : "seats are"} still free.</p>}
         {!row.recipientOk && <p className="text-sm text-destructive flex gap-1"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /> The recipient doesn't match the M-Pesa business name in Settings. Check carefully.</p>}
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">Guest's pasted message</Label>
@@ -116,7 +117,7 @@ function PaymentsList({ rows, onReview }: { rows: Row[]; onReview: (r: Row) => v
               <TableCell><div><div className="flex items-center gap-1.5">{r.kind === "movie" ? <Clapperboard className="h-4 w-4 shrink-0 text-muted-foreground" /> : r.kind === "room" ? <BedDouble className="h-4 w-4 shrink-0 text-muted-foreground" /> : r.kind === "bill" ? <Receipt className="h-4 w-4 shrink-0 text-muted-foreground" /> : <UtensilsCrossed className="h-4 w-4 shrink-0 text-muted-foreground" />}<span>{r.summary}</span></div><div className="text-xs text-muted-foreground">{r.targetRef}</div></div></TableCell>
               <TableCell><div><div className="font-medium tabular-nums">{r.mpesaCode}</div><div className="text-xs text-muted-foreground">{when(r.paidAt)}</div></div></TableCell>
               <TableCell className="text-right tabular-nums"><div><div className={r.amountOk ? "" : "text-destructive"}>{formatKES(r.amount)}</div><div className="text-xs text-muted-foreground">of {formatKES(r.amountDue)}</div></div></TableCell>
-              <TableCell><div>{statusBadge(r.status)}{r.reviewedBy && <div className="text-xs text-muted-foreground">{r.reviewedBy}</div>}</div></TableCell>
+              <TableCell><div>{statusBadge(r.status)}{r.status === "pending" && r.holdReleasedAt ? <div className="text-xs text-destructive" data-testid={`text-hold-${r.id}`}>Hold ended {when(r.holdReleasedAt)}</div> : r.holdUntil ? <div className="text-xs text-muted-foreground" data-testid={`text-hold-${r.id}`}>Held until {when(r.holdUntil)}</div> : null}{r.reviewedBy && <div className="text-xs text-muted-foreground">{r.reviewedBy}</div>}</div></TableCell>
               <TableCell>{r.status === "pending" ? <Button size="sm" onClick={() => onReview(r)} data-testid={`button-review-${r.id}`}>Review</Button> : <span className="text-xs text-muted-foreground">{r.reviewNote ?? ""}</span>}</TableCell>
             </TableRow>
           ))}
