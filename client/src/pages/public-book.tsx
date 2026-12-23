@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatKES } from "@/lib/format";
 import chekataLogo from "@/assets/chekata-logo.jpg";
-import { type Info, type PublicShow, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, Done, SeatMap } from "@/components/public-booking-parts";
+import { type Info, type PublicShow, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done, SeatMap } from "@/components/public-booking-parts";
 import { TableTab, StatusCheck } from "@/components/public-table-booking";
 import { RoomTab } from "@/components/public-room-booking";
 
@@ -19,6 +19,7 @@ function MovieTab({ info }: { info: Info }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
+  const limit = usePhoneLimit(g.phone);
   const show = shows?.find((s) => s.id === showId) ?? null;
   const total = (show?.ticketPrice ?? 0) * seats.length;
   const takenKey = show?.takenSeats.join(",") ?? "";
@@ -83,11 +84,11 @@ function MovieTab({ info }: { info: Info }) {
       </Card>
       {seats.length > 0 && (
         <Card className="p-4 space-y-4">
-          <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} />
-          <PayInstructions info={info} amount={total} />
-          <MpesaPaste value={msg} onChange={setMsg} amountDue={total} mpesa={info.mpesa} />
+          <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />
+          {!limit && <PayInstructions info={info} amount={total} />}
+          {!limit && <MpesaPaste value={msg} onChange={setMsg} amountDue={total} mpesa={info.mpesa} />}
           {err && <p className="text-sm text-destructive flex items-start gap-1" data-testid="text-booking-error"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{err}</p>}
-          <Button className="w-full" disabled={!ready || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-movie-booking">
+          <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-movie-booking">
             {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Submit booking
           </Button>
           <p className="text-xs text-muted-foreground">Seats are held only after you submit a valid M-Pesa message. Each M-Pesa code can be used once.</p>

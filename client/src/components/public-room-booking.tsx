@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatKES } from "@/lib/format";
-import { type Info, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, Done } from "@/components/public-booking-parts";
+import { type Info, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done } from "@/components/public-booking-parts";
 
 interface RoomOption { key: string; type: string; label: string; rate: number; total: number; available: number; stayTotal: number; payNow: number }
 interface Availability { checkIn: string; checkOut: string; nights: number; options: RoomOption[] }
@@ -24,6 +24,7 @@ export function RoomTab({ info }: { info: Info }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
+  const limit = usePhoneLimit(g.phone);
   const validDates = !!dates.checkIn && !!dates.checkOut && dates.checkOut > dates.checkIn;
 
   const avail = useQuery<Availability>({
@@ -67,12 +68,12 @@ export function RoomTab({ info }: { info: Info }) {
           {balance > 0 && <p className="text-sm text-muted-foreground tabular-nums">Pay {formatKES(pick.payNow)} now ({info.roomPayPercent}%) · balance {formatKES(balance)} at check-in</p>}
         </Card>
         <Card className="p-4 space-y-4">
-          <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} />
+          <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />
           <div className="space-y-1.5"><Label htmlFor="r-notes">Special requests (optional)</Label><Input id="r-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. late arrival, extra pillow" data-testid="input-room-notes" /></div>
-          <PayInstructions info={info} amount={pick.payNow} />
-          <MpesaPaste value={msg} onChange={setMsg} amountDue={pick.payNow} mpesa={info.mpesa} />
+          {!limit && <PayInstructions info={info} amount={pick.payNow} />}
+          {!limit && <MpesaPaste value={msg} onChange={setMsg} amountDue={pick.payNow} mpesa={info.mpesa} />}
           {err && <p className="text-sm text-destructive flex items-start gap-1" data-testid="text-room-error"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{err}</p>}
-          <Button className="w-full" disabled={!ready || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-room-booking">
+          <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-room-booking">
             {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Submit booking
           </Button>
           <p className="text-xs text-muted-foreground">The room is held only after you submit a valid M-Pesa message. Each M-Pesa code can be used once. Check-in from {info.roomCheckInTime}, check-out by {info.roomCheckOutTime}. Please bring your ID or passport.</p>

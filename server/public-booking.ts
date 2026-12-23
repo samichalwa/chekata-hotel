@@ -45,6 +45,36 @@ function rateLimit(max: number, windowMs: number) {
   };
 }
 
+// ---------- cap on unpaid online bookings per phone number ----------
+const phoneKey = (p: unknown) => cleanPhone(p).slice(-9); // 0712…, 254712… and +254712… are the same phone
+const unpaidCap = (s: any) => { const n = Number(s.onlineMaxUnpaid ?? 3); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+/** Error text when this phone already has the most bookings allowed without a confirmed payment, otherwise null. */
+async function unpaidLimitError(s: any, phone: string): Promise<string | null> {
+  const cap = unpaidCap(s);
+  if (!cap) return null;
+  const key = phoneKey(phone);
+  // Tables with a deposit are counted by their payment; tables without one by the reservation, until its date passes.
+  const rows = await sql`SELECT
+    (SELECT COUNT(*) FROM online_payments WHERE status = 'pending' AND kind IN ('room', 'movie', 'table') AND RIGHT(guest_phone, 9) = ${key})::int
+    + (SELECT COUNT(*) FROM table_reservations t WHERE t.status = 'awaiting_verification' AND t.source = 'online' AND t.reservation_date >= ${nairobiNow().date} AND RIGHT(t.guest_phone, 9) = ${key}
+        AND NOT EXISTS (SELECT 1 FROM online_payments p WHERE p.kind = 'table' AND p.target_ref = t.reservation_ref))::int AS n` as any[];
+  if (Number(rows[0]?.n ?? 0) < cap) return null;
+  return `This phone number already has ${cap} online booking${cap === 1 ? "" : "s"} waiting for us to confirm. Please contact reception${s.hotelPhone ? ` on ${s.hotelPhone}` : ""} to book more.`;
+}
+
+// Bookings from one phone are handled one at a time, so several sent together can't slip past the cap.
+const phoneQueue = new Map<string, Promise<unknown>>();
+function onePerPhone(handler: (req: Request, res: Response) => Promise<unknown>) {
+  return async (req: Request, res: Response) => {
+    const key = phoneKey(req.body?.guestPhone);
+    const run = (phoneQueue.get(key) ?? Promise.resolve()).then(() => handler(req, res));
+    const tail = run.catch(() => {});
+    phoneQueue.set(key, tail);
+    try { await run; } finally { if (phoneQueue.get(key) === tail) phoneQueue.delete(key); }
+  };
+}
+
 function rowToPayment(r: any): OnlinePayment {
   return {
     id: r.id, kind: r.kind, targetRef: r.target_ref, guestName: r.guest_name, guestPhone: r.guest_phone, guestEmail: r.guest_email,
@@ -394,7 +424,7 @@ export function registerPublicBookingRoutes(app: Express) {
     } catch { res.status(500).json({ error: "Room availability is unavailable right now." }); }
   });
 
-  app.post("/api/public/room-bookings", rateLimit(8, 15 * 60_000), async (req, res) => {
+  app.post("/api/public/room-bookings", rateLimit(8, 15 * 60_000), onePerPhone(async (req, res) => {
     let lockedCode: string | null = null;
     try {
       const s = await storage.getSettings();
@@ -420,6 +450,8 @@ export function registerPublicBookingRoutes(app: Express) {
       const nights = nightsOf(checkIn, checkOut);
       const total = rate * nights;
       const due = payNow(s, total);
+      const capped = await unpaidLimitError(s, guestPhone);
+      if (capped) return res.status(409).json({ error: capped });
       const check = await checkMpesa(b.mpesaMessage, due);
       if (!check.ok) return res.status(400).json({ error: check.error });
       lockedCode = check.code;
@@ -450,6 +482,14 @@ export function registerPublicBookingRoutes(app: Express) {
       console.error("[public-booking] room booking failed:", err);
       res.status(500).json({ error: "Booking failed. Please try again or contact reception." });
     } finally { if (lockedCode) inFlight.delete(lockedCode); }
+  }));
+
+  // Asked by the booking page as soon as the phone number is typed, so nobody pays for a booking we would refuse.
+  app.get("/api/public/booking-limit", rateLimit(30, 10 * 60_000), async (req, res) => {
+    try {
+      const phone = cleanPhone(req.query.phone);
+      res.json({ message: PHONE_RE.test(phone) ? await unpaidLimitError(await storage.getSettings(), phone) : null });
+    } catch { res.json({ message: null }); } // the booking itself is still checked on submit
   });
 
   app.get("/api/public/booking-status", rateLimit(30, 10 * 60_000), async (req, res) => {
@@ -462,7 +502,7 @@ export function registerPublicBookingRoutes(app: Express) {
     res.json({ ref: p.targetRef, kind: p.kind, status: p.status, summary: p.summary, note: p.status === "rejected" ? p.reviewNote : null });
   });
 
-  app.post("/api/public/movie-bookings", rateLimit(8, 15 * 60_000), async (req, res) => {
+  app.post("/api/public/movie-bookings", rateLimit(8, 15 * 60_000), onePerPhone(async (req, res) => {
     let lockedCode: string | null = null;
     try {
       const s = await storage.getSettings();
@@ -491,6 +531,8 @@ export function registerPublicBookingRoutes(app: Express) {
       const clash = seats.find((x) => show.takenSeats.includes(`${x.row}${x.number}`));
       if (clash) return res.status(409).json({ error: `Seat ${clash.row}${clash.number} has just been taken. Please choose another seat.` });
       const amountDue = show.ticketPrice * seats.length;
+      const capped = await unpaidLimitError(s, guestPhone);
+      if (capped) return res.status(409).json({ error: capped });
       const check = await checkMpesa(b.mpesaMessage, amountDue);
       if (!check.ok) return res.status(400).json({ error: check.error });
       lockedCode = check.code;
@@ -528,9 +570,9 @@ export function registerPublicBookingRoutes(app: Express) {
       console.error("[public-booking] movie booking failed:", err);
       res.status(500).json({ error: "Booking failed. Please try again or contact reception." });
     } finally { if (lockedCode) inFlight.delete(lockedCode); }
-  });
+  }));
 
-  app.post("/api/public/table-reservations", rateLimit(8, 15 * 60_000), async (req, res) => {
+  app.post("/api/public/table-reservations", rateLimit(8, 15 * 60_000), onePerPhone(async (req, res) => {
     let lockedCode: string | null = null;
     try {
       const s = await storage.getSettings();
@@ -558,6 +600,8 @@ export function registerPublicBookingRoutes(app: Express) {
       if (date === today && time <= nowTime) return res.status(400).json({ error: "That time has already passed today." });
       if (!(partySize >= 1 && partySize <= maxParty)) return res.status(400).json({ error: `Party size must be between 1 and ${maxParty}. For larger groups please call reception.` });
 
+      const capped = await unpaidLimitError(s, guestPhone);
+      if (capped) return res.status(409).json({ error: capped });
       const deposit = Math.max(0, Number(s.publicTableDeposit) || 0);
       let check: Extract<Check, { ok: true }> | null = null;
       if (deposit > 0) {
@@ -587,7 +631,7 @@ export function registerPublicBookingRoutes(app: Express) {
       console.error("[public-booking] table reservation failed:", err);
       res.status(500).json({ error: "Reservation failed. Please try again or contact reception." });
     } finally { if (lockedCode) inFlight.delete(lockedCode); }
-  });
+  }));
 }
 
 // ---------- booking holds ----------

@@ -1598,6 +1598,7 @@ export async function registerRoutes(
       if (outside(data.loginMaxAttempts, 3, 50)) return res.status(400).json({ error: "Wrong passwords allowed must be a whole number from 3 to 50." });
       if (outside(data.loginLockMinutes, 1, 1440)) return res.status(400).json({ error: "Waiting time must be a whole number from 1 to 1440 minutes." });
       if (outside(data.onlineHoldHours, 0, 720)) return res.status(400).json({ error: "Booking hold must be a whole number from 0 to 720 hours." });
+      if (outside(data.onlineMaxUnpaid, 0, 50)) return res.status(400).json({ error: "Unpaid bookings per phone number must be a whole number from 0 to 50." });
       res.json(await storage.updateSettings(data));
     } catch (err) { handleZodError(res, err); }
   });

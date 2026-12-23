@@ -18,7 +18,7 @@ export function OnlineBookingSettingsTab() {
   const { data } = useQuery<Settings>({ queryKey: ["/api/settings"] });
   const [f, setF] = useState({
     room: true, roomPct: "100", roomNights: "30", roomAdvance: "365", roomIn: "14:00", roomOut: "10:00",
-    movie: true, table: true, type: "till", number: "", account: "", business: "", maxAge: "24", hold: "12",
+    movie: true, table: true, type: "till", number: "", account: "", business: "", maxAge: "24", hold: "12", unpaid: "3",
     deposit: "1000", maxParty: "12", open: "07:00", close: "22:00", maxSeats: "6", note: "",
   });
   useEffect(() => {
@@ -28,7 +28,7 @@ export function OnlineBookingSettingsTab() {
       roomAdvance: String(data.publicRoomAdvanceDays ?? 365), roomIn: data.publicRoomCheckInTime || "14:00", roomOut: data.publicRoomCheckOutTime || "10:00",
       movie: data.publicMovieBookingEnabled !== 0, table: data.publicTableBookingEnabled !== 0,
       type: data.mpesaPaymentType || "till", number: data.mpesaNumber ?? "", account: data.mpesaAccountNumber ?? "",
-      business: data.mpesaBusinessName ?? "", maxAge: String(data.mpesaMessageMaxAgeHours ?? 24), hold: String(data.onlineHoldHours ?? 12),
+      business: data.mpesaBusinessName ?? "", maxAge: String(data.mpesaMessageMaxAgeHours ?? 24), hold: String(data.onlineHoldHours ?? 12), unpaid: String(data.onlineMaxUnpaid ?? 3),
       deposit: String(data.publicTableDeposit ?? 1000), maxParty: String(data.publicTableMaxParty ?? 12),
       open: data.publicTableOpenTime || "07:00", close: data.publicTableCloseTime || "22:00",
       maxSeats: String(data.publicMovieMaxSeats ?? 6), note: data.publicBookingNote ?? "",
@@ -36,7 +36,7 @@ export function OnlineBookingSettingsTab() {
   }, [data]);
   const set = (k: keyof typeof f, v: any) => setF((x) => ({ ...x, [k]: v }));
   const num = (v: string, d: number) => (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : d);
-  const invalid = f.open >= f.close || num(f.maxSeats, 0) < 1 || num(f.maxParty, 0) < 1 || num(f.deposit, -1) < 0 || num(f.maxAge, 0) < 1 || !Number.isInteger(num(f.hold, -1)) || num(f.hold, -1) < 0 || num(f.hold, -1) > 720
+  const invalid = f.open >= f.close || num(f.maxSeats, 0) < 1 || num(f.maxParty, 0) < 1 || num(f.deposit, -1) < 0 || num(f.maxAge, 0) < 1 || !Number.isInteger(num(f.hold, -1)) || num(f.hold, -1) < 0 || num(f.hold, -1) > 720 || !Number.isInteger(num(f.unpaid, -1)) || num(f.unpaid, -1) < 0 || num(f.unpaid, -1) > 50
     || num(f.roomPct, 0) < 10 || num(f.roomPct, 0) > 100 || num(f.roomNights, 0) < 1 || num(f.roomAdvance, 0) < 1 || !f.roomIn || !f.roomOut;
 
   const save = useMutation({
@@ -45,7 +45,7 @@ export function OnlineBookingSettingsTab() {
       publicRoomAdvanceDays: Math.round(num(f.roomAdvance, 365)), publicRoomCheckInTime: f.roomIn, publicRoomCheckOutTime: f.roomOut,
       publicMovieBookingEnabled: f.movie ? 1 : 0, publicTableBookingEnabled: f.table ? 1 : 0,
       mpesaPaymentType: f.type, mpesaNumber: f.number.trim() || null, mpesaAccountNumber: f.account.trim() || null,
-      mpesaBusinessName: f.business.trim() || null, mpesaMessageMaxAgeHours: Math.round(num(f.maxAge, 24)), onlineHoldHours: num(f.hold, 12),
+      mpesaBusinessName: f.business.trim() || null, mpesaMessageMaxAgeHours: Math.round(num(f.maxAge, 24)), onlineHoldHours: num(f.hold, 12), onlineMaxUnpaid: num(f.unpaid, 3),
       publicTableDeposit: num(f.deposit, 0), publicTableMaxParty: Math.round(num(f.maxParty, 12)),
       publicTableOpenTime: f.open, publicTableCloseTime: f.close, publicMovieMaxSeats: Math.round(num(f.maxSeats, 6)),
       publicBookingNote: f.note.trim() || null,
@@ -109,12 +109,13 @@ export function OnlineBookingSettingsTab() {
           <div className="space-y-1.5"><Label htmlFor="ob-biz">Name on M-Pesa message</Label><Input id="ob-biz" value={f.business} onChange={(e) => set("business", e.target.value)} placeholder={data?.hotelName ?? ""} data-testid="input-mpesa-business" /></div>
           <div className="space-y-1.5"><Label htmlFor="ob-age">Reject messages older than (hours)</Label><Input id="ob-age" type="number" min={1} value={f.maxAge} onChange={(e) => set("maxAge", e.target.value)} data-testid="input-mpesa-max-age" /></div>
           <div className="space-y-1.5"><Label htmlFor="ob-hold">Hold unverified bookings for (hours, 0 = no limit)</Label><Input id="ob-hold" type="number" min={0} max={720} step={1} value={f.hold} onChange={(e) => set("hold", e.target.value)} data-testid="input-online-hold-hours" /><p className="text-xs text-muted-foreground">After this, the room or movie seats open for booking again. The payment stays under To verify.</p></div>
+          <div className="space-y-1.5"><Label htmlFor="ob-unpaid">Unpaid bookings per phone number (0 = no limit)</Label><Input id="ob-unpaid" type="number" min={0} max={50} step={1} value={f.unpaid} onChange={(e) => set("unpaid", e.target.value)} data-testid="input-online-max-unpaid" /><p className="text-xs text-muted-foreground">Rooms, movie seats and tables you haven't confirmed yet, counted together.</p></div>
         </div>
         <p className="text-xs text-muted-foreground">Every M-Pesa code and payment reference can be used only once across the whole system.</p>
         {!f.number.trim() && <p className="text-sm text-destructive">Add the M-Pesa number, otherwise guests can't pay online.</p>}
       </Card>
       <Button onClick={() => save.mutate()} disabled={!data || save.isPending || invalid} data-testid="button-save-online-booking"><Save className="h-4 w-4 mr-1" /> Save</Button>
-      {invalid && <p className="text-sm text-destructive">Check the numbers (room payment 10–100%, booking hold 0–720 whole hours) and make sure opening time is before the last booking time.</p>}
+      {invalid && <p className="text-sm text-destructive">Check the numbers (room payment 10–100%, booking hold 0–720 whole hours, unpaid bookings 0–50) and make sure opening time is before the last booking time.</p>}
     </div>
   );
 }

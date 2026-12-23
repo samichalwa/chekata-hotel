@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatKES } from "@/lib/format";
-import { type Info, type Result, type Guest, publicApi, PayInstructions, MpesaPaste, mpesaReady, GuestFields, Done } from "@/components/public-booking-parts";
+import { type Info, type Result, type Guest, publicApi, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done } from "@/components/public-booking-parts";
 
 export function TableTab({ info }: { info: Info }) {
   const [f, setF] = useState({ outlet: "restaurant", date: info.today, time: "19:00", party: "2", notes: "" });
@@ -16,6 +16,7 @@ export function TableTab({ info }: { info: Info }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
+  const limit = usePhoneLimit(g.phone);
   const deposit = info.tableDeposit;
   const submit = useMutation({
     mutationFn: () => publicApi<Result>("POST", "/api/public/table-reservations", {
@@ -45,8 +46,8 @@ export function TableTab({ info }: { info: Info }) {
         <p className="col-span-2 text-xs text-muted-foreground">Open {info.tableOpenTime}–{info.tableCloseTime}. Up to {info.tableMaxParty} guests online; call us for larger groups.</p>
         <div className="space-y-1.5 col-span-2"><Label htmlFor="t-notes">Special requests (optional)</Label><Input id="t-notes" value={f.notes} onChange={(e) => setF((x) => ({ ...x, notes: e.target.value }))} data-testid="input-reservation-notes" /></div>
       </div>
-      <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} />
-      {deposit > 0 && (
+      <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />
+      {deposit > 0 && !limit && (
         <>
           <PayInstructions info={info} amount={deposit} />
           <p className="text-xs text-muted-foreground">The {formatKES(deposit)} deposit secures your table and is deducted from your bill.</p>
@@ -54,7 +55,7 @@ export function TableTab({ info }: { info: Info }) {
         </>
       )}
       {err && <p className="text-sm text-destructive flex items-start gap-1" data-testid="text-reservation-error"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{err}</p>}
-      <Button className="w-full" disabled={!ready || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-table-reservation">
+      <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-table-reservation">
         {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Request table
       </Button>
     </Card>

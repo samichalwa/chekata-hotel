@@ -1103,6 +1103,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("settings", "mpesa_business_name", "TEXT");
   await ensureColumn("settings", "mpesa_message_max_age_hours", "INTEGER NOT NULL DEFAULT 24");
   await ensureColumn("settings", "online_hold_hours", "INTEGER NOT NULL DEFAULT 12");
+  await ensureColumn("settings", "online_max_unpaid", "INTEGER NOT NULL DEFAULT 3");
   await ensureColumn("settings", "login_max_attempts", "INTEGER NOT NULL DEFAULT 5");
   await ensureColumn("settings", "login_lock_minutes", "INTEGER NOT NULL DEFAULT 15");
   await ensureColumn("online_payments", "hold_released_at", "BIGINT");
