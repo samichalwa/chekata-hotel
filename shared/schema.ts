@@ -790,10 +790,11 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Operations", keys: ["dashboard", "accommodation", "maintenance", "meter-readings"] },
   { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing", "wifi"] },
   { label: "Water", keys: ["water-sales"] },
+  { label: "Tenants", keys: ["tenants"] },
   { label: "Finance & Accounting", keys: ["finance-daily", "finance", "budgeting", "documents", "expenses"] },
   { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },
   { label: "Supply", keys: ["purchasing", "internal-requisitions", "inventory", "assets"] },
-  { label: "Administration", keys: ["lists", "reports", "tenants", "system-admin", "integrity", "message-log"] },
+  { label: "Administration", keys: ["lists", "reports", "system-admin", "integrity", "message-log"] },
 ];
 
 // Tables that can be individually write-restricted per user via the System
@@ -1545,6 +1546,7 @@ export const rentInvoices = pgTable("rent_invoices", {
   meterReadingId: integer("meter_reading_id"), // electricity invoices: the reading billed
   shpmsInvoiceId: integer("shpms_invoice_id"), // rent invoice issued in SHPMS and mirrored here
   shpmsStatus: text("shpms_status"), // SHPMS invoice status (issued | part_paid | paid | void)
+  splitJson: text("split_json"), // rent / other / deposit parts, posted when paid (server/rent-cash.ts)
 });
 export const insertRentInvoiceSchema = createInsertSchema(rentInvoices).omit({ id: true });
 export type InsertRentInvoice = z.infer<typeof insertRentInvoiceSchema>;

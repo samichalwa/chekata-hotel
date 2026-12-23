@@ -16,12 +16,14 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDes
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useParams } from "wouter";
+import { TENANCY_SECTIONS, type TenancySlug } from "@/lib/tenancy";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, todayISO, titleCase } from "@/lib/format";
 import { fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { ShpmsTab } from "./shpms-link";
+import type { JSX } from "react";
 import type { Shop, Tenant, TenancyLease, MeterReading, RentInvoice, ChartOfAccount, BankAccount } from "@shared/schema";
 
 function extractErrorMessage(raw: string): string {
@@ -336,7 +338,6 @@ const leaseFormSchema = z.object({
   leaseEnd: z.string().optional().nullable(),
   dueDayOfMonth: z.coerce.number().min(1).max(28),
   reminderDaysBefore: z.coerce.number().min(0).max(28),
-  receivableAccountId: z.coerce.number().min(1, "Receivable account is required"),
   incomeAccountId: z.coerce.number().min(1, "Income account is required"),
   status: z.string(),
   notes: z.string().optional().nullable(),
@@ -351,8 +352,8 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
   const form = useForm<z.input<typeof leaseFormSchema>, any, z.output<typeof leaseFormSchema>>({
     resolver: zodResolver(leaseFormSchema),
     defaultValues: lease
-      ? { shopId: lease.shopId, tenantId: lease.tenantId, monthlyRent: lease.monthlyRent, electricityRatePerUnit: lease.electricityRatePerUnit, meterNumber: lease.meterNumber ?? "", leaseStart: lease.leaseStart, leaseEnd: lease.leaseEnd ?? "", dueDayOfMonth: lease.dueDayOfMonth, reminderDaysBefore: lease.reminderDaysBefore, receivableAccountId: lease.receivableAccountId ?? 0, incomeAccountId: lease.incomeAccountId ?? 0, status: lease.status, notes: lease.notes ?? "" }
-      : { shopId: 0, tenantId: 0, monthlyRent: 0, electricityRatePerUnit: 0, meterNumber: "", leaseStart: todayISO(), leaseEnd: "", dueDayOfMonth: 5, reminderDaysBefore: 3, receivableAccountId: 0, incomeAccountId: 0, status: "active", notes: "" },
+      ? { shopId: lease.shopId, tenantId: lease.tenantId, monthlyRent: lease.monthlyRent, electricityRatePerUnit: lease.electricityRatePerUnit, meterNumber: lease.meterNumber ?? "", leaseStart: lease.leaseStart, leaseEnd: lease.leaseEnd ?? "", dueDayOfMonth: lease.dueDayOfMonth, reminderDaysBefore: lease.reminderDaysBefore, incomeAccountId: lease.incomeAccountId ?? 0, status: lease.status, notes: lease.notes ?? "" }
+      : { shopId: 0, tenantId: 0, monthlyRent: 0, electricityRatePerUnit: 0, meterNumber: "", leaseStart: todayISO(), leaseEnd: "", dueDayOfMonth: 5, reminderDaysBefore: 3, incomeAccountId: 0, status: "active", notes: "" },
   });
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof leaseFormSchema>) => {
@@ -367,7 +368,6 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
     },
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
-  const receivableAccounts = accounts.filter((a) => a.type === "asset");
   const incomeAccounts = accounts.filter((a) => a.type === "income");
   const linked = !!lease?.shpmsLeaseId;
   return (
@@ -429,16 +429,6 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
               )} />
             </div>
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
-              <FormField control={form.control} name="receivableAccountId" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Receivable (GL asset account)</FormLabel>
-                  <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
-                    <FormControl><SelectTrigger data-testid="select-lease-receivable-account"><SelectValue placeholder="Select account" /></SelectTrigger></FormControl>
-                    <SelectContent>{receivableAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
               <FormField control={form.control} name="incomeAccountId" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Income (GL income account)</FormLabel>
@@ -773,6 +763,7 @@ function RecordPaymentDialog({ invoice, trigger }: { invoice: RentInvoice; trigg
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/rent-invoices"] });
       queryClient.invalidateQueries({ queryKey: ["/api/shpms/payments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants/overview"] });
       toast({ title: "Payment recorded", description: invoice.shpmsInvoiceId ? "Sent to SHPMS, which issues the tenant's receipt." : undefined });
       setOpen(false);
     },
@@ -966,40 +957,80 @@ function RentInvoicesTab() {
   );
 }
 
-// ================= Page =================
-export default function Tenants() {
-  const { data: shops = [] } = useQuery<Shop[]>({ queryKey: ["/api/shops"] });
-  const { data: tenants = [] } = useQuery<Tenant[]>({ queryKey: ["/api/tenants-list"] });
-  const { data: leases = [] } = useQuery<TenancyLease[]>({ queryKey: ["/api/tenancy-leases"] });
-  const activeLeases = leases.filter((l) => l.status === "active").length;
+// ================= Overview & deposits =================
+type OverviewRow = { leaseId: number; shop: string | null; tenant: string | null; phone: string | null; rent: number; status: string; leaseStart: string; leaseEnd: string | null; invoiced: number; owed: number; overdue: number; deposit: number; lastPaid: string | null };
+type Overview = { rows: OverviewRow[]; month: { rent: number; deposits: number }; deposits: { id: string; paidOn: string; shop: string | null; tenant: string | null; receipt: string | null; reference: string | null; amount: number }[] };
+const useOverview = () => useQuery<Overview>({ queryKey: ["/api/tenants/overview"] });
+const LOADING = <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
 
+function OverviewSection() {
+  const { data, isLoading } = useOverview();
+  const rows = data?.rows ?? [];
+  const add = (k: "owed" | "overdue" | "deposit") => rows.reduce((t, r) => t + r[k], 0);
   return (
-  <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="Tenants" description="Shops, tenants, leases, meter readings, and rent invoicing." />
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard label="Shops" value={String(shops.length)} icon={Store} testId="stat-shops-count" />
-        <StatCard label="Tenants" value={String(tenants.length)} icon={Users} testId="stat-tenants-count" />
-        <StatCard label="Active leases" value={String(activeLeases)} icon={FileSignature} accent="success" testId="stat-active-leases" />
-        <StatCard label="Total leases" value={String(leases.length)} icon={FileSignature} accent="muted" testId="stat-total-leases" />
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard label="Income this month" value={data ? formatKES(data?.month.rent ?? 0) : "…"} icon={CircleDollarSign} accent="success" testId="stat-tenancy-rent-month" />
+        <StatCard label="Owed by tenants" value={data ? formatKES(add("owed")) : "…"} icon={Receipt} accent="warning" testId="stat-tenancy-owed" />
+        <StatCard label="Of which overdue" value={data ? formatKES(add("overdue")) : "…"} icon={Receipt} accent="warning" testId="stat-tenancy-overdue" />
+        <StatCard label="Active leases" value={data ? String(rows.filter((r) => r.status === "active").length) : "…"} icon={FileSignature} testId="stat-active-leases" />
       </div>
+      <Card>
+        {isLoading ? LOADING : rows.length === 0 ? <div className="p-8 text-center text-sm text-muted-foreground">No leases yet.</div> : (
+          <div className="overflow-x-auto"><Table>
+            <TableHeader><TableRow><TableHead>Shop</TableHead><TableHead>Tenant</TableHead><TableHead>Lease</TableHead><TableHead className="text-right">Monthly rent</TableHead><TableHead className="text-right">Owed</TableHead><TableHead className="text-right">Deposit paid</TableHead><TableHead>Last payment</TableHead></TableRow></TableHeader>
+            <TableBody>{rows.map((r) => (
+              <TableRow key={r.leaseId} data-testid={`row-tenancy-${r.leaseId}`}>
+                <TableCell className="font-medium whitespace-nowrap">{r.shop ?? "—"}</TableCell>
+                <TableCell className="min-w-[11rem]">{r.tenant ?? "—"}{r.phone ? <div className="text-xs text-muted-foreground">{r.phone}</div> : null}</TableCell>
+                <TableCell className="whitespace-nowrap"><Badge variant={r.status === "active" ? "secondary" : "outline"}>{titleCase(r.status)}</Badge><div className="text-xs text-muted-foreground mt-1">{r.leaseStart} to {r.leaseEnd ?? "open"}</div></TableCell>
+                <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKES(r.rent)}</TableCell>
+                <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKES(r.owed)}{r.overdue > 0.5 ? <div className="text-xs text-destructive">{formatKES(r.overdue)} overdue</div> : null}</TableCell>
+                <TableCell className="text-right tabular-nums whitespace-nowrap">{formatKES(r.deposit)}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.lastPaid ?? "—"}</TableCell>
+              </TableRow>))}
+            </TableBody></Table></div>)}
+      </Card>
+    </div>
+  );
+}
 
-      <Tabs defaultValue="leases">
-        <TabsList className="flex h-auto flex-wrap justify-start">
-          <TabsTrigger value="shops" data-testid="tab-shops">Shops</TabsTrigger>
-          <TabsTrigger value="tenants" data-testid="tab-tenants-list">Tenants</TabsTrigger>
-          <TabsTrigger value="leases" data-testid="tab-leases">Leases</TabsTrigger>
-          <TabsTrigger value="readings" data-testid="tab-meter-readings">Electricity Readings</TabsTrigger>
-          <TabsTrigger value="invoices" data-testid="tab-rent-invoices">Invoices</TabsTrigger>
-          <TabsTrigger value="shpms" data-testid="tab-shpms">SHPMS link</TabsTrigger>
-        </TabsList>
-        <TabsContent value="shops" className="mt-4"><ShopsTab /></TabsContent>
-        <TabsContent value="tenants" className="mt-4"><TenantsTab /></TabsContent>
-        <TabsContent value="leases" className="mt-4"><LeasesTab /></TabsContent>
-        <TabsContent value="readings" className="mt-4"><MeterReadingsTab /></TabsContent>
-        <TabsContent value="invoices" className="mt-4"><RentInvoicesTab /></TabsContent>
-        <TabsContent value="shpms" className="mt-4"><ShpmsTab /></TabsContent>
-      </Tabs>
+function DepositsSection() {
+  const { data, isLoading } = useOverview();
+  const rows = data?.deposits ?? [];
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard label="Shop deposits received" value={data ? formatKES(rows.reduce((t, r) => t + r.amount, 0)) : "…"} icon={CircleDollarSign} testId="stat-shop-deposits" />
+      </div>
+      <Card>
+        {isLoading ? LOADING : rows.length === 0 ? <div className="p-8 text-center text-sm text-muted-foreground">No shop deposits received yet.</div> : (
+          <div className="overflow-x-auto"><Table>
+            <TableHeader><TableRow><TableHead>Paid on</TableHead><TableHead>Shop</TableHead><TableHead>Tenant</TableHead><TableHead>Receipt</TableHead><TableHead>Reference</TableHead><TableHead className="text-right">Deposit</TableHead></TableRow></TableHeader>
+            <TableBody>{rows.map((r) => (
+              <TableRow key={r.id} data-testid={`row-shop-deposit-${r.id}`}>
+                <TableCell className="whitespace-nowrap">{r.paidOn}</TableCell><TableCell className="whitespace-nowrap">{r.shop ?? "—"}</TableCell><TableCell>{r.tenant ?? "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">{r.receipt ?? "—"}</TableCell><TableCell className="font-mono whitespace-nowrap">{r.reference ?? "—"}</TableCell><TableCell className="text-right tabular-nums whitespace-nowrap">{formatKES(r.amount)}</TableCell>
+              </TableRow>))}
+            </TableBody></Table></div>)}
+      </Card>
+    </div>
+  );
+}
+
+// ================= Page: one per entry in the Tenants menu =================
+const SECTION: Record<TenancySlug, () => JSX.Element> = {
+  "": OverviewSection, list: TenantsTab, shops: ShopsTab, leases: LeasesTab, invoices: RentInvoicesTab, readings: MeterReadingsTab,
+  deposits: DepositsSection, payments: () => <ShpmsTab view="payments" />, "shpms-link": () => <ShpmsTab view="link" />,
+};
+export default function Tenants() {
+  const { section = "" } = useParams<{ section?: string }>();
+  const page = TENANCY_SECTIONS.find((s) => s.slug === section) ?? TENANCY_SECTIONS[0];
+  const Body = SECTION[page.slug];
+  return (
+    <div className="p-4 sm:p-6 space-y-6 w-full">
+      <PageHeader title={page.slug ? page.title : "Tenants"} description={page.description} />
+      <Body />
     </div>
   );
 }

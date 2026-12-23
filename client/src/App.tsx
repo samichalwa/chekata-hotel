@@ -125,7 +125,7 @@ function AppRouter() {
       <Route path="/order-pad" component={() => <Guarded moduleKey="bar-restaurant" component={OrderPadPage} />} />
       <Route path="/kitchen" component={() => <Guarded moduleKey="kitchen" component={KitchenPage} />} />
       <Route path="/fnb-costing" component={() => <Guarded moduleKey="fnb-costing" component={FnbCosting} />} />
-      <Route path="/tenants" component={() => <Guarded moduleKey="tenants" component={Tenants} />} />
+      <Route path="/tenants/:section?" component={() => <Guarded moduleKey="tenants" component={Tenants} />} />
       <Route path="/staff" component={() => <Guarded moduleKey="staff" component={Staff} />} />
       <Route path="/attendance" component={() => <Guarded moduleKey="attendance" component={AttendancePage} />} />
       <Route path="/leave" component={() => <Guarded moduleKey="leave" component={LeavePage} />} />

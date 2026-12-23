@@ -3,10 +3,11 @@
 //
 //   SHPMS → Chekata (signed webhook, POST /api/integrations/shpms/events)
 //     lease.updated        tenant + unit + lease snapshot → Tenants (read-only here)
-//     invoice.updated      issued / allocations / void → mirrored rent invoice + Dr receivable / Cr income
-//     credit_note.issued   → Dr income / Cr receivable, invoice total reduced
+//     invoice.updated      issued / allocations / void → mirrored rent invoice (nothing posted: Finance is on a cash basis)
+//     credit_note.issued   → invoice total reduced (nothing posted)
 //     declaration.updated  tenant says "I paid" → queue for staff to Confirm / Query
-//     receipt.updated      payment confirmed (or voided) in SHPMS → Dr bank / Cr receivable (or reversed)
+//     receipt.updated      payment confirmed (or voided) in SHPMS → Dr bank / Cr rent income, other income and deposits
+//                          by what the money covers, see rent-cash.ts (or reversed)
 //   Chekata → SHPMS (signed calls, made at the moment staff act; nothing is posted unless SHPMS accepts)
 //     POST /declarations/:id/confirm, POST /declarations/:id/query, POST /payments, GET /snapshot
 //
@@ -19,6 +20,8 @@ import { sql, storage } from "./storage";
 import { requireModule } from "./auth";
 import { issueDocument } from "./documents";
 import { runWithEnvironment, getCurrentEnvironment, type DbEnvironment } from "./db-context";
+import { rentIncome } from "./rent-income";
+import { allocate, creditSplit, parseJson, splitOf, type Allocation, type Kind, type Split } from "./rent-cash";
 import { findReferenceUse, normalizeRef, isRealRef, inFlight, duplicateRefMessage } from "./payment-refs";
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -155,7 +158,7 @@ function receivableFor(lease: any, cfg: LinkConfig): number {
 function accountForLine(category: string, cfg: LinkConfig, lease: any): number {
   const c = (category || "").toLowerCase();
   if (c.includes("deposit")) {
-    if (!cfg.depositAccountId) throw new LinkError("An SHPMS invoice has a deposit line — choose the tenant deposits account in Tenants → SHPMS link.", 409);
+    if (!cfg.depositAccountId) throw new LinkError("This payment covers a deposit — choose Tenant deposits held in Tenants → SHPMS link.", 409);
     return cfg.depositAccountId;
   }
   const rent = cfg.rentIncomeAccountId ?? (lease.income_account_id ? Number(lease.income_account_id) : null);
@@ -163,6 +166,21 @@ function accountForLine(category: string, cfg: LinkConfig, lease: any): number {
   if (!id) throw new LinkError("Choose the rent income account in Tenants → SHPMS link.", 409);
   return id;
 }
+
+/** The split of a payment over the lease's invoices, and the accounts it credits. Throws if an account isn't set. */
+async function paymentCredits(lease: any, cfg: LinkConfig, amount: number, preferInvoiceId: number | null = null): Promise<{ alloc: Allocation[]; credits: { accountId: number; amount: number }[] }> {
+  const invoices = await sql`SELECT id, total_amount, split_json, journal_entry_id FROM rent_invoices WHERE lease_id = ${lease.id} AND shpms_invoice_id IS NOT NULL AND status <> 'cancelled' ORDER BY period_month, id` as any[];
+  const paid = await sql`SELECT amount, allocation_json FROM shpms_payments WHERE lease_id = ${lease.id} AND status = 'posted' ORDER BY paid_on, id` as any[];
+  const alloc = allocate(
+    invoices.map((i) => ({ id: Number(i.id), total: n(i.total_amount), split: parseJson<Split>(i.split_json), accrued: !!i.journal_entry_id })),
+    paid.map((p) => ({ amount: n(p.amount), alloc: parseJson<Allocation[]>(p.allocation_json) })), amount, preferInvoiceId);
+  const by = new Map<number, number>();
+  const account = (k: Kind) => (k === "receivable" ? receivableFor(lease, cfg) : accountForLine(k, cfg, lease));
+  for (const a of alloc) { const id = account(a.kind); by.set(id, r2((by.get(id) ?? 0) + a.amount)); }
+  return { alloc, credits: Array.from(by, ([accountId, amt]) => ({ accountId, amount: amt })).filter((c) => c.amount) };
+}
+const cashLines = (bankGlId: number, amount: number, credits: { accountId: number; amount: number }[], label: string) =>
+  [{ accountId: bankGlId, debit: amount, credit: 0, description: label }, ...credits.map((c) => ({ accountId: c.accountId, debit: c.amount < 0 ? -c.amount : 0, credit: c.amount > 0 ? c.amount : 0, description: label }))] as any;
 
 async function assertOpen(date: string) {
   const p = await (storage as any).findOpenPeriodForDate(date);
@@ -201,30 +219,14 @@ async function onInvoice(data: any, cfg: LinkConfig) {
   if (!ex) {
     if (inv.status === "draft" || inv.status === "void" || total <= 0) return "ignored";
     const issue = isoDate(inv.issue_date) ?? today();
-    await assertOpen(issue);
-    const recv = receivableFor(lease, cfg);
-    // Group credits by account; any rounding gap goes to the first rent/other line.
-    const credits = new Map<number, number>();
-    for (const l of landlordLines) { const a = accountForLine(l.category, cfg, lease); credits.set(a, r2((credits.get(a) ?? 0) + n(l.amount))); }
-    if (!credits.size) credits.set(accountForLine("rent", cfg, lease), total);
-    const sum = r2(Array.from(credits.values()).reduce((a, b) => a + b, 0));
-    if (Math.abs(sum - total) > 0.01) { const k = Array.from(credits.keys())[0]; credits.set(k, r2((credits.get(k) ?? 0) + total - sum)); }
+    const split = splitOf(landlordLines, total);
     let number = inv.invoice_no;
     if ((await sql`SELECT 1 FROM rent_invoices WHERE invoice_number = ${number}` as any[]).length) number = `${inv.invoice_no}-SHPMS`;
     const paid = r2(Math.min(Math.max(total - n(inv.landlord_balance), 0), total));
     const [row] = await sql`INSERT INTO rent_invoices (invoice_number, lease_id, period_month, rent_amount, electricity_amount, total_amount, amount_paid, due_date, status,
-        created_at, invoice_kind, shpms_invoice_id, shpms_status)
+        created_at, invoice_kind, shpms_invoice_id, shpms_status, split_json)
       VALUES (${number}, ${lease.id}, ${inv.period_start.slice(0, 7)}, ${total}, 0, ${total}, ${paid}, ${isoDate(inv.due_date) ?? issue}, ${statusFor(inv.status, total, paid)},
-        ${Date.now()}, 'rent', ${inv.id}, ${inv.status}) RETURNING *` as any[];
-    let entry: any;
-    try {
-      entry = await storage.postJournalEntry(
-        { entryDate: issue, description: `SHPMS rent invoice ${inv.invoice_no}`, sourceModule: "shpms", sourceId: Number(row.id), createdBy: SYS, createdAt: Date.now() } as any,
-        [{ accountId: recv, debit: total, credit: 0, description: `SHPMS invoice ${inv.invoice_no}` },
-          ...Array.from(credits.entries()).map(([accountId, amt]) => ({ accountId, debit: amt < 0 ? -amt : 0, credit: amt > 0 ? amt : 0, description: `SHPMS invoice ${inv.invoice_no}` }))] as any,
-      );
-    } catch (e) { await sql`DELETE FROM rent_invoices WHERE id = ${row.id}`; throw e; }
-    await sql`UPDATE rent_invoices SET journal_entry_id = ${entry.id} WHERE id = ${row.id}`;
+        ${Date.now()}, 'rent', ${inv.id}, ${inv.status}, ${JSON.stringify(split)}) RETURNING *` as any[];
     // Tax record (inclusive, Settings → Taxes for tenancy). SHPMS emails the tenant, so no email from here.
     const shop = await storage.getShop(Number(lease.shop_id));
     const tenant = await storage.getTenant(Number(lease.tenant_id));
@@ -240,7 +242,8 @@ async function onInvoice(data: any, cfg: LinkConfig) {
   if (inv.status === "void") {
     if (ex.status === "cancelled") return "unchanged";
     const d = today();
-    await assertOpen(d);
+    // Only an old invoice that was posted when raised has anything to reverse.
+    if (ex.journal_entry_id) await assertOpen(d);
     if (ex.journal_entry_id) await reverseJournal(Number(ex.journal_entry_id), d, `SHPMS invoice ${inv.invoice_no} voided${inv.void_reason ? `: ${inv.void_reason}` : ""}`);
     await sql`UPDATE rent_invoices SET status = 'cancelled', shpms_status = 'void', cancel_reason = ${`Voided in SHPMS${inv.void_reason ? `: ${inv.void_reason}` : ""}`} WHERE id = ${ex.id}`;
     return "voided";
@@ -258,16 +261,20 @@ async function onCreditNote(data: any, cfg: LinkConfig) {
   const [inv] = await sql`SELECT * FROM rent_invoices WHERE shpms_invoice_id = ${c.invoice_id}` as any[];
   if (!inv) throw new LinkError(`Credit note for SHPMS invoice ${c.invoice_id}, which hasn't arrived yet — SHPMS will resend.`, 503);
   const d = isoDate(c.date) ?? today();
-  await assertOpen(d);
   const amt = r2(c.amount);
-  const label = `SHPMS credit note ${c.credit_note_no ?? c.id} on ${inv.invoice_number}`;
-  const entry = await storage.postJournalEntry(
-    { entryDate: d, description: label, sourceModule: "shpms", sourceId: Number(inv.id), createdBy: SYS, createdAt: Date.now() } as any,
-    [{ accountId: accountForLine(c.category, cfg, lease), debit: amt, credit: 0, description: label }, { accountId: receivableFor(lease, cfg), debit: 0, credit: amt, description: label }] as any,
-  );
-  await sql`INSERT INTO shpms_credit_notes (shpms_credit_note_id, rent_invoice_id, amount, journal_entry_id, created_at) VALUES (${c.id}, ${inv.id}, ${amt}, ${entry.id}, ${Date.now()})`;
+  let entryId: number | null = null;
+  if (inv.journal_entry_id) { // an old invoice that was posted when raised
+    await assertOpen(d);
+    const label = `SHPMS credit note ${c.credit_note_no ?? c.id} on ${inv.invoice_number}`;
+    entryId = (await storage.postJournalEntry(
+      { entryDate: d, description: label, sourceModule: "shpms", sourceId: Number(inv.id), createdBy: SYS, createdAt: Date.now() } as any,
+      [{ accountId: accountForLine(c.category, cfg, lease), debit: amt, credit: 0, description: label }, { accountId: receivableFor(lease, cfg), debit: 0, credit: amt, description: label }] as any,
+    )).id;
+  }
+  const split = creditSplit(parseJson<Split>(inv.split_json) ?? { rent: n(inv.total_amount) }, c.category, amt);
+  await sql`INSERT INTO shpms_credit_notes (shpms_credit_note_id, rent_invoice_id, amount, journal_entry_id, created_at) VALUES (${c.id}, ${inv.id}, ${amt}, ${entryId}, ${Date.now()})`;
   const tot = r2(Math.max(n(inv.total_amount) - amt, 0));
-  await sql`UPDATE rent_invoices SET total_amount = ${tot}, rent_amount = ${tot}, amount_paid = LEAST(amount_paid, ${tot}), status = ${statusFor(inv.shpms_status ?? "", tot, Math.min(n(inv.amount_paid), tot))} WHERE id = ${inv.id}`;
+  await sql`UPDATE rent_invoices SET total_amount = ${tot}, rent_amount = ${tot}, split_json = ${JSON.stringify(split)}, amount_paid = LEAST(amount_paid, ${tot}), status = ${statusFor(inv.shpms_status ?? "", tot, Math.min(n(inv.amount_paid), tot))} WHERE id = ${inv.id}`;
   return "created";
 }
 
@@ -331,14 +338,15 @@ async function onReceipt(data: any, cfg: LinkConfig) {
   if (per && per.status === "closed") date = today();
   await assertOpen(date);
   const label = `Rent payment — SHPMS receipt ${r.receipt_no ?? r.id}${ref ? ` (${ref})` : ""}`;
+  const { alloc, credits } = await paymentCredits(lease, cfg, r2(r.amount));
   const entry = await storage.postJournalEntry(
     { entryDate: date, description: label, sourceModule: "shpms", sourceId: r.id, createdBy: SYS, createdAt: Date.now() } as any,
-    [{ accountId: bank.gl, debit: r2(r.amount), credit: 0, description: label }, { accountId: receivableFor(lease, cfg), debit: 0, credit: r2(r.amount), description: label }] as any,
+    cashLines(bank.gl, r2(r.amount), credits, label),
   );
   const [pay] = await sql`INSERT INTO shpms_payments (source, lease_id, shpms_declaration_id, shpms_receipt_id, receipt_no, amount, paid_on, payment_method, payment_reference,
-      bank_account_id, journal_entry_id, status, recorded_by, created_at)
+      bank_account_id, journal_entry_id, allocation_json, status, recorded_by, created_at)
     VALUES ('shpms', ${lease.id}, ${r.declaration_id ?? null}, ${r.id}, ${r.receipt_no ?? null}, ${r2(r.amount)}, ${date}, ${r.method ?? null}, ${ref || null},
-      ${bank.id}, ${entry.id}, 'posted', 'SHPMS', ${Date.now()}) RETURNING id` as any[];
+      ${bank.id}, ${entry.id}, ${JSON.stringify(alloc)}, 'posted', 'SHPMS', ${Date.now()}) RETURNING id` as any[];
   if (r.declaration_id) await sql`UPDATE shpms_declarations SET status = 'confirmed', confirmed_in = COALESCE(confirmed_in, 'shpms'), confirmed_by = COALESCE(confirmed_by, 'SHPMS'),
       confirmed_at = COALESCE(confirmed_at, ${Date.now()}), payment_id = ${pay.id}, updated_at = ${Date.now()} WHERE shpms_declaration_id = ${r.declaration_id}`;
   return "created";
@@ -389,7 +397,7 @@ async function pendingPayment(o: { leaseId: number; amount: number; paidOn: stri
     VALUES ('chekata', ${o.leaseId}, ${o.declId}, ${o.invoiceId}, ${o.amount}, ${o.paidOn}, ${o.method}, ${o.ref || null}, ${o.bankAccountId}, 'pending', ${o.by}, ${Date.now()}) RETURNING id` as any[];
   return Number(p.id);
 }
-async function postPayment(payId: number, lease: any, cfg: LinkConfig, o: { amount: number; paidOn: string; ref: string; bankAccountId: number; receiptId: number | null; receiptNo: string | null; label: string }) {
+async function postPayment(payId: number, lease: any, cfg: LinkConfig, o: { amount: number; paidOn: string; ref: string; bankAccountId: number; receiptId: number | null; receiptNo: string | null; invoiceId: number | null; label: string }) {
   const bank = await bankGl(o.bankAccountId);
   // SHPMS already has the receipt from here on, so the reference stays reserved whatever happens.
   await sql`UPDATE shpms_payments SET payment_reference = ${o.ref || null}, receipt_no = ${o.receiptNo} WHERE id = ${payId}`;
@@ -397,22 +405,24 @@ async function postPayment(payId: number, lease: any, cfg: LinkConfig, o: { amou
     try { await sql`UPDATE shpms_payments SET shpms_receipt_id = ${o.receiptId} WHERE id = ${payId}`; }
     catch { await sql`UPDATE shpms_payments SET error = ${`SHPMS receipt id ${o.receiptId} is already linked to another payment here.`} WHERE id = ${payId}`; }
   }
-  let entry: any;
+  let entry: any; let alloc: Allocation[] = [];
   try {
+    const c = await paymentCredits(lease, cfg, o.amount, o.invoiceId);
+    alloc = c.alloc;
     entry = await storage.postJournalEntry(
       { entryDate: o.paidOn, description: o.label, sourceModule: "shpms", sourceId: payId, createdBy: SYS, createdAt: Date.now() } as any,
-      [{ accountId: bank.gl, debit: o.amount, credit: 0, description: o.label }, { accountId: receivableFor(lease, cfg), debit: 0, credit: o.amount, description: o.label }] as any,
+      cashLines(bank.gl, o.amount, c.credits, o.label),
     );
   } catch (e: any) {
     await sql`UPDATE shpms_payments SET status = 'journal_failed', error = ${e?.message ?? String(e)} WHERE id = ${payId}`;
     throw new LinkError(`SHPMS recorded the payment, but posting to Finance failed: ${e?.message ?? e}. It is listed in Integrity Checks.`, 500);
   }
-  await sql`UPDATE shpms_payments SET status = 'posted', journal_entry_id = ${entry.id} WHERE id = ${payId}`;
+  await sql`UPDATE shpms_payments SET status = 'posted', journal_entry_id = ${entry.id}, allocation_json = ${JSON.stringify(alloc)} WHERE id = ${payId}`;
 }
-async function precheck(ref: string, paidOn: string, bankAccountId: number | null, lease: any, cfg: LinkConfig) {
+async function precheck(ref: string, paidOn: string, bankAccountId: number | null, lease: any, cfg: LinkConfig, amount: number, invoiceId: number | null) {
   if (isRealRef(ref)) { const used = await findReferenceUse(ref); if (used) throw new LinkError(duplicateRefMessage(ref, used), 409); }
   await bankGl(bankAccountId);
-  receivableFor(lease, cfg);
+  await paymentCredits(lease, cfg, amount, invoiceId); // every account this payment needs is set
   const p = await (storage as any).findOpenPeriodForDate(paidOn);
   if (p && p.status === "closed") throw new LinkError(`Accounting period "${p.name}" covering ${paidOn} is closed. Use a date in an open period, or reopen it in Finance.`, 409);
 }
@@ -430,7 +440,7 @@ export async function confirmDeclaration(id: number, b: { bankAccountId?: number
   if (inFlight.has(lock) || (rlock && inFlight.has(rlock))) throw new LinkError("This payment is being confirmed already.", 409);
   inFlight.add(lock); if (rlock) inFlight.add(rlock);
   try {
-    await precheck(ref, paidOn, bankAccountId, lease, cfg);
+    await precheck(ref, paidOn, bankAccountId, lease, cfg, r2(n(d.amount)), null);
     const bank = await bankGl(bankAccountId);
     const payId = await pendingPayment({ leaseId: Number(d.lease_id), amount: r2(n(d.amount)), paidOn, method: d.method, ref, bankAccountId: bank.id, declId: Number(d.shpms_declaration_id), invoiceId: null, by });
     let res;
@@ -452,7 +462,7 @@ export async function confirmDeclaration(id: number, b: { bankAccountId?: number
       throw new LinkError(`SHPMS did not accept the confirmation: ${msg}. Nothing was recorded.`, 502);
     }
     const rc = res.data?.receipt ?? {};
-    await postPayment(payId, lease, cfg, { amount: r2(n(d.amount)), paidOn, ref, bankAccountId: bank.id, receiptId: rc.id ? Number(rc.id) : null, receiptNo: rc.receipt_no ?? null,
+    await postPayment(payId, lease, cfg, { amount: r2(n(d.amount)), paidOn, ref, bankAccountId: bank.id, receiptId: rc.id ? Number(rc.id) : null, receiptNo: rc.receipt_no ?? null, invoiceId: null,
       label: `Rent payment — SHPMS ${d.declaration_no ?? `declaration ${d.shpms_declaration_id}`}${rc.receipt_no ? `, receipt ${rc.receipt_no}` : ""}${ref ? ` (${ref})` : ""}` });
     await sql`UPDATE shpms_declarations SET status = 'confirmed', confirmed_in = 'chekata', confirmed_by = ${by}, confirmed_at = ${Date.now()}, payment_id = ${payId}, updated_at = ${Date.now()} WHERE id = ${id}`;
     return { ok: true, receiptNo: rc.receipt_no ?? null, amount: r2(n(d.amount)) };
@@ -489,7 +499,7 @@ export async function recordPayment(b: { leaseId: number; invoiceId?: number | n
   if (rlock && inFlight.has(rlock)) throw new LinkError("A payment with this reference is being saved right now.", 409);
   if (rlock) inFlight.add(rlock);
   try {
-    await precheck(ref, paidOn, bankAccountId, lease, cfg);
+    await precheck(ref, paidOn, bankAccountId, lease, cfg, amount, inv ? Number(inv.id) : null);
     const bank = await bankGl(bankAccountId);
     const payId = await pendingPayment({ leaseId: Number(lease.id), amount, paidOn, method: b.paymentMethod ?? null, ref, bankAccountId: bank.id, declId: null, invoiceId: inv ? Number(inv.id) : null, by });
     let res;
@@ -503,7 +513,7 @@ export async function recordPayment(b: { leaseId: number; invoiceId?: number | n
       throw new LinkError(`SHPMS did not accept the payment: ${msg}. Nothing was recorded.`, res.status === 409 ? 409 : 502);
     }
     const rc = res.data?.receipt ?? {};
-    await postPayment(payId, lease, cfg, { amount, paidOn, ref, bankAccountId: bank.id, receiptId: rc.id ? Number(rc.id) : null, receiptNo: rc.receipt_no ?? null,
+    await postPayment(payId, lease, cfg, { amount, paidOn, ref, bankAccountId: bank.id, receiptId: rc.id ? Number(rc.id) : null, receiptNo: rc.receipt_no ?? null, invoiceId: inv ? Number(inv.id) : null,
       label: `Rent payment — SHPMS${rc.receipt_no ? ` receipt ${rc.receipt_no}` : ""}${inv ? ` for ${inv.invoice_number}` : ""}${ref ? ` (${ref})` : ""}` });
     // Show it straight away; SHPMS's allocation (invoice.updated) is the final word.
     if (inv) {
@@ -543,10 +553,10 @@ export async function linkProblems(): Promise<{ label: string; detail: string; l
   if (!cfg.enabled) return null;
   const items: { label: string; detail: string; link?: string }[] = [];
   const failed = await sql`SELECT event_id, event_type, error, received_at FROM shpms_events WHERE status = 'failed' ORDER BY id DESC LIMIT 20` as any[];
-  for (const f of failed) items.push({ label: `SHPMS update ${f.event_type}`, detail: `Not recorded: ${f.error}`, link: "/tenants" });
+  for (const f of failed) items.push({ label: `SHPMS update ${f.event_type}`, detail: `Not recorded: ${f.error}`, link: "/tenants/shpms-link" });
   const bad = await sql`SELECT p.*, t.name FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id
     WHERE p.status IN ('journal_failed', 'pending') AND p.created_at < ${Date.now() - 10 * 60_000} ORDER BY p.id DESC LIMIT 20` as any[];
-  for (const p of bad) items.push({ label: `Payment ${kes(n(p.amount))} · ${p.name ?? ""}`, detail: p.status === "pending" ? "Started but never completed — check SHPMS for a receipt." : `In SHPMS (receipt ${p.receipt_no ?? "?"}) but not posted to Finance: ${p.error}`, link: "/tenants" });
+  for (const p of bad) items.push({ label: `Payment ${kes(n(p.amount))} · ${p.name ?? ""}`, detail: p.status === "pending" ? "Started but never completed — check SHPMS for a receipt." : `In SHPMS (receipt ${p.receipt_no ?? "?"}) but not posted to Finance: ${p.error}`, link: "/tenants/payments" });
   const dup = await sql`SELECT s.shop_number, COUNT(*) AS k FROM tenancy_leases l JOIN shops s ON s.id = l.shop_id WHERE l.status = 'active'
     AND l.shop_id IN (SELECT shop_id FROM tenancy_leases WHERE shpms_lease_id IS NOT NULL AND status = 'active') GROUP BY s.shop_number HAVING COUNT(*) > 1` as any[];
   for (const d of dup) items.push({ label: `Shop ${d.shop_number}`, detail: "Has an SHPMS lease and another active lease here — end the old Chekata lease so rent isn't billed twice.", link: "/tenants" });
@@ -571,6 +581,8 @@ export async function linkProblems(): Promise<{ label: string; detail: string; l
 }
 
 // ---------------------------------------------------------------- routes
+const nairobi = (ms: unknown) => new Date(Number(ms) + TZ).toISOString().slice(0, 10);
+const depositPart = (json: unknown) => r2((parseJson<Allocation[]>(json) ?? []).filter((a) => a.kind === "deposit").reduce((t, a) => t + n(a.amount), 0));
 const fail = (res: Response, e: any) => res.status(e?.issues ? 400 : e instanceof LinkError ? e.status : 400).json({ error: e?.issues ? e.issues[0]?.message : e?.message ?? "Failed" });
 
 /** Public, signed webhook — registered before requireAuth. */
@@ -625,8 +637,8 @@ export function registerShpmsRoutes(app: Express) {
         other_income_account_id: b.otherIncomeAccountId !== undefined ? b.otherIncomeAccountId : cur.otherIncomeAccountId,
         deposit_account_id: b.depositAccountId !== undefined ? b.depositAccountId : cur.depositAccountId,
       };
-      if (next.enabled && (!next.base_url || !next.secret || !next.bank_account_id || !next.receivable_account_id || !next.rent_income_account_id))
-        return res.status(400).json({ error: "Before switching the link on, set the SHPMS address, the shared key, the bank account, the receivable account and the rent income account." });
+      if (next.enabled && (!next.base_url || !next.secret || !next.bank_account_id || !next.rent_income_account_id))
+        return res.status(400).json({ error: "Before switching the link on, set the SHPMS address, the shared key, the bank account and the rent income account." });
       await sql`UPDATE shpms_link SET enabled = ${next.enabled ? 1 : 0}, base_url = ${next.base_url || null}, secret = ${next.secret || null}, bank_account_id = ${next.bank_account_id},
         receivable_account_id = ${next.receivable_account_id}, rent_income_account_id = ${next.rent_income_account_id}, other_income_account_id = ${next.other_income_account_id},
         deposit_account_id = ${next.deposit_account_id}, updated_at = ${Date.now()}, updated_by = ${who(req)} WHERE id = 1`;
@@ -664,11 +676,44 @@ export function registerShpmsRoutes(app: Express) {
       LEFT JOIN shpms_payments p ON p.id = d.payment_id
       ORDER BY CASE d.status WHEN 'declared' THEN 0 WHEN 'queried' THEN 1 ELSE 2 END, d.id DESC LIMIT 300`);
   });
+  // Every tenant payment: through the SHPMS link, and on invoices raised here (electricity, unlinked leases).
   app.get("/api/shpms/payments", T, async (_req, res) => {
-    res.json(await sql`SELECT p.*, t.name AS tenant_name, s.shop_number, b.name AS bank_name, j.entry_number
+    const linked = await sql`SELECT p.*, t.name AS tenant_name, s.shop_number, b.name AS bank_name, j.entry_number
       FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
       LEFT JOIN bank_accounts b ON b.id = p.bank_account_id LEFT JOIN journal_entries j ON j.id = p.journal_entry_id
-      ORDER BY p.id DESC LIMIT 300`);
+      ORDER BY p.id DESC LIMIT 300` as any[];
+    const own = await sql`SELECT p.id, p.amount, p.payment_method, p.payment_reference, p.paid_at, p.recorded_by, i.lease_id, t.name AS tenant_name, s.shop_number, j.entry_number,
+        (SELECT b.name FROM journal_entry_lines x JOIN bank_accounts b ON b.gl_account_id = x.account_id WHERE x.journal_entry_id = p.journal_entry_id AND x.debit > 0 ORDER BY b.id LIMIT 1) AS bank_name
+      FROM rent_invoice_payments p JOIN rent_invoices i ON i.id = p.invoice_id LEFT JOIN tenancy_leases l ON l.id = i.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id
+      LEFT JOIN shops s ON s.id = l.shop_id LEFT JOIN journal_entries j ON j.id = p.journal_entry_id ORDER BY p.id DESC LIMIT 300` as any[];
+    const rows = [
+      ...linked.map(({ allocation_json, ...p }) => ({ ...p, deposit: depositPart(allocation_json) })),
+      ...own.map(({ paid_at, ...p }) => ({ ...p, source: "invoice", status: "posted", deposit: 0, paid_on: nairobi(paid_at), created_at: Number(paid_at) })),
+    ];
+    res.json(rows.sort((a: any, b: any) => String(b.paid_on).localeCompare(String(a.paid_on)) || Number(b.created_at) - Number(a.created_at)));
+  });
+  app.get("/api/tenants/overview", T, async (_req, res) => {
+    const day = today();
+    const leases = await sql`SELECT l.id, l.monthly_rent, l.status, l.lease_start, l.lease_end, t.name, t.phone, s.shop_number,
+        COALESCE((SELECT SUM(total_amount) FROM rent_invoices i WHERE i.lease_id = l.id AND i.status <> 'cancelled'), 0) AS invoiced,
+        COALESCE((SELECT SUM(GREATEST(total_amount - amount_paid, 0)) FROM rent_invoices i WHERE i.lease_id = l.id AND i.status NOT IN ('cancelled','paid')), 0) AS owed,
+        COALESCE((SELECT SUM(GREATEST(total_amount - amount_paid, 0)) FROM rent_invoices i WHERE i.lease_id = l.id AND i.status NOT IN ('cancelled','paid') AND i.due_date < ${day}), 0) AS overdue,
+        (SELECT MAX(paid_on) FROM shpms_payments p WHERE p.lease_id = l.id AND p.status = 'posted') AS last_linked,
+        (SELECT MAX(p.paid_at) FROM rent_invoice_payments p JOIN rent_invoices i ON i.id = p.invoice_id WHERE i.lease_id = l.id) AS last_own
+      FROM tenancy_leases l LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
+      ORDER BY CASE l.status WHEN 'active' THEN 0 ELSE 1 END, s.shop_number, l.id` as any[];
+    const pays = await sql`SELECT p.id, p.lease_id, p.paid_on, p.receipt_no, p.payment_reference, p.allocation_json, t.name, s.shop_number
+      FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
+      WHERE p.status = 'posted' ORDER BY p.paid_on DESC, p.id DESC` as any[];
+    const deposits = pays.map((p) => ({ id: String(p.id), leaseId: Number(p.lease_id), paidOn: String(p.paid_on), shop: p.shop_number, tenant: p.name, receipt: p.receipt_no, reference: p.payment_reference, amount: depositPart(p.allocation_json) })).filter((d) => d.amount);
+    const month = await rentIncome(`${day.slice(0, 7)}-01`, day);
+    res.json({
+      rows: leases.map((l) => ({ leaseId: Number(l.id), shop: l.shop_number, tenant: l.name, phone: l.phone, rent: n(l.monthly_rent), status: l.status, leaseStart: l.lease_start, leaseEnd: l.lease_end,
+        invoiced: r2(n(l.invoiced)), owed: r2(n(l.owed)), overdue: r2(n(l.overdue)), deposit: r2(deposits.filter((d) => d.leaseId === Number(l.id)).reduce((t, d) => t + d.amount, 0)),
+        lastPaid: [l.last_linked, l.last_own ? nairobi(l.last_own) : null].filter(Boolean).sort().pop() ?? null })),
+      month: { rent: month.amount, deposits: r2(deposits.filter((d) => d.paidOn.slice(0, 7) === day.slice(0, 7)).reduce((t, d) => t + d.amount, 0)) },
+      deposits,
+    });
   });
   app.get("/api/shpms/events", T, async (_req, res) => {
     res.json(await sql`SELECT id, event_id, event_type, status, error, attempts, received_at, processed_at FROM shpms_events ORDER BY id DESC LIMIT 200`);

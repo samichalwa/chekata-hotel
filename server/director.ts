@@ -312,7 +312,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
         COALESCE(SUM(total_amount - amount_paid) FILTER (WHERE due_date < ${today}),0) AS overdue_amount,
         COUNT(*) FILTER (WHERE due_date < ${today})::int AS overdue_count
       FROM rent_invoices WHERE status NOT IN ('paid','cancelled') AND total_amount - amount_paid > 0.5`;
-    receivables.push({ key: "rent", label: "Unpaid rent", amount: n(r.amount), count: n(r.count), link: "/tenants" });
+    receivables.push({ key: "rent", label: "Unpaid rent", amount: n(r.amount), count: n(r.count), link: "/tenants/invoices" });
     overdueRent = { amount: n(r.overdue_amount), count: n(r.overdue_count) };
   }
   if (can("water-sales")) {
@@ -393,7 +393,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
     }
   }
   if (overdueRent.count > 0) {
-    alerts.push({ id: "rent-overdue", severity: "warning", title: `${overdueRent.count} rent invoice${overdueRent.count === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(overdueRent.amount).toLocaleString("en-KE")} outstanding past due date.`, link: "/tenants" });
+    alerts.push({ id: "rent-overdue", severity: "warning", title: `${overdueRent.count} rent invoice${overdueRent.count === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(overdueRent.amount).toLocaleString("en-KE")} outstanding past due date.`, link: "/tenants/invoices" });
   }
   if (budget && budget.budgeted > 0 && budget.actual < budget.proRataBudget * 0.9) {
     const gap = budget.proRataBudget - budget.actual;

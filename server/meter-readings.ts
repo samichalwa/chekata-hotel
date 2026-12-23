@@ -4,7 +4,7 @@
 // Settings (default 24 h) has passed, so staff can correct a wrong reading first:
 //   • water → a metered water bill (same as Water Sales → Raise bills)
 //   • electricity → a separate tenant electricity invoice (rent_invoices.invoice_kind = 'electricity'),
-//     posted Dr tenant receivable / Cr electricity income, PDF emailed, optional SMS.
+//     posted to electricity income when the tenant pays, PDF emailed, optional SMS.
 import type { Express, Request } from "express";
 import { z } from "zod";
 import { sql, storage } from "./storage";
@@ -146,33 +146,15 @@ export async function createElectricityInvoice(readingId: number, by: string, ba
   const units = n(m.consumption);
   const amount = r2(units * rate);
   if (amount <= 0) { await sql`UPDATE meter_readings SET invoice_id = 0, amount = 0 WHERE id = ${m.id}`; return { skipped: true as const, nothingToBill: true }; }
-  if (!lease.receivableAccountId) throw new UserError(`Shop ${shop?.shopNumber ?? lease.shopId}: the lease has no receivable account set — set it on the lease first.`);
   const incomeAccountId = cfg.electricityIncomeAccountId || lease.incomeAccountId;
   if (!incomeAccountId) throw new UserError(`Shop ${shop?.shopNumber ?? lease.shopId}: no electricity income account — set one in Meter Readings → Settings.`);
   const issueIso = today();
-  // Check the accounting period first so a closed month never leaves a half-made invoice.
-  const period = await (storage as any).findOpenPeriodForDate(issueIso);
-  if (period && period.status === "closed") throw new UserError(`Accounting period "${period.name}" is closed, so electricity can't be invoiced today. Reopen it in Finance; the reading will bill on the next run.`);
   let invoiceNumber = await storage.getNextSequenceNumber("rent_invoice");
   for (let i = 0; i < 200 && (await sql`SELECT 1 FROM rent_invoices WHERE invoice_number = ${invoiceNumber}` as any[]).length; i++) invoiceNumber = await storage.getNextSequenceNumber("rent_invoice");
   const dueDate = addDays(issueIso, cfg.electricityDueDays);
   const [inv] = await sql`INSERT INTO rent_invoices (invoice_number, lease_id, period_month, rent_amount, electricity_amount, total_amount, amount_paid, due_date, status, created_at, invoice_kind, meter_reading_id)
     VALUES (${invoiceNumber}, ${lease.id}, ${m.period_month}, 0, ${amount}, ${amount}, 0, ${dueDate}, 'unpaid', ${Date.now()}, 'electricity', ${m.id}) RETURNING *` as any[];
   await sql`UPDATE meter_readings SET invoice_id = ${inv.id}, amount = ${amount} WHERE id = ${m.id}`;
-  let entry: any;
-  try { entry = await storage.postJournalEntry(
-    { entryDate: issueIso, description: `Electricity invoice ${invoiceNumber} — period ${m.period_month}`, sourceModule: "tenants", sourceId: Number(inv.id), createdBy: by, createdAt: Date.now() } as any,
-    [
-      { accountId: lease.receivableAccountId, debit: amount, credit: 0, description: `Electricity invoice ${invoiceNumber}` },
-      { accountId: incomeAccountId, debit: 0, credit: amount, description: `Electricity invoice ${invoiceNumber}` },
-    ] as any,
-  ); } catch (e) {
-    // Undo so the reading is billed cleanly on the next run.
-    await sql`UPDATE meter_readings SET invoice_id = NULL WHERE id = ${m.id}`;
-    await sql`DELETE FROM rent_invoices WHERE id = ${inv.id}`;
-    throw e;
-  }
-  await sql`UPDATE rent_invoices SET journal_entry_id = ${entry.id} WHERE id = ${inv.id}`;
   const shopNo = shop?.shopNumber ?? String(lease.shopId);
   const doc = await issueDocument(storage, {
     docType: "invoice", category: "tenancy", sourceId: Number(inv.id), customDocNumber: invoiceNumber,

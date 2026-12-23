@@ -1476,6 +1476,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("tenancy_leases", "shpms_lease_id", "INTEGER");
   await ensureColumn("rent_invoices", "shpms_invoice_id", "INTEGER");
   await ensureColumn("rent_invoices", "shpms_status", "TEXT");
+  await ensureColumn("rent_invoices", "split_json", "TEXT"); // what the invoice is made of: rent / other / deposit (server/rent-cash.ts)
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_tenancy_leases_shpms ON tenancy_leases(shpms_lease_id) WHERE shpms_lease_id IS NOT NULL`;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_rent_invoices_shpms ON rent_invoices(shpms_invoice_id) WHERE shpms_invoice_id IS NOT NULL`;
   await sql`CREATE TABLE IF NOT EXISTS shpms_link (
@@ -1499,6 +1500,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql`CREATE TABLE IF NOT EXISTS shpms_credit_notes (
     id SERIAL PRIMARY KEY, shpms_credit_note_id INTEGER NOT NULL UNIQUE, rent_invoice_id INTEGER NOT NULL, amount REAL NOT NULL,
     journal_entry_id INTEGER, created_at BIGINT NOT NULL)`;
+  await ensureColumn("shpms_payments", "allocation_json", "TEXT"); // what the payment covered (server/rent-cash.ts)
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_shpms_payments_receipt ON shpms_payments(shpms_receipt_id) WHERE shpms_receipt_id IS NOT NULL`;
   // Auto-billing of saved meter readings starts from the first boot that has this feature —
   // older unbilled readings are never billed automatically (staff can still bill them by hand).
@@ -4257,8 +4259,8 @@ export class DatabaseStorage implements IStorage {
     if (!lease) throw new Error("Tenancy lease not found");
     const existing = await this.getRentInvoiceForPeriod(leaseId, periodMonth);
     if (existing) throw new Error(`A rent invoice for ${periodMonth} already exists for this lease`);
-    if (!lease.receivableAccountId || !lease.incomeAccountId) {
-      throw new Error("This lease has no GL receivable/income account configured — set them before generating invoices");
+    if (!lease.incomeAccountId) {
+      throw new Error("This lease has no income account — set it on the lease before generating invoices");
     }
     // Electricity is invoiced separately from each saved meter reading (Meter Readings → auto-invoice
     // after the review window), so rent invoices carry rent only.
@@ -4277,23 +4279,8 @@ export class DatabaseStorage implements IStorage {
       return invoice;
     });
 
-    const entry = await this.postJournalEntry(
-      {
-        entryDate: new Date().toISOString().slice(0, 10),
-        description: `Rent invoice ${invoiceNumber} — period ${periodMonth}`,
-        sourceModule: "tenants",
-        sourceId: created.id,
-        createdBy,
-        createdAt: Date.now(),
-      } as any,
-      [
-        { accountId: lease.receivableAccountId, debit: totalAmount, credit: 0, description: `Rent invoice ${invoiceNumber}` },
-        { accountId: lease.incomeAccountId, debit: 0, credit: totalAmount, description: `Rent invoice ${invoiceNumber}` },
-      ],
-    );
-
-    const [withJournalEntry] = await db.update(rentInvoices).set({ journalEntryId: entry.id }).where(eq(rentInvoices.id, created.id)).returning();
-    return withJournalEntry;
+    // Cash basis: nothing is posted to Finance until the tenant pays (recordRentInvoicePayment).
+    return created;
   }
   async recordRentInvoicePayment(invoiceId: number, data: { amount: number; bankAccountId: number; paymentMethod?: string; paymentReference?: string; recordedBy: string }) {
     const invoice = await this.getRentInvoice(invoiceId);
@@ -4308,10 +4295,17 @@ export class DatabaseStorage implements IStorage {
     if (!bankAccount) throw new Error("The selected bank/cash account was not found");
 
     let journalEntryId: number | undefined;
-    if (lease?.receivableAccountId) {
+    // Cash basis: the income is recorded now. An old invoice that was posted when raised clears its receivable instead.
+    let creditAccountId: number | null = null;
+    if (invoice.journalEntryId) creditAccountId = lease?.receivableAccountId ?? null;
+    else {
+      if (invoice.invoiceKind === "electricity") creditAccountId = Number(((await sql`SELECT electricity_income_account_id AS id FROM settings ORDER BY id LIMIT 1`) as any[])[0]?.id) || null;
+      creditAccountId = creditAccountId ?? lease?.incomeAccountId ?? null;
+    }
+    if (creditAccountId) {
       const entry = await this.postJournalEntry(
         {
-          entryDate: new Date().toISOString().slice(0, 10),
+          entryDate: new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10), // Nairobi date
           description: `Payment received — rent invoice ${invoice.invoiceNumber}`,
           sourceModule: "tenants",
           sourceId: invoice.id,
@@ -4320,7 +4314,7 @@ export class DatabaseStorage implements IStorage {
         } as any,
         [
           { accountId: bankAccount.glAccountId, debit: data.amount, credit: 0, description: `Rent payment — ${invoice.invoiceNumber}` },
-          { accountId: lease.receivableAccountId, debit: 0, credit: data.amount, description: `Rent payment — ${invoice.invoiceNumber}` },
+          { accountId: creditAccountId, debit: 0, credit: data.amount, description: `Rent payment — ${invoice.invoiceNumber}` },
         ],
       );
       journalEntryId = entry.id;
@@ -4344,6 +4338,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getRentInvoice(id);
     if (!current) return undefined;
     if (current.amountPaid > 0) throw new Error("Cannot cancel a rent invoice that already has payments recorded against it");
+    if (current.journalEntryId) await this.cancelJournalEntry(current.journalEntryId, "Tenants", `Invoice ${current.invoiceNumber} cancelled: ${reason}`);
     return (await db.update(rentInvoices).set({ status: "cancelled", cancelReason: reason }).where(eq(rentInvoices.id, id)).returning())[0];
   }
   async markRentInvoiceReminderSent(id: number) {

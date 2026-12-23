@@ -57,6 +57,7 @@ import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/us
 import type { ModuleKey, Settings } from "@shared/schema";
 import { MODULE_CATEGORY_GROUPS } from "@shared/schema";
 import { CheckSquare, FlaskConical, CookingPot, NotebookPen, MessagesSquare } from "lucide-react";
+import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
 
 const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
@@ -98,11 +99,16 @@ const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
 // (it's never permission-assignable), so it always renders in its own
 // trailing, unlabeled group at the bottom of the menu.
 const itemsByKey = new Map(items.map((item) => [item.key, item]));
+// Tenants is a menu of its own: one access right, several pages.
+type NavItem = { title: string; url: string; icon: any };
+const tenancyItems: NavItem[] = TENANCY_SECTIONS.map((s) => ({ title: s.title, url: tenancyUrl(s.slug), icon: s.icon }));
 /** Names of pages, used to label screens on the taskbar. */
 export function pageTitleFor(route: string): string {
   const path = "/" + route.replace(/^#?\/?/, "").split("?")[0];
   if (path === "/" || path.startsWith("/daily-close")) return "Daily close";
   const extra: Record<string, string> = { "/approvals": "Approvals", "/bookings": "All bookings", "/online-bookings": "Online bookings", "/order-pad": "Order pad" };
+  const tenancy = tenancyItems.find((i) => i.url === path);
+  if (tenancy) return path === "/tenants" ? "Tenants" : `Tenants: ${tenancy.title}`;
   return extra[path] ?? items.find((i) => i.url === path)?.title ?? "Screen";
 }
 /** First page this user can open — used as the landing page when they have no Dashboard access. */
@@ -153,7 +159,7 @@ export function AppSidebar() {
   // items is visible to this user; "Settings" always renders in its own
   // trailing group since it sits outside every category.
   const groupedMenu = MODULE_CATEGORY_GROUPS
-    .map((group) => ({ label: group.label, items: group.keys.filter((k) => visibleKeys.has(k)).map((k) => itemsByKey.get(k)!) }))
+    .map((group) => ({ label: group.label, items: group.keys.filter((k) => visibleKeys.has(k)).flatMap((k): NavItem[] => (k === "tenants" ? tenancyItems : [itemsByKey.get(k)!])) }))
     .filter((group) => group.items.length > 0);
   const settingsItem = visibleItems.find((item) => item.key === "settings");
   const hotelName = settings?.hotelName || "The Chekata";

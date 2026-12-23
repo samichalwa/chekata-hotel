@@ -1,4 +1,4 @@
-// Tenants → SHPMS link. Tenant payments declared in SHPMS wait here for staff to Confirm or Query;
+// Tenants → Payments and Tenants → SHPMS link. Tenant payments declared in SHPMS wait here for staff to Confirm or Query;
 // payments recorded here go to SHPMS first. Admins set up the link (address, shared key, accounts).
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
 import { useEffect, useState } from "react";
@@ -20,12 +20,12 @@ import { formatKES, todayISO } from "@/lib/format";
 
 const errMsg = (e: any) => { const m = String(e?.message ?? e); const body = m.replace(/^\d+:\s*/, ""); try { return JSON.parse(body).error ?? body; } catch { return body; } };
 const when = (ms?: number | null) => (ms ? new Date(Number(ms)).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
-const refresh = () => { for (const k of ["/api/shpms/declarations", "/api/shpms/payments", "/api/shpms/events", "/api/shpms/settings", "/api/rent-invoices", "/api/tenancy-leases", "/api/tenants-list", "/api/shops"]) queryClient.invalidateQueries({ queryKey: [k] }); };
+const refresh = () => { for (const k of ["/api/shpms/declarations", "/api/shpms/payments", "/api/shpms/events", "/api/shpms/settings", "/api/tenants/overview", "/api/rent-invoices", "/api/tenancy-leases", "/api/tenants-list", "/api/shops"]) queryClient.invalidateQueries({ queryKey: [k] }); };
 
 interface LinkSettings { enabled: boolean; baseUrl: string; secretHint: string; hasSecret: boolean; bankAccountId: number | null; receivableAccountId: number | null; rentIncomeAccountId: number | null; otherIncomeAccountId: number | null; depositAccountId: number | null; lastSnapshotAt: number | null; environment: string; webhookPath: string; isAdmin: boolean }
 interface Accounts { accounts: { id: number; code: string; name: string; type: string }[]; banks: { id: number; name: string; accountNumber?: string | null }[] }
 interface Decl { id: number; declaration_no: string | null; lease_id: number; amount: number; paid_on: string | null; method: string | null; reference: string | null; period_start: string | null; narrative: string | null; status: string; query_reason: string | null; confirmed_by: string | null; confirmed_in: string | null; tenant_name: string | null; shop_number: string | null; receipt_no: string | null }
-interface Pay { id: number; source: string; lease_id: number; amount: number; paid_on: string; payment_method: string | null; payment_reference: string | null; attempted_reference: string | null; receipt_no: string | null; status: string; error: string | null; recorded_by: string | null; tenant_name: string | null; shop_number: string | null; bank_name: string | null; entry_number: string | null; created_at: number }
+interface Pay { id: number; deposit: number; source: string; lease_id: number; amount: number; paid_on: string; payment_method: string | null; payment_reference: string | null; attempted_reference: string | null; receipt_no: string | null; status: string; error: string | null; recorded_by: string | null; tenant_name: string | null; shop_number: string | null; bank_name: string | null; entry_number: string | null; created_at: number }
 interface Ev { id: number; event_id: string; event_type: string; status: string; error: string | null; attempts: number; received_at: number }
 
 const STATUS: Record<string, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
@@ -36,10 +36,10 @@ const STATUS: Record<string, { label: string; variant: "default" | "secondary" |
 const StatusBadge = ({ s }: { s: string }) => <Badge variant={STATUS[s]?.variant ?? "outline"} className="whitespace-nowrap">{STATUS[s]?.label ?? s}</Badge>;
 const EVENT: Record<string, string> = { "lease.updated": "Lease", "invoice.updated": "Invoice", "credit_note.issued": "Credit note", "declaration.updated": "Tenant payment", "receipt.updated": "Receipt" };
 
-export function ShpmsTab() {
+export function ShpmsTab({ view }: { view: "payments" | "link" }) {
   const { data: settings } = useQuery<LinkSettings>({ queryKey: ["/api/shpms/settings"] });
-  const { data: decls = [] } = useQuery<Decl[]>({ queryKey: ["/api/shpms/declarations"], refetchInterval: 60_000 });
-  const { data: pays = [] } = useQuery<Pay[]>({ queryKey: ["/api/shpms/payments"] });
+  const { data: decls = [], isLoading: declsLoading } = useQuery<Decl[]>({ queryKey: ["/api/shpms/declarations"], refetchInterval: 60_000 });
+  const { data: pays = [], isLoading: paysLoading } = useQuery<Pay[]>({ queryKey: ["/api/shpms/payments"] });
   const { data: events = [] } = useQuery<Ev[]>({ queryKey: ["/api/shpms/events"] });
   // Attempts SHPMS turned away left nothing behind, so they are not listed as payments.
   const shownPays = pays.filter((p) => p.status !== "failed");
@@ -55,18 +55,20 @@ export function ShpmsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground max-w-3xl">
-          Tenancies for The Chekata are managed in SHPMS (Seanes Homes). Leases, rent invoices and tenant payments arrive here automatically and post to Finance.
-          Confirm a payment here or in SHPMS, whichever comes first; the other system updates itself.
+          {view === "payments"
+            ? "Confirm a payment here or in SHPMS, whichever comes first; the other system updates itself. Rent counts as income on the day it is paid."
+            : "Tenancies for The Chekata are managed in SHPMS (Seanes Homes). Leases, rent invoices and tenant payments arrive here automatically."}
         </p>
         <div className="flex items-center gap-2">
           {settings && <Badge variant={settings.enabled ? "secondary" : "outline"} data-testid="badge-shpms-status"><Link2 className="h-3 w-3 mr-1" />{settings.enabled ? "Link on" : "Link off"}</Badge>}
-          <Button size="sm" variant="outline" onClick={() => setRecord(true)} disabled={!settings?.enabled} data-testid="button-shpms-record-payment"><Plus className="h-4 w-4 mr-1" /> Record payment</Button>
+          {view === "payments" && <Button size="sm" variant="outline" onClick={() => setRecord(true)} disabled={!settings?.enabled} data-testid="button-shpms-record-payment"><Plus className="h-4 w-4 mr-1" /> Record payment</Button>}
         </div>
       </div>
 
+      {view === "payments" && <>
       <Card className="p-4 space-y-3" data-testid="card-shpms-to-confirm">
         <div className="flex items-center gap-2"><h2 className="font-semibold">Payments to confirm</h2><Badge variant="outline">{toConfirm.length}</Badge></div>
-        {toConfirm.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting. Payments tenants declare in SHPMS appear here.</p> : (
+        {declsLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : toConfirm.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting. Payments tenants declare in SHPMS appear here.</p> : (
           <div className="overflow-x-auto"><Table>
             <TableHeader><TableRow><TableHead>Paid on</TableHead><TableHead>Shop / Tenant</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Method · Reference</TableHead><TableHead>For</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>{toConfirm.map((d) => (
@@ -86,24 +88,28 @@ export function ShpmsTab() {
       </Card>
 
       <Card className="p-4 space-y-3" data-testid="card-shpms-payments">
-        <h2 className="font-semibold">Rent payments</h2>
-        {shownPays.length === 0 ? <p className="text-sm text-muted-foreground">No SHPMS rent payments yet.</p> : (
+        <h2 className="font-semibold">Payments received</h2>
+        {paysLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : shownPays.length === 0 ? <p className="text-sm text-muted-foreground">No tenant payments yet.</p> : (
           <div className="overflow-x-auto"><Table>
-            <TableHeader><TableRow><TableHead>Paid on</TableHead><TableHead>Shop / Tenant</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Reference</TableHead><TableHead>SHPMS receipt</TableHead><TableHead>Confirmed</TableHead><TableHead>Finance</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Paid on</TableHead><TableHead>Shop / Tenant</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Of which deposit</TableHead><TableHead>Reference</TableHead><TableHead>SHPMS receipt</TableHead><TableHead>Confirmed</TableHead><TableHead>Finance</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
             <TableBody>{shownPays.map((p) => (
-              <TableRow key={p.id} data-testid={`row-shpms-payment-${p.id}`}>
+              <TableRow key={`${p.source}-${p.id}`} data-testid={`row-shpms-payment-${p.source}-${p.id}`}>
                 <TableCell className="whitespace-nowrap">{p.paid_on}</TableCell>
                 <TableCell className="min-w-[11rem]">{p.shop_number ?? "—"} — {p.tenant_name ?? "—"}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatKES(p.amount)}</TableCell>
+                <TableCell className="text-right tabular-nums">{p.deposit ? formatKES(p.deposit) : "—"}</TableCell>
                 <TableCell className="whitespace-nowrap"><span className="font-mono">{p.payment_reference ?? p.attempted_reference ?? "—"}</span></TableCell>
                 <TableCell className="whitespace-nowrap">{p.receipt_no ?? "—"}</TableCell>
-                <TableCell className="whitespace-nowrap">{p.source === "chekata" ? `Here · ${p.recorded_by ?? ""}` : "In SHPMS"}</TableCell>
+                <TableCell className="whitespace-nowrap">{p.source !== "shpms" ? `Here · ${p.recorded_by ?? ""}` : "In SHPMS"}</TableCell>
                 <TableCell className="whitespace-nowrap">{p.entry_number ? `${p.entry_number} · ${p.bank_name ?? ""}` : "—"}</TableCell>
                 <TableCell><StatusBadge s={p.status} />{p.error && p.status !== "posted" ? <div className="text-xs text-muted-foreground mt-1 max-w-xs">{p.error}</div> : null}</TableCell>
               </TableRow>))}
             </TableBody></Table></div>)}
       </Card>
 
+      </>}
+
+      {view === "link" && <>
       {settings?.isAdmin ? <LinkSettingsCard settings={settings} /> : settings && (
         <Card className="p-4 text-sm text-muted-foreground">Only an admin can change the SHPMS link settings.{settings.lastSnapshotAt ? ` Last full sync ${when(settings.lastSnapshotAt)}.` : ""}</Card>
       )}
@@ -119,6 +125,7 @@ export function ShpmsTab() {
             </TableBody></Table></div>)}
         {failedEvents > 0 && <p className="text-xs text-muted-foreground">SHPMS keeps resending an update that wasn't recorded until it succeeds — fix the reason shown (for example, reopen a closed accounting period).</p>}
       </Card>
+      </>}
 
       {confirm && <ConfirmDialog decl={confirm} defaultBank={settings?.bankAccountId ?? null} onClose={() => setConfirm(null)} />}
       {query && <QueryDialog decl={query} onClose={() => setQuery(null)} />}
@@ -247,14 +254,13 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
   const [secret, setSecret] = useState("");
   const [shown, setShown] = useState("");
   const [bank, setBank] = useState(s(settings.bankAccountId));
-  const [recv, setRecv] = useState(s(settings.receivableAccountId));
   const [rent, setRent] = useState(s(settings.rentIncomeAccountId));
   const [other, setOther] = useState(s(settings.otherIncomeAccountId));
   const [dep, setDep] = useState(s(settings.depositAccountId));
-  useEffect(() => { setEnabled(settings.enabled); setBaseUrl(settings.baseUrl); setBank(s(settings.bankAccountId)); setRecv(s(settings.receivableAccountId)); setRent(s(settings.rentIncomeAccountId)); setOther(s(settings.otherIncomeAccountId)); setDep(s(settings.depositAccountId)); }, [settings]);
+  useEffect(() => { setEnabled(settings.enabled); setBaseUrl(settings.baseUrl); setBank(s(settings.bankAccountId)); setRent(s(settings.rentIncomeAccountId)); setOther(s(settings.otherIncomeAccountId)); setDep(s(settings.depositAccountId)); }, [settings]);
   const num = (v: string) => (v && v !== "none" ? Number(v) : null);
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PATCH", "/api/shpms/settings", { enabled, baseUrl, ...(secret ? { secret } : {}), bankAccountId: num(bank), receivableAccountId: num(recv), rentIncomeAccountId: num(rent), otherIncomeAccountId: num(other), depositAccountId: num(dep) })).json(),
+    mutationFn: async () => (await apiRequest("PATCH", "/api/shpms/settings", { enabled, baseUrl, ...(secret ? { secret } : {}), bankAccountId: num(bank), rentIncomeAccountId: num(rent), otherIncomeAccountId: num(other), depositAccountId: num(dep) })).json(),
     onSuccess: () => { setSecret(""); setShown(""); refresh(); toast({ title: "SHPMS link saved" }); },
     onError: (e) => toast({ title: "Couldn't save", description: errMsg(e), variant: "destructive" }),
   });
@@ -292,7 +298,6 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
           {shown && <p className="text-xs text-muted-foreground">New key shown once. Copy it into SHPMS's link settings, then Save here. <button type="button" className="underline" onClick={() => copy(shown)}><Copy className="inline h-3 w-3" /> Copy</button></p>}
         </div>
         <div className="space-y-1.5"><Label>Rent is paid into</Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-bank" /></div>
-        <div className="space-y-1.5"><Label>Tenant receivable</Label><AccSelect value={recv} set={setRecv} type="asset" testId="select-shpms-receivable" /></div>
         <div className="space-y-1.5"><Label>Rent income</Label><AccSelect value={rent} set={setRent} type="income" testId="select-shpms-rent-income" /></div>
         <div className="space-y-1.5"><Label>Other charges income</Label><AccSelect value={other} set={setOther} type="income" testId="select-shpms-other-income" optional="Same as rent income" /></div>
         <div className="space-y-1.5"><Label>Tenant deposits held</Label><AccSelect value={dep} set={setDep} type="liability" testId="select-shpms-deposit" optional="Not used (deposits held by Seanes Homes)" /></div>
@@ -307,7 +312,7 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
         <Button variant="outline" onClick={() => test.mutate()} disabled={!settings.enabled || test.isPending} data-testid="button-shpms-test">{test.isPending ? "Testing…" : "Test connection"}</Button>
         <Button variant="outline" onClick={() => pull.mutate()} disabled={!settings.enabled || pull.isPending} data-testid="button-shpms-pull"><RefreshCw className="h-4 w-4 mr-1" />{pull.isPending ? "Syncing…" : "Sync everything from SHPMS"}</Button>
       </div>
-      <p className="text-xs text-muted-foreground">Sync everything is safe to repeat: anything already recorded is skipped.{settings.lastSnapshotAt ? ` Last full sync ${when(settings.lastSnapshotAt)}.` : ""}</p>
+      <p className="text-xs text-muted-foreground">Sync everything is safe to repeat: anything already recorded is skipped. Rent, other charges and deposits are recorded in Finance when the tenant pays, not when the invoice is raised.{settings.lastSnapshotAt ? ` Last full sync ${when(settings.lastSnapshotAt)}.` : ""}</p>
     </Card>
   );
 }
