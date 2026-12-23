@@ -14,6 +14,7 @@ import { receivedOn, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { parsePermissions } from "./auth";
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
+import { rentIncome } from "./rent-income";
 
 const TZ = "Africa/Nairobi";
 
@@ -117,12 +118,7 @@ const STREAMS: StreamDef[] = [
   },
   {
     key: "rent", label: "Shop Rent & Electricity", module: "tenants", link: "/tenants",
-    query: async ({ from, to }) => {
-      const [a, b] = dayBoundsMs(from, to);
-      const [r] = await sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count
-        FROM rent_invoice_payments WHERE paid_at >= ${a} AND paid_at < ${b}`;
-      return { amount: n(r.amount), count: n(r.count) };
-    },
+    query: ({ from, to }) => rentIncome(from, to),
   },
   {
     key: "wifi", label: "Wi-Fi Hotspot (Internet)", module: "wifi", link: "/wifi",
@@ -430,19 +426,26 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const mpesaLabel = st.mpesaPaymentType === "paybill" ? "M-Pesa Paybill (to bank)" : st.mpesaPaymentType === "phone" ? "M-Pesa (phone)" : "M-Pesa Till";
     const LABEL: Record<string, string> = { cash: "Cash (drawer)", mpesa: mpesaLabel, card: "Card (to bank)", bank_transfer: "Bank transfer", other: "Method not recorded" };
     const agg = new Map<string, { today: number; todayCount: number; yesterday: number; mtd: number }>();
-    for (const r of rows) {
-      let p: any = {};
-      try { p = JSON.parse(r.payload_json || "{}"); } catch { /* old row */ }
-      const amt = r.doc_type === "receipt" ? n(p.paymentAmount ?? r.amount) : n(p.amountPaid);
-      if (!(amt > 0)) continue;
-      const m = String(p.paymentMethod || "").toLowerCase().replace(/[\s-]+/g, "_");
+    const add = (amt: number, method: unknown, at: number) => {
+      if (!(amt > 0)) return;
+      const m = String(method || "").toLowerCase().replace(/[\s-]+/g, "_");
       const key = m === "m_pesa" ? "mpesa" : m === "bank" ? "bank_transfer" : (LABEL[m] ? m : "other");
       const a = agg.get(key) ?? { today: 0, todayCount: 0, yesterday: 0, mtd: 0 };
-      const at = n(r.created_at);
       if (at >= dayStart) { a.today += amt; a.todayCount += 1; }
       else if (at >= yStart) a.yesterday += amt;
       if (at >= mStart) a.mtd += amt;
       agg.set(key, a);
+    };
+    for (const r of rows) {
+      let p: any = {};
+      try { p = JSON.parse(r.payload_json || "{}"); } catch { /* old row */ }
+      add(r.doc_type === "receipt" ? n(p.paymentAmount ?? r.amount) : n(p.amountPaid), p.paymentMethod, n(r.created_at));
+    }
+    // Rent receipted through the SHPMS link has no receipt document here (Seanes Homes issues it).
+    if (can("tenants")) {
+      const linked = await sql`SELECT amount, payment_method, paid_on FROM shpms_payments
+        WHERE status = 'posted' AND paid_on >= ${yesterday < monthStart ? yesterday : monthStart} AND paid_on <= ${today}` as any[];
+      for (const r of linked) add(n(r.amount), r.payment_method, Date.parse(`${r.paid_on}T00:00:00+03:00`));
     }
     const order = ["cash", "mpesa", "card", "bank_transfer", "other"];
     const methods = order.filter((k) => agg.has(k)).map((k) => ({ key: k, label: LABEL[k], ...agg.get(k)! }));

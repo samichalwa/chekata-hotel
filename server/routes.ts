@@ -56,6 +56,7 @@ import { registerPushRoutes } from "./push";
 import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./daily-report";
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
+import { rentIncome } from "./rent-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
 import express from "express";
@@ -1749,6 +1750,12 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to resend document" }); }
   });
 
+  app.get("/api/reports/rent-income", requireModule("reports", "tenants"), async (req, res) => {
+    try {
+      const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+      res.json(await rentIncome(day(req.query.from), day(req.query.to)));
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load rent income" }); }
+  });
   app.get("/api/reports/export", requireModule("reports"), async (req, res) => {
     try {
       const from = typeof req.query.from === "string" && req.query.from ? req.query.from : undefined;

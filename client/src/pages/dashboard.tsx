@@ -42,6 +42,8 @@ export default function Dashboard() {
   const fromDate = firstOfMonthISO();
   const toDate = lastOfMonthISO();
   const inRange = (d: string) => d >= fromDate && d <= toDate;
+  const { data: rent } = useQuery<{ amount: number; count: number }>({ queryKey: [`/api/reports/rent-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "tenants") || canAccess(user, "reports") });
+  const rentRevenue = rent?.amount ?? 0;
 
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -83,7 +85,7 @@ export default function Dashboard() {
     return { upcoming: up.length, list: [...up, ...past].slice(0, 8), total: rows.length };
   }, [movieSeatBookings, movieShowById, today]);
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue;
 
   const monthlyPayroll = staff.filter((s) => s.status === "active").reduce((s, m) => s + m.salary, 0);
   const expensesThisMonth = useMemo(() => expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + e.amount, 0), [expenses, fromDate, toDate]);
@@ -108,6 +110,7 @@ export default function Dashboard() {
     { name: "Movie Room", revenue: movieRevenue },
     { name: "Bar", revenue: barRevenue },
     { name: "Restaurant", revenue: restaurantRevenue },
+    { name: "Shop Rent & Electricity", revenue: rentRevenue },
   ];
 
   return (

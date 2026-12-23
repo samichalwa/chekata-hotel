@@ -5,6 +5,7 @@ import { sql } from "./storage";
 import { computeInclusiveTaxBreakdown } from "./tax";
 import type { TaxCategory } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
+import { rentIncome } from "./rent-income";
 
 const BRAND = "FFB5502F"; // terracotta, matches invoice/brand accent
 const BRAND_DARK = "FF2A2118";
@@ -139,7 +140,8 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
     .filter((b) => b.status !== "cancelled" && inRange(movieShowById.get(b.showId)?.showDate ?? "", from, to))
     .reduce((s, b) => s + b.amountPaid - (b.creditedAmount ?? 0), 0);
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue;
+  const rentRevenue = (await rentIncome(from, to)).amount;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue;
 
   let periodMonths = 1;
   if (from && to) {
@@ -183,6 +185,7 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
     ["Movie Room", movieRevenue],
     ["Bar", barRevenue],
     ["Restaurant", restaurantRevenue],
+    ["Shop Rent & Electricity", rentRevenue],
   ];
   revenueRows.forEach(([label, value]) => {
     const r = ws.addRow([label, value]);

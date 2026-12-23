@@ -1041,7 +1041,7 @@ function DepositAccountsCard() {
           <SelectTrigger data-testid="select-deposit-default-bank"><SelectValue placeholder="Choose bank / cash account" /></SelectTrigger>
           <SelectContent>{data.banks.map((b: any) => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent></Select></div>
       {!me?.isAdmin && <p className="text-xs text-muted-foreground w-full">Only an admin can change these.</p>}
-      {data.liabilities.length === 0 && <p className="text-xs text-destructive w-full">No liability accounts yet. Add one in Finance → Chart of accounts (e.g. 2150 Water Customer Deposits).</p>}
+      {data.liabilities.length === 0 && <p className="text-xs text-destructive w-full">No liability accounts yet. Add one in Finance → Chart of accounts (e.g. 2150 Deposits).</p>}
     </Card>
   );
 }

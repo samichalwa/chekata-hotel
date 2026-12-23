@@ -64,6 +64,9 @@ export default function Reports() {
   const budgetToMonth = (toDate || todayISO()).slice(0, 7);
   const { data: budgetVariance = [] } = useQuery<BudgetVarianceRow[]>({ queryKey: [`/api/budget-lines/variance?from=${budgetFromMonth}&to=${budgetToMonth}`] });
 
+  const { data: rent } = useQuery<{ amount: number; count: number }>({ queryKey: [`/api/reports/rent-income?from=${fromDate}&to=${toDate}`] });
+  const rentRevenue = rent?.amount ?? 0;
+
   const inRange = (d: string) => (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
 
   const roomById = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms]);
@@ -102,7 +105,7 @@ export default function Reports() {
     [movieSeatBookings, movieShowById, fromDate, toDate]
   );
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue;
 
   const periodMonths = useMemo(() => {
     if (!fromDate || !toDate) return 1;
@@ -132,6 +135,7 @@ export default function Reports() {
     { label: "Movie Room", value: movieRevenue },
     { label: "Bar", value: barRevenue },
     { label: "Restaurant", value: restaurantRevenue },
+    { label: "Shop Rent & Electricity", value: rentRevenue },
   ].filter((r) => r.value > 0 || r.label === "Accommodation" || r.label === "Bar" || r.label === "Restaurant");
 
   const chartData = revenueRows.map((r) => ({ name: r.label, revenue: r.value }));
