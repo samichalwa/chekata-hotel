@@ -1483,6 +1483,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     id INTEGER PRIMARY KEY DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 0, base_url TEXT, secret TEXT,
     bank_account_id INTEGER, receivable_account_id INTEGER, rent_income_account_id INTEGER,
     other_income_account_id INTEGER, deposit_account_id INTEGER, last_snapshot_at BIGINT, updated_at BIGINT, updated_by TEXT)`;
+  await ensureColumn("shpms_link", "unpaid_account_id", "INTEGER");
   await sql`INSERT INTO shpms_link (id) VALUES (1) ON CONFLICT (id) DO NOTHING`;
   await sql`CREATE TABLE IF NOT EXISTS shpms_events (
     id SERIAL PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, event_type TEXT NOT NULL, status TEXT NOT NULL,
@@ -1743,6 +1744,11 @@ CREATE TABLE IF NOT EXISTS notifications (
     await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('rent_invoice', 'RENT', 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
   }
   await seedPhase3Foundations();
+  // Rent invoiced but not yet paid sits here until the money arrives (server/rent-cash.ts). Editable in Tenants → SHPMS link.
+  if ((await sql`SELECT 1 FROM shpms_link WHERE id = 1 AND unpaid_account_id IS NULL`).length) {
+    await sql`INSERT INTO chart_of_accounts (code, name, type, active, is_system, created_at) VALUES ('2160', 'Rent Invoiced, Not Yet Paid', 'liability', 1, 1, ${Date.now()}) ON CONFLICT (code) DO NOTHING`;
+    await sql`UPDATE shpms_link SET unpaid_account_id = (SELECT id FROM chart_of_accounts WHERE code = '2160' AND type = 'liability') WHERE id = 1`;
+  }
 
   // ---- Phase 4: HR & Payroll foundational data (idempotent) ----
   // Chart-of-accounts codes for payroll postings, the payroll_run document
@@ -2266,6 +2272,7 @@ export interface IStorage {
   getRentInvoice(id: number): Promise<RentInvoice | undefined>;
   getRentInvoiceForPeriod(leaseId: number, periodMonth: string): Promise<RentInvoice | undefined>;
   createRentInvoiceForPeriod(leaseId: number, periodMonth: string, createdBy: string): Promise<RentInvoice>;
+  postRentInvoice(invoiceId: number, receivableAccountId: number, entryDate: string, createdBy: string): Promise<RentInvoice>;
   recordRentInvoicePayment(invoiceId: number, data: { amount: number; bankAccountId: number; paymentMethod?: string; paymentReference?: string; recordedBy: string }): Promise<RentInvoicePayment>;
   listRentInvoicePayments(invoiceId: number): Promise<RentInvoicePayment[]>;
   cancelRentInvoice(id: number, reason: string): Promise<RentInvoice | undefined>;
@@ -4259,8 +4266,8 @@ export class DatabaseStorage implements IStorage {
     if (!lease) throw new Error("Tenancy lease not found");
     const existing = await this.getRentInvoiceForPeriod(leaseId, periodMonth);
     if (existing) throw new Error(`A rent invoice for ${periodMonth} already exists for this lease`);
-    if (!lease.incomeAccountId) {
-      throw new Error("This lease has no income account — set it on the lease before generating invoices");
+    if (!lease.receivableAccountId || !lease.incomeAccountId) {
+      throw new Error("This lease has no receivable or income account — set them on the lease before generating invoices");
     }
     // Electricity is invoiced separately from each saved meter reading (Meter Readings → auto-invoice
     // after the review window), so rent invoices carry rent only.
@@ -4279,8 +4286,27 @@ export class DatabaseStorage implements IStorage {
       return invoice;
     });
 
-    // Cash basis: nothing is posted to Finance until the tenant pays (recordRentInvoicePayment).
-    return created;
+    try { return await this.postRentInvoice(created.id, lease.receivableAccountId, new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10), createdBy); }
+    catch (e) { await db.delete(rentInvoices).where(eq(rentInvoices.id, created.id)); throw e; }
+  }
+  /** The holding account for rent invoiced but not yet paid (server/rent-cash.ts). */
+  async rentUnpaidAccountId(): Promise<number> {
+    const id = Number(((await sql`SELECT unpaid_account_id AS id FROM shpms_link WHERE id = 1`) as any[])[0]?.id);
+    if (!id) throw new Error("Choose Invoiced, not yet paid in Tenants → SHPMS link.");
+    return id;
+  }
+  /** Dr tenant receivable / Cr invoiced, not yet paid. Income is posted when the tenant pays. */
+  async postRentInvoice(invoiceId: number, receivableAccountId: number, entryDate: string, createdBy: string) {
+    const invoice = (await this.getRentInvoice(invoiceId))!;
+    const kind = invoice.invoiceKind === "electricity" ? "Electricity" : "Rent";
+    const label = `${kind} invoice ${invoice.invoiceNumber}`;
+    const unpaid = await this.rentUnpaidAccountId();
+    const entry = await this.postJournalEntry(
+      { entryDate, description: `${label} — period ${invoice.periodMonth}`, sourceModule: "tenants", sourceId: invoice.id, createdBy, createdAt: Date.now() } as any,
+      [{ accountId: receivableAccountId, debit: invoice.totalAmount, credit: 0, description: label }, { accountId: unpaid, debit: 0, credit: invoice.totalAmount, description: label }],
+    );
+    const splitJson = JSON.stringify(kind === "Rent" ? { rent: invoice.totalAmount } : { other: invoice.totalAmount });
+    return (await db.update(rentInvoices).set({ journalEntryId: entry.id, splitJson }).where(eq(rentInvoices.id, invoice.id)).returning())[0];
   }
   async recordRentInvoicePayment(invoiceId: number, data: { amount: number; bankAccountId: number; paymentMethod?: string; paymentReference?: string; recordedBy: string }) {
     const invoice = await this.getRentInvoice(invoiceId);
@@ -4295,14 +4321,16 @@ export class DatabaseStorage implements IStorage {
     if (!bankAccount) throw new Error("The selected bank/cash account was not found");
 
     let journalEntryId: number | undefined;
-    // Cash basis: the income is recorded now. An old invoice that was posted when raised clears its receivable instead.
+    // The income is recorded now. An old invoice (no split saved) had it recorded when raised, so only its receivable clears.
     let creditAccountId: number | null = null;
-    if (invoice.journalEntryId) creditAccountId = lease?.receivableAccountId ?? null;
-    else {
+    if (!invoice.journalEntryId || invoice.splitJson) {
       if (invoice.invoiceKind === "electricity") creditAccountId = Number(((await sql`SELECT electricity_income_account_id AS id FROM settings ORDER BY id LIMIT 1`) as any[])[0]?.id) || null;
       creditAccountId = creditAccountId ?? lease?.incomeAccountId ?? null;
     }
-    if (creditAccountId) {
+    const receivable = invoice.journalEntryId ? lease?.receivableAccountId ?? null : null;
+    if (receivable || creditAccountId) {
+      const label = `Rent payment — ${invoice.invoiceNumber}`;
+      const unpaid = receivable && creditAccountId ? await this.rentUnpaidAccountId() : null;
       const entry = await this.postJournalEntry(
         {
           entryDate: new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10), // Nairobi date
@@ -4313,8 +4341,10 @@ export class DatabaseStorage implements IStorage {
           createdAt: Date.now(),
         } as any,
         [
-          { accountId: bankAccount.glAccountId, debit: data.amount, credit: 0, description: `Rent payment — ${invoice.invoiceNumber}` },
-          { accountId: creditAccountId, debit: 0, credit: data.amount, description: `Rent payment — ${invoice.invoiceNumber}` },
+          { accountId: bankAccount.glAccountId, debit: data.amount, credit: 0, description: label },
+          ...(receivable ? [{ accountId: receivable, debit: 0, credit: data.amount, description: label }] : []),
+          ...(unpaid ? [{ accountId: unpaid, debit: data.amount, credit: 0, description: label }] : []),
+          ...(creditAccountId ? [{ accountId: creditAccountId, debit: 0, credit: data.amount, description: label }] : []),
         ],
       );
       journalEntryId = entry.id;

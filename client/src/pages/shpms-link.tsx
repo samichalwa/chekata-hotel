@@ -22,7 +22,7 @@ const errMsg = (e: any) => { const m = String(e?.message ?? e); const body = m.r
 const when = (ms?: number | null) => (ms ? new Date(Number(ms)).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const refresh = () => { for (const k of ["/api/shpms/declarations", "/api/shpms/payments", "/api/shpms/events", "/api/shpms/settings", "/api/tenants/overview", "/api/rent-invoices", "/api/tenancy-leases", "/api/tenants-list", "/api/shops"]) queryClient.invalidateQueries({ queryKey: [k] }); };
 
-interface LinkSettings { enabled: boolean; baseUrl: string; secretHint: string; hasSecret: boolean; bankAccountId: number | null; receivableAccountId: number | null; rentIncomeAccountId: number | null; otherIncomeAccountId: number | null; depositAccountId: number | null; lastSnapshotAt: number | null; environment: string; webhookPath: string; isAdmin: boolean }
+interface LinkSettings { enabled: boolean; baseUrl: string; secretHint: string; hasSecret: boolean; bankAccountId: number | null; receivableAccountId: number | null; rentIncomeAccountId: number | null; otherIncomeAccountId: number | null; depositAccountId: number | null; unpaidAccountId: number | null; lastSnapshotAt: number | null; environment: string; webhookPath: string; isAdmin: boolean }
 interface Accounts { accounts: { id: number; code: string; name: string; type: string }[]; banks: { id: number; name: string; accountNumber?: string | null }[] }
 interface Decl { id: number; declaration_no: string | null; lease_id: number; amount: number; paid_on: string | null; method: string | null; reference: string | null; period_start: string | null; narrative: string | null; status: string; query_reason: string | null; confirmed_by: string | null; confirmed_in: string | null; tenant_name: string | null; shop_number: string | null; receipt_no: string | null }
 interface Pay { id: number; deposit: number; source: string; lease_id: number; amount: number; paid_on: string; payment_method: string | null; payment_reference: string | null; attempted_reference: string | null; receipt_no: string | null; status: string; error: string | null; recorded_by: string | null; tenant_name: string | null; shop_number: string | null; bank_name: string | null; entry_number: string | null; created_at: number }
@@ -254,13 +254,15 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
   const [secret, setSecret] = useState("");
   const [shown, setShown] = useState("");
   const [bank, setBank] = useState(s(settings.bankAccountId));
+  const [recv, setRecv] = useState(s(settings.receivableAccountId));
+  const [unpaid, setUnpaid] = useState(s(settings.unpaidAccountId));
   const [rent, setRent] = useState(s(settings.rentIncomeAccountId));
   const [other, setOther] = useState(s(settings.otherIncomeAccountId));
   const [dep, setDep] = useState(s(settings.depositAccountId));
-  useEffect(() => { setEnabled(settings.enabled); setBaseUrl(settings.baseUrl); setBank(s(settings.bankAccountId)); setRent(s(settings.rentIncomeAccountId)); setOther(s(settings.otherIncomeAccountId)); setDep(s(settings.depositAccountId)); }, [settings]);
+  useEffect(() => { setEnabled(settings.enabled); setBaseUrl(settings.baseUrl); setBank(s(settings.bankAccountId)); setRecv(s(settings.receivableAccountId)); setUnpaid(s(settings.unpaidAccountId)); setRent(s(settings.rentIncomeAccountId)); setOther(s(settings.otherIncomeAccountId)); setDep(s(settings.depositAccountId)); }, [settings]);
   const num = (v: string) => (v && v !== "none" ? Number(v) : null);
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PATCH", "/api/shpms/settings", { enabled, baseUrl, ...(secret ? { secret } : {}), bankAccountId: num(bank), rentIncomeAccountId: num(rent), otherIncomeAccountId: num(other), depositAccountId: num(dep) })).json(),
+    mutationFn: async () => (await apiRequest("PATCH", "/api/shpms/settings", { enabled, baseUrl, ...(secret ? { secret } : {}), bankAccountId: num(bank), receivableAccountId: num(recv), unpaidAccountId: num(unpaid), rentIncomeAccountId: num(rent), otherIncomeAccountId: num(other), depositAccountId: num(dep) })).json(),
     onSuccess: () => { setSecret(""); setShown(""); refresh(); toast({ title: "SHPMS link saved" }); },
     onError: (e) => toast({ title: "Couldn't save", description: errMsg(e), variant: "destructive" }),
   });
@@ -298,6 +300,8 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
           {shown && <p className="text-xs text-muted-foreground">New key shown once. Copy it into SHPMS's link settings, then Save here. <button type="button" className="underline" onClick={() => copy(shown)}><Copy className="inline h-3 w-3" /> Copy</button></p>}
         </div>
         <div className="space-y-1.5"><Label>Rent is paid into</Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-bank" /></div>
+        <div className="space-y-1.5"><Label>Tenant receivable</Label><AccSelect value={recv} set={setRecv} type="asset" testId="select-shpms-receivable" /></div>
+        <div className="space-y-1.5"><Label>Invoiced, not yet paid</Label><AccSelect value={unpaid} set={setUnpaid} type="liability" testId="select-shpms-unpaid" /></div>
         <div className="space-y-1.5"><Label>Rent income</Label><AccSelect value={rent} set={setRent} type="income" testId="select-shpms-rent-income" /></div>
         <div className="space-y-1.5"><Label>Other charges income</Label><AccSelect value={other} set={setOther} type="income" testId="select-shpms-other-income" optional="Same as rent income" /></div>
         <div className="space-y-1.5"><Label>Tenant deposits held</Label><AccSelect value={dep} set={setDep} type="liability" testId="select-shpms-deposit" optional="Not used (deposits held by Seanes Homes)" /></div>
@@ -312,7 +316,7 @@ function LinkSettingsCard({ settings }: { settings: LinkSettings }) {
         <Button variant="outline" onClick={() => test.mutate()} disabled={!settings.enabled || test.isPending} data-testid="button-shpms-test">{test.isPending ? "Testing…" : "Test connection"}</Button>
         <Button variant="outline" onClick={() => pull.mutate()} disabled={!settings.enabled || pull.isPending} data-testid="button-shpms-pull"><RefreshCw className="h-4 w-4 mr-1" />{pull.isPending ? "Syncing…" : "Sync everything from SHPMS"}</Button>
       </div>
-      <p className="text-xs text-muted-foreground">Sync everything is safe to repeat: anything already recorded is skipped. Rent, other charges and deposits are recorded in Finance when the tenant pays, not when the invoice is raised.{settings.lastSnapshotAt ? ` Last full sync ${when(settings.lastSnapshotAt)}.` : ""}</p>
+      <p className="text-xs text-muted-foreground">Sync everything is safe to repeat: anything already recorded is skipped. An invoice posts to Tenant receivable; it moves to income and deposits on the day the tenant pays.{settings.lastSnapshotAt ? ` Last full sync ${when(settings.lastSnapshotAt)}.` : ""}</p>
     </Card>
   );
 }

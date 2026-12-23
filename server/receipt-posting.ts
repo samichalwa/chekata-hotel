@@ -14,7 +14,7 @@ export const ORIGINAL_DOC = (alias: string) => sql.unsafe(`(COALESCE(${alias}.pa
     AND (o.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason') = (${alias}.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason')))`);
 
 // Shop-rent payments on a lease with an income account already post their own journal
-// (Dr bank, Cr income) in the Tenants module — never post those receipts a second time.
+// (see rent-cash.ts) in the Tenants module — never post those receipts a second time.
 // Water meter deposits post their own journal (Dr bank, Cr deposits held) and are never income.
 // Bar & restaurant customer bills (pos_bill) are statements only — the per-order receipts carry the money.
 export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.category = 'water_deposit' OR ${alias}.category = 'pos_bill' OR ${alias}.category = 'tenancy' AND ${alias}.doc_type = 'receipt' AND EXISTS (

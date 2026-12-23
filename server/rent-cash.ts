@@ -1,7 +1,9 @@
-// Cash basis for shop rent: an invoice posts nothing to Finance (it only shows as owed under Tenants). When money
-// arrives it is split over the lease's open invoices, oldest first, into rent, other charges and deposits, and that
-// split is what gets posted and what the reports count. Money paid ahead of any invoice is rent.
-export type Kind = "rent" | "other" | "deposit" | "receivable"; // receivable = an old invoice that was posted when raised
+// Shop rent in Finance. Income counts on the day it is PAID, while an invoice still shows as a receivable:
+//   invoice raised   Dr tenant receivable / Cr "rent invoiced, not yet paid" (a holding account, not income)
+//   tenant pays      Dr bank / Cr tenant receivable, and Dr holding account / Cr rent income, other income, deposits
+// A payment is split over the lease's open invoices, oldest first; that split is what gets posted and what the
+// reports count. Money paid ahead of any invoice is rent, and the later invoice clears it in both balance accounts.
+export type Kind = "rent" | "other" | "deposit" | "receivable"; // receivable = an old invoice whose income was already posted when raised
 export type Split = Partial<Record<Kind, number>>;
 export type Allocation = { invoiceId: number | null; kind: Kind; amount: number };
 export type CashInvoice = { id: number; total: number; split: Split | null; accrued: boolean };

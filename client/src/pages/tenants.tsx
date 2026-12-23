@@ -338,6 +338,7 @@ const leaseFormSchema = z.object({
   leaseEnd: z.string().optional().nullable(),
   dueDayOfMonth: z.coerce.number().min(1).max(28),
   reminderDaysBefore: z.coerce.number().min(0).max(28),
+  receivableAccountId: z.coerce.number().min(1, "Receivable account is required"),
   incomeAccountId: z.coerce.number().min(1, "Income account is required"),
   status: z.string(),
   notes: z.string().optional().nullable(),
@@ -352,8 +353,8 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
   const form = useForm<z.input<typeof leaseFormSchema>, any, z.output<typeof leaseFormSchema>>({
     resolver: zodResolver(leaseFormSchema),
     defaultValues: lease
-      ? { shopId: lease.shopId, tenantId: lease.tenantId, monthlyRent: lease.monthlyRent, electricityRatePerUnit: lease.electricityRatePerUnit, meterNumber: lease.meterNumber ?? "", leaseStart: lease.leaseStart, leaseEnd: lease.leaseEnd ?? "", dueDayOfMonth: lease.dueDayOfMonth, reminderDaysBefore: lease.reminderDaysBefore, incomeAccountId: lease.incomeAccountId ?? 0, status: lease.status, notes: lease.notes ?? "" }
-      : { shopId: 0, tenantId: 0, monthlyRent: 0, electricityRatePerUnit: 0, meterNumber: "", leaseStart: todayISO(), leaseEnd: "", dueDayOfMonth: 5, reminderDaysBefore: 3, incomeAccountId: 0, status: "active", notes: "" },
+      ? { shopId: lease.shopId, tenantId: lease.tenantId, monthlyRent: lease.monthlyRent, electricityRatePerUnit: lease.electricityRatePerUnit, meterNumber: lease.meterNumber ?? "", leaseStart: lease.leaseStart, leaseEnd: lease.leaseEnd ?? "", dueDayOfMonth: lease.dueDayOfMonth, reminderDaysBefore: lease.reminderDaysBefore, receivableAccountId: lease.receivableAccountId ?? 0, incomeAccountId: lease.incomeAccountId ?? 0, status: lease.status, notes: lease.notes ?? "" }
+      : { shopId: 0, tenantId: 0, monthlyRent: 0, electricityRatePerUnit: 0, meterNumber: "", leaseStart: todayISO(), leaseEnd: "", dueDayOfMonth: 5, reminderDaysBefore: 3, receivableAccountId: 0, incomeAccountId: 0, status: "active", notes: "" },
   });
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof leaseFormSchema>) => {
@@ -368,6 +369,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
     },
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
+  const receivableAccounts = accounts.filter((a) => a.type === "asset");
   const incomeAccounts = accounts.filter((a) => a.type === "income");
   const linked = !!lease?.shpmsLeaseId;
   return (
@@ -429,6 +431,16 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
               )} />
             </div>
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
+              <FormField control={form.control} name="receivableAccountId" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Receivable (GL asset account)</FormLabel>
+                  <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
+                    <FormControl><SelectTrigger data-testid="select-lease-receivable-account"><SelectValue placeholder="Select account" /></SelectTrigger></FormControl>
+                    <SelectContent>{receivableAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
               <FormField control={form.control} name="incomeAccountId" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Income (GL income account)</FormLabel>
