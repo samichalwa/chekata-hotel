@@ -12,7 +12,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CustomerInvoices } from "@/components/customer-invoices";
-import { formatKES, titleCase } from "@/lib/format";
+import { formatDate, formatKES, titleCase } from "@/lib/format";
 import type { DocumentRecord } from "@shared/schema";
 
 const statusConfig: Record<string, { variant: "default" | "secondary" | "outline" | "destructive"; icon: any; label: string }> = {
@@ -80,8 +80,24 @@ function ResendDialog({ doc, trigger }: { doc: Pick<DocumentRecord, "id" | "docT
   );
 }
 
+type LogRow = DocumentRecord & { paidInvoice: boolean };
+
+function DocActions({ doc }: { doc: LogRow }) {
+  return (
+    <div className="flex shrink-0 justify-end gap-1">
+      <Button size="icon" variant="ghost" className="h-7 w-7" title="Download PDF" data-testid={`button-download-document-${doc.id}`} asChild>
+        <a href={`/api/documents/${doc.id}/pdf`} target="_blank" rel="noopener noreferrer"><Download className="h-4 w-4" /></a>
+      </Button>
+      {/* A paid invoice is never sent again; the gap keeps the download buttons in line. */}
+      {doc.paidInvoice ? <span className="w-7" /> : <ResendDialog doc={doc} trigger={
+        <Button size="icon" variant="ghost" className="h-7 w-7" title="Resend" data-testid={`button-resend-document-${doc.id}`}><RotateCw className="h-4 w-4" /></Button>
+      } />}
+    </div>
+  );
+}
+
 function DocumentLog() {
-  const { data: documents = [], isLoading } = useQuery<DocumentRecord[]>({ queryKey: ["/api/documents"] });
+  const { data: documents = [], isLoading } = useQuery<LogRow[]>({ queryKey: ["/api/documents"] });
 
   const sorted = [...documents].sort((a, b) => b.createdAt - a.createdAt);
   const sentCount = documents.filter((d) => d.status === "sent").length;
@@ -98,7 +114,7 @@ function DocumentLog() {
       </div>
 
       <Card>
-        <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-card-border">
           <h2 className="text-lg font-semibold">Document log</h2>
         </div>
         {isLoading ? (
@@ -106,8 +122,24 @@ function DocumentLog() {
         ) : sorted.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">No invoices or receipts yet. They'll appear here as bookings and orders are created and paid.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
+          <>
+          {/* Phones and tablets: two lines per document */}
+          <div className="xl:hidden divide-y divide-card-border">
+            {sorted.map((doc) => {
+              const cfg = statusConfig[doc.status] ?? statusConfig.skipped;
+              return (
+                <div key={doc.id} className="flex items-center gap-2 px-3 py-1.5" data-testid={`card-document-${doc.id}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex justify-between gap-2 text-sm"><span className="truncate font-medium">{doc.recipientName || "—"}</span><span className="shrink-0 tabular-nums">{formatKES(doc.amount)}</span></div>
+                    <div className="truncate text-xs text-muted-foreground"><span className={doc.status === "failed" ? "text-destructive" : ""}>{cfg.label}</span> · {titleCase(doc.docType)} · {categoryLabel[doc.category] ?? titleCase(doc.category)} · {formatDate(new Date(doc.createdAt + 3 * 3600_000).toISOString().slice(0, 10))}</div>
+                  </div>
+                  <DocActions doc={doc} />
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden xl:block overflow-x-auto">
+            <Table className="[&_th]:h-8 [&_th]:px-2 [&_td]:px-2 [&_td]:py-0.5 [&_td]:whitespace-nowrap [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4">
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -128,10 +160,10 @@ function DocumentLog() {
                       <TableCell>{formatDateTime(doc.createdAt)}</TableCell>
                       <TableCell className="font-medium">{titleCase(doc.docType)}</TableCell>
                       <TableCell>{categoryLabel[doc.category] ?? titleCase(doc.category)}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span>{doc.recipientName || "—"}</span>
-                          {doc.recipientEmail && <span className="text-xs text-muted-foreground">{doc.recipientEmail}</span>}
+                      <TableCell className="w-full max-w-0">
+                        <div className="min-w-[10rem] truncate" title={[doc.recipientName, doc.recipientEmail].filter(Boolean).join(" · ")}>
+                          {doc.recipientName || "—"}
+                          {doc.recipientEmail && <span className="ml-2 text-xs text-muted-foreground">{doc.recipientEmail}</span>}
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{formatKES(doc.amount)}</TableCell>
@@ -140,20 +172,11 @@ function DocumentLog() {
                           <Icon className="h-3 w-3" /> {cfg.label}
                         </Badge>
                         {doc.status === "failed" && doc.errorMessage && (
-                          <div className="text-xs text-destructive mt-1 max-w-[220px] truncate" title={doc.errorMessage}>{doc.errorMessage}</div>
+                          <span className="ml-2 inline-block max-w-[130px] truncate align-middle text-xs text-destructive" title={doc.errorMessage}>{doc.errorMessage}</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button size="icon" variant="ghost" title="Download PDF" data-testid={`button-download-document-${doc.id}`} asChild>
-                            <a href={`/api/documents/${doc.id}/pdf`} target="_blank" rel="noopener noreferrer">
-                              <Download className="h-4 w-4" />
-                            </a>
-                          </Button>
-                          <ResendDialog doc={doc} trigger={
-                            <Button size="icon" variant="ghost" title="Resend" data-testid={`button-resend-document-${doc.id}`}><RotateCw className="h-4 w-4" /></Button>
-                          } />
-                        </div>
+                        <DocActions doc={doc} />
                       </TableCell>
                     </TableRow>
                   );
@@ -161,6 +184,7 @@ function DocumentLog() {
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </Card>
     </div>

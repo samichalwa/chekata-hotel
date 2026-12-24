@@ -1,6 +1,6 @@
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerWaterBillingRoutes } from "./water-billing";
-import { registerCustomerInvoiceRoutes } from "./customer-invoices";
+import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -1722,8 +1722,8 @@ export async function registerRoutes(
 
   // ---------- Documents (Invoices & Receipts) ----------
   app.get("/api/documents", requireModule("documents"), async (_req, res) => {
-    const docs = await storage.listDocuments();
-    res.json(docs.slice().sort((a, b) => b.createdAt - a.createdAt));
+    const [docs, paid] = await Promise.all([storage.listDocuments(), paidInvoiceDocIds()]);
+    res.json(docs.slice().sort((a, b) => b.createdAt - a.createdAt).map((d) => ({ ...d, paidInvoice: paid.has(d.id) })));
   });
   app.get("/api/documents/:id/pdf", requireModule("documents"), async (req, res) => {
     try {
@@ -1741,6 +1741,7 @@ export async function registerRoutes(
     try {
       const doc = await storage.getDocument(Number(req.params.id));
       if (!doc) return res.status(404).json({ error: "Document not found" });
+      if (doc.docType === "invoice" && (await paidInvoiceDocIds()).has(doc.id)) return res.status(409).json({ error: PAID_RESEND });
       const payload = JSON.parse(doc.payloadJson);
       const overrideEmail = (req.body as { email?: string })?.email;
       const newDoc = await issueDocument(storage, {
@@ -2951,6 +2952,7 @@ export async function registerRoutes(
     try {
       const invoice = await storage.getRentInvoice(Number(req.params.id));
       if (!invoice) return res.status(404).json({ error: "Rent invoice not found" });
+      if (invoice.status === "paid") return res.status(409).json({ error: PAID_RESEND });
       const lease = await storage.getTenancyLease(invoice.leaseId);
       const tenant = lease ? await storage.getTenant(lease.tenantId) : undefined;
       const shop = lease ? await storage.getShop(lease.shopId) : undefined;

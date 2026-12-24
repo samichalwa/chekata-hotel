@@ -75,40 +75,39 @@ export function CustomerInvoices({ renderEmail }: { renderEmail: (inv: CustomerI
               {/* Phones: one block per invoice */}
               <div className="xl:hidden divide-y divide-card-border">
                 {rows.map((r) => (
-                  <div key={r.key} className={`p-4 space-y-1.5 ${r.status === "cancelled" ? "text-muted-foreground" : ""}`} data-testid={`card-invoice-${r.key}`}>
+                  <div key={r.key} className={`px-3 py-2 space-y-0.5 ${r.status === "cancelled" ? "text-muted-foreground" : ""}`} data-testid={`card-invoice-${r.key}`}>
                     <div className="flex items-start justify-between gap-2"><span className="font-medium min-w-0 break-words">{r.customer}</span><StatusBadge r={r} /></div>
-                    <div className="text-sm">{r.number} · {INVOICE_TYPES[r.type]}</div>
-                    <div className="text-xs text-muted-foreground">{r.details}</div>
-                    <div className="text-xs text-muted-foreground">{formatDate(r.date)}{r.dueDate ? ` · due ${formatDate(r.dueDate)}` : ""}</div>
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="text-sm tabular-nums">Total {num(r.total)} · Paid {num(r.paid)}<div className="font-semibold">Balance {num(r.balance)}</div></div>
+                    <div className="text-xs text-muted-foreground">{r.number} · {INVOICE_TYPES[r.type]} · {r.details} · {formatDate(r.date)}{r.dueDate ? `, due ${formatDate(r.dueDate)}` : ""}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs tabular-nums">Total {num(r.total)} · Paid {num(r.paid)} · <span className="font-semibold">Balance {num(r.balance)}</span></div>
                       <Actions r={r} renderEmail={renderEmail} />
                     </div>
                   </div>
                 ))}
               </div>
               <div className="hidden xl:block overflow-x-auto">
-                <Table className="[&_th]:px-2 [&_td]:px-2 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_td]:py-3">
+                <Table className="[&_th]:px-2 [&_td]:px-2 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_th]:h-8 [&_td]:py-0.5 [&_td]:whitespace-nowrap">
                   <TableHeader><TableRow>
-                    <TableHead>Date</TableHead><TableHead>Invoice no.</TableHead><TableHead>Customer</TableHead><TableHead>For</TableHead>
+                    <TableHead>Date</TableHead><TableHead>Due</TableHead><TableHead>Invoice no.</TableHead><TableHead>Customer</TableHead><TableHead>For</TableHead>
                     <TableHead className="text-right">Total</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Invoice</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
                     {rows.map((r) => (
                       <TableRow key={r.key} className={r.status === "cancelled" ? "text-muted-foreground" : ""} data-testid={`row-invoice-${r.key}`}>
-                        <TableCell className="whitespace-nowrap">{formatDate(r.date)}{r.dueDate && <div className="text-xs text-muted-foreground">Due {formatDate(r.dueDate)}</div>}</TableCell>
+                        <TableCell className="whitespace-nowrap">{formatDate(r.date)}</TableCell>
+                        <TableCell>{r.dueDate ? formatDate(r.dueDate) : "—"}</TableCell>
                         <TableCell className="font-medium whitespace-nowrap">{r.number}</TableCell>
-                        <TableCell><button type="button" className="text-left hover:underline" title="Show only this customer" onClick={() => set({ customer: r.customer })}>{r.customer}</button>{r.phone && <div className="text-xs text-muted-foreground">{r.phone}</div>}</TableCell>
-                        <TableCell className="min-w-[12rem]">{INVOICE_TYPES[r.type]}<div className="text-xs text-muted-foreground">{r.details}</div></TableCell>
+                        <TableCell className="w-[38%] max-w-0"><button type="button" className="block w-full truncate text-left hover:underline" title={[r.customer, r.phone].filter(Boolean).join(" · ")} onClick={() => set({ customer: r.customer })}>{r.customer}{r.phone && <span className="ml-2 text-xs text-muted-foreground">{r.phone}</span>}</button></TableCell>
+                        <TableCell className="w-[62%] max-w-0"><div className="truncate" title={`${INVOICE_TYPES[r.type]} · ${r.details}`}>{INVOICE_TYPES[r.type]}<span className="ml-2 text-xs text-muted-foreground">{r.details}</span></div></TableCell>
                         <TableCell className="text-right tabular-nums">{num(r.total)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{num(r.paid)}{r.credited > 0 && <div className="text-xs text-muted-foreground">Credited {num(r.credited)}</div>}</TableCell>
+                        <TableCell className="text-right tabular-nums">{num(r.paid)}{r.credited > 0 && <span className="ml-1 text-xs text-muted-foreground">+{num(r.credited)} credited</span>}</TableCell>
                         <TableCell className="text-right tabular-nums font-semibold">{num(r.balance)}</TableCell>
                         <TableCell><StatusBadge r={r} /></TableCell>
                         <TableCell><Actions r={r} renderEmail={renderEmail} /></TableCell>
                       </TableRow>
                     ))}
                     <TableRow className="font-semibold" data-testid="row-invoice-totals">
-                      <TableCell colSpan={4}>Total{t.cancelled ? " (excluding cancelled)" : ""}, KES</TableCell>
+                      <TableCell colSpan={5}>Total{t.cancelled ? " (excluding cancelled)" : ""}, KES</TableCell>
                       <TableCell className="text-right tabular-nums">{num(t.total)}</TableCell><TableCell className="text-right tabular-nums">{num(t.paid)}</TableCell><TableCell className="text-right tabular-nums">{num(t.balance)}</TableCell><TableCell colSpan={2} />
                     </TableRow>
                   </TableBody>
@@ -128,8 +127,8 @@ function Actions({ r, renderEmail }: { r: CustomerInvoice; renderEmail: (inv: Cu
   if (!r.documentId) return <div className="text-right text-xs text-muted-foreground">No PDF</div>;
   return (
     <div className="flex justify-end gap-1">
-      <Button size="sm" variant="outline" asChild><a href={`/api/documents/${r.documentId}/pdf`} target="_blank" rel="noopener noreferrer" data-testid={`button-view-invoice-${r.key}`}><FileText className="h-4 w-4 mr-1" />View</a></Button>
-      {r.canEmail && r.status !== "cancelled" && renderEmail(r, <Button size="icon" variant="ghost" title="Email this invoice" aria-label={`Email invoice ${r.number}`} data-testid={`button-email-invoice-${r.key}`}><Mail className="h-4 w-4" /></Button>)}
+      <Button size="icon" variant="ghost" className="h-7 w-7" title="View invoice" aria-label={`View invoice ${r.number}`} asChild><a href={`/api/documents/${r.documentId}/pdf`} target="_blank" rel="noopener noreferrer" data-testid={`button-view-invoice-${r.key}`}><FileText className="h-4 w-4" /></a></Button>
+      {!r.canEmail || r.status === "cancelled" || r.status === "paid" ? <span className="w-7" /> : renderEmail(r, <Button size="icon" variant="ghost" className="h-7 w-7" title="Email this invoice" aria-label={`Email invoice ${r.number}`} data-testid={`button-email-invoice-${r.key}`}><Mail className="h-4 w-4" /></Button>)}
     </div>
   );
 }

@@ -801,7 +801,7 @@ function RentInvoicesTab() {
                             <RecordPaymentDialog invoice={inv} trigger={<Button size="icon" variant="ghost" title="Record payment" data-testid={`button-pay-invoice-${inv.id}`}><CircleDollarSign className="h-4 w-4" /></Button>} />
                           )}
                           <ViewInvoicePdfButton invoiceId={inv.id} />
-                          {!inv.shpmsInvoiceId && <Button size="icon" variant="ghost" title="Resend invoice email" onClick={() => resend.mutate(inv.id)} data-testid={`button-resend-invoice-${inv.id}`}><Send className="h-4 w-4" /></Button>}
+                          {!inv.shpmsInvoiceId && inv.status !== "paid" && <Button size="icon" variant="ghost" title="Resend invoice email" onClick={() => resend.mutate(inv.id)} data-testid={`button-resend-invoice-${inv.id}`}><Send className="h-4 w-4" /></Button>}
                           {inv.status !== "cancelled" && !inv.shpmsInvoiceId && (
                             <CancelInvoiceDialog invoice={inv} trigger={<Button size="icon" variant="ghost" title="Cancel invoice" data-testid={`button-cancel-invoice-${inv.id}`}><Ban className="h-4 w-4" /></Button>} />
                           )}

@@ -1261,6 +1261,7 @@ export function registerWaterBillingRoutes(app: Express) {
     try {
       const [bill] = await sql`SELECT b.*, r.reading_date FROM water_bills b LEFT JOIN water_readings r ON r.id = b.reading_id WHERE b.id = ${Number(req.params.id)}` as any[];
       if (!bill || bill.status === "cancelled") return res.status(404).json({ error: "Bill not found" });
+      if (bill.status === "paid") return res.status(409).json({ error: "This bill is paid, so it can't be sent again." });
       const [c] = await sql`SELECT * FROM water_customers WHERE id = ${bill.customer_id}` as any[];
       const [orig] = await sql`SELECT id FROM documents WHERE category = 'water_bill' AND source_id = ${bill.id} AND doc_type = 'invoice' ORDER BY id LIMIT 1` as any[];
       const doc = orig ? await (async () => { const d = await storage.getDocument(orig.id); const p = JSON.parse(d!.payloadJson); return issueDocument(storage, { ...p, resendOf: orig.id, recipientEmail: c.email || p.recipientEmail }); })() : await issueBillDocument(bill, c);

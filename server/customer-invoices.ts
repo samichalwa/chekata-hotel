@@ -99,6 +99,28 @@ export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
   return out.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
 }
 
+/** Ids of invoice documents that are fully paid, including every resent copy. Paid invoices are never sent again. */
+export async function paidInvoiceDocIds(): Promise<Set<number>> {
+  const [list, docs] = await Promise.all([
+    listCustomerInvoices(),
+    sql`SELECT id, category, source_id, payload_json FROM documents WHERE doc_type = 'invoice'` as unknown as Promise<any[]>,
+  ]);
+  const status = new Map(list.filter((r) => r.documentId).map((r) => [r.documentId!, r.status]));
+  const key = (d: any) => `${d.category}:${d.source_id}`;
+  const byBill = new Map<string, InvoiceStatus>();
+  for (const d of docs) { const s = status.get(Number(d.id)); if (s) byBill.set(key(d), s); }
+  const out = new Set<number>();
+  for (const d of docs) {
+    const s = byBill.get(key(d));
+    if (s) { if (s === "paid") out.add(Number(d.id)); continue; }
+    // Not on the live list (e.g. bulk water): go by what the invoice itself says was paid.
+    let p: any = {}; try { p = JSON.parse(d.payload_json || "{}"); } catch { /* old row */ }
+    if (n(p.totalAmount) > 0 && n(p.amountPaid) >= n(p.totalAmount) - 0.004) out.add(Number(d.id));
+  }
+  return out;
+}
+export const PAID_RESEND = "This invoice is paid, so it can't be sent again.";
+
 export function registerCustomerInvoiceRoutes(app: Express) {
   app.get("/api/customer-invoices", requireModule("documents"), async (_req, res) => {
     try { res.json(await listCustomerInvoices()); }
