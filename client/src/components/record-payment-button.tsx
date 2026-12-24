@@ -34,11 +34,13 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [sms, setSms] = useState("");
-  useEffect(() => { if (open) { setAmount(String(Math.round(due))); setMethod(""); setReference(""); setSms(""); } }, [open, due]);
+  const [paid, setPaid] = useState<{ code: string; on: string } | null>(null); // date on the pasted message
+  useEffect(() => { if (open) { setAmount(String(Math.round(due))); setMethod(""); setReference(""); setSms(""); setPaid(null); } }, [open, due]);
   const amt = Number(amount);
   const valid = amt > 0 && amt <= due + 0.5 && !!method && (method !== "mpesa" || reference.trim().length > 0);
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("POST", endpoint, { ...extraBody, amount: amt, paymentMethod: method, paymentReference: reference.trim() || null })).json(),
+    mutationFn: async () => (await apiRequest("POST", endpoint, { ...extraBody, amount: amt, paymentMethod: method, paymentReference: reference.trim() || null,
+      ...(paid && paid.code === reference.trim() && endpoint.startsWith("/api/water-billing/") ? { paidOn: paid.on } : {}) })).json(),
     onSuccess: (r: any) => {
       for (const k of [...invalidate, ["/api/documents"], ["/api/director/summary"], ["/api/online-payments"]]) queryClient.invalidateQueries({ queryKey: k });
       toast({ title: "Payment recorded — receipt issued", description: r.balance > 0.5 ? `Balance still due: ${formatKES(r.balance)}` : "Paid in full." });
@@ -74,6 +76,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
           <PaymentSmsPaste value={sms} onChange={setSms} testId="record-payment-sms" onRead={(d) => {
             if (d.amount != null) setAmount(String(d.amount));
             if (d.code) { setReference(d.code); setMethod("mpesa"); }
+            setPaid(d.code && d.paidOn ? { code: d.code, on: d.paidOn } : null);
           }} />
           <div className="space-y-1.5">
             <Label htmlFor="rp-amount">Amount received (KES)</Label>

@@ -34,6 +34,7 @@ export interface IssueDocumentInput {
   paymentMethod?: string | null;
   paymentReference?: string | null;
   notes?: string;
+  moneyDate?: string; // YYYY-MM-DD the money was received, when earlier than the issue date (M-Pesa message date)
   broughtForward?: number; // metered water bills: arrears/credit carried onto the bill (display only)
   meterPhotoUrl?: string | null;
   meterPhotoCaption?: string;

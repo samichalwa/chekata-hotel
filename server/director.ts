@@ -10,7 +10,7 @@
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
 import { parseReceiptPosting } from "@shared/receipt-posting";
-import { receivedOn, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
+import { receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { parsePermissions } from "./auth";
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
@@ -409,13 +409,13 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const end = dayStart + 86_400_000;
     const rows = await sql`SELECT d.doc_type, d.amount, d.payload_json, d.created_at FROM documents d
       WHERE d.doc_type IN ('receipt','invoice') AND d.category IN ${sql(cats)} AND ${ORIGINAL_DOC("d")}
-        AND d.created_at >= ${Math.min(mStart, yStart)} AND d.created_at < ${end}` as any[];
+        AND d.created_at >= ${Math.min(mStart, yStart)}` as any[]; // no upper limit: a payment entered later still counts on its own day
     const st = await storage.getSettings();
     const mpesaLabel = st.mpesaPaymentType === "paybill" ? "M-Pesa Paybill (to bank)" : st.mpesaPaymentType === "phone" ? "M-Pesa (phone)" : "M-Pesa Till";
     const LABEL: Record<string, string> = { cash: "Cash (drawer)", mpesa: mpesaLabel, card: "Card (to bank)", bank_transfer: "Bank transfer", other: "Method not recorded" };
     const agg = new Map<string, { today: number; todayCount: number; yesterday: number; mtd: number }>();
     const add = (amt: number, method: unknown, at: number) => {
-      if (!(amt > 0)) return;
+      if (!(amt > 0) || at >= end) return;
       const m = String(method || "").toLowerCase().replace(/[\s-]+/g, "_");
       const key = m === "m_pesa" ? "mpesa" : m === "bank" ? "bank_transfer" : (LABEL[m] ? m : "other");
       const a = agg.get(key) ?? { today: 0, todayCount: 0, yesterday: 0, mtd: 0 };
@@ -427,7 +427,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
     for (const r of rows) {
       let p: any = {};
       try { p = JSON.parse(r.payload_json || "{}"); } catch { /* old row */ }
-      add(r.doc_type === "receipt" ? n(p.paymentAmount ?? r.amount) : n(p.amountPaid), p.paymentMethod, n(r.created_at));
+      add(r.doc_type === "receipt" ? n(p.paymentAmount ?? r.amount) : n(p.amountPaid), p.paymentMethod, p.moneyDate ? Date.parse(`${moneyDay({ createdAt: n(r.created_at), payloadJson: r.payload_json })}T00:00:00+03:00`) : n(r.created_at));
     }
     // Rent receipted through the SHPMS link has no receipt document here (Seanes Homes issues it).
     if (can("tenants")) {

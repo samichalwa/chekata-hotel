@@ -11,7 +11,7 @@ export interface PostableDoc { id: number; docType: string; category: string; so
 // `reversed` (payment recorded in error and reversed) no longer counts as money received.
 export const ORIGINAL_DOC = (alias: string) => sql.unsafe(`(COALESCE(${alias}.payload_json::jsonb ->> 'resendOf', '') = '' AND COALESCE(${alias}.payload_json::jsonb ->> 'reversed', '') = '' AND NOT EXISTS (
   SELECT 1 FROM documents o WHERE o.doc_type = ${alias}.doc_type AND o.category = ${alias}.category AND o.source_id = ${alias}.source_id AND o.id < ${alias}.id
-    AND (o.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason') = (${alias}.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason')))`);
+    AND (o.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason' - 'moneyDate') = (${alias}.payload_json::jsonb - 'recipientEmail' - 'resendOf' - 'taxBreakdown' - 'reversed' - 'reversedReason' - 'moneyDate')))`);
 
 // Shop-rent payments on a lease with an income account already post their own journal
 // (see rent-cash.ts) in the Tenants module — never post those receipts a second time.
@@ -21,6 +21,12 @@ export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.cate
   SELECT 1 FROM journal_entries j WHERE j.source_module = 'tenants' AND j.source_id = ${alias}.source_id AND j.status = 'posted' AND j.description LIKE 'Payment received%'))`);
 
 const nairobiDate = (ms: number) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10);
+/** The day the money was received: the date on the customer's M-Pesa/bank message when the receipt carries one
+ *  (`moneyDate`, metered water), otherwise the day the receipt was issued. */
+export function moneyDay(doc: { createdAt: number; payloadJson?: string | null }): string {
+  try { const d = JSON.parse(doc.payloadJson || "{}").moneyDate; if (/^\d{4}-\d{2}-\d{2}$/.test(String(d ?? ""))) return d; } catch { /* old row */ }
+  return nairobiDate(doc.createdAt);
+}
 
 /** Amount actually received on this document, and how. */
 export function receivedOn(doc: { docType: string; amount?: number; payloadJson?: string | null }) {
@@ -39,8 +45,8 @@ export async function postReceiptToFinance(storage: IStorage, doc: PostableDoc, 
   if (!cfg.enabled && !opts.bankAccountId) return { status: "skipped", reason: "Receipt posting is off" };
   const r = receivedOn(doc);
   if (!(r.amount > 0)) return { status: "skipped", reason: "No payment on this document" };
-  const date = nairobiDate(doc.createdAt);
-  if (!opts.force && cfg.startDate && date < cfg.startDate) return { status: "skipped", reason: "Before the posting start date" };
+  const date = moneyDay(doc);
+  if (!opts.force && cfg.startDate && nairobiDate(doc.createdAt) < cfg.startDate) return { status: "skipped", reason: "Before the posting start date" };
   const orig = await sql`SELECT ${ORIGINAL_DOC("d")} AS ok FROM documents d WHERE d.id = ${doc.id}` as any[];
   if (orig[0] && !orig[0].ok) return { status: "skipped", reason: "Resent copy of an earlier document" };
   const own = await sql`SELECT ${NOT_SELF_POSTED("d")} AS ok FROM documents d WHERE d.id = ${doc.id}` as any[];

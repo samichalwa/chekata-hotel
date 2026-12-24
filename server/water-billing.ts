@@ -165,8 +165,17 @@ export async function afterPaymentText(customerId: number, balance: number, toDe
   const used = n(x?.deposit_applied);
   return `${water} Deposit to reinstate: ${kesExact(deposit)}${used > 0.5 ? ` (${kesExact(used)} of your deposit was used on your bill)` : ""}.${balance > 0.5 ? ` Total to pay: ${kesExact(r2(balance + deposit))}.` : ""}`;
 }
+/** When the money counts: the date and time on the customer's M-Pesa/bank message. Falls back to now when there is
+ *  no message date, it is in the future, or it falls in a closed accounting period (closed months stay as they are). */
+async function moneyTime(paidAt: unknown): Promise<number> {
+  const now = Date.now(), at = Number(paidAt);
+  if (!(at > 0) || at >= now) return now;
+  const day = new Date(at + TZ).toISOString().slice(0, 10);
+  const [closed] = await sql`SELECT 1 FROM accounting_periods WHERE status = 'closed' AND start_date <= ${day} AND end_date >= ${day} LIMIT 1` as any[];
+  return closed ? now : at;
+}
 /** Posts a payment to a water account (oldest bill first), issues the receipt and texts the customer. */
-export async function postWaterPayment(o: { customerId: number; amount: number; method: string; reference?: unknown; by: string; claimId?: number; allowAdvance?: boolean; toDeposit?: number }) {
+export async function postWaterPayment(o: { customerId: number; amount: number; method: string; reference?: unknown; by: string; claimId?: number; allowAdvance?: boolean; toDeposit?: number; paidAt?: number | null }) {
   let lock: string | null = null;
   try {
     const id = o.customerId;
@@ -195,9 +204,12 @@ export async function postWaterPayment(o: { customerId: number; amount: number; 
     for (const b of open) { if (left <= 0.004) break; const a = r2(Math.min(left, n(b.owing))); if (a > 0) { alloc.push({ billId: b.id, billNumber: b.bill_number, amount: a }); left = r2(left - a); } }
     const advance = r2(left);
     const [lastBill] = alloc.length || open.length ? [] : await sql`SELECT id FROM water_bills WHERE customer_id = ${id} AND status <> 'cancelled' ORDER BY period_month DESC, id DESC LIMIT 1` as any[];
+    const paidAt = await moneyTime(o.paidAt);
+    const moneyDate = new Date(paidAt + TZ).toISOString().slice(0, 10);
+    const messageDay = Number(o.paidAt) > 0 ? new Date(Number(o.paidAt) + TZ).toISOString().slice(0, 10) : null;
     const firstBill = alloc[0]?.billId ?? open[0]?.id ?? lastBill?.id ?? null;
     const [p] = await sql`INSERT INTO water_bill_payments (customer_id, bill_id, amount, payment_method, payment_reference, allocation_json, paid_at, recorded_by)
-      VALUES (${id}, ${firstBill}, ${amount}, ${method}, ${reference}, ${JSON.stringify(alloc)}, ${Date.now()}, ${o.by}) RETURNING *` as any[];
+      VALUES (${id}, ${firstBill}, ${amount}, ${method}, ${reference}, ${JSON.stringify(alloc)}, ${paidAt}, ${o.by}) RETURNING *` as any[];
     await reallocate(id);
     const balance = r2(due - amount);
     const remaining = await afterPaymentText(id, balance, o.toDeposit);
@@ -206,7 +218,8 @@ export async function postWaterPayment(o: { customerId: number; amount: number; 
       recipientName: c.name, recipientEmail: c.email || null, issueDate: prettyDate(today()),
       lineItems: [...alloc.map((a) => ({ label: `Payment towards water bill ${a.billNumber}`, amount: a.amount })), ...(advance > 0.004 ? [{ label: "Advance payment (credit on account)", amount: advance }] : [])],
       totalAmount: Math.max(0, due), amountPaid: amount, balance: Math.max(0, balance), paymentAmount: amount, paymentMethod: method, paymentReference: reference,
-      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${remaining}`,
+      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${messageDay && messageDay < today() ? `Paid ${prettyDate(messageDay)}. ` : ""}${remaining}`,
+      ...(moneyDate < today() ? { moneyDate } : {}),
     }).catch(() => null) : null;
     if (c.phone) {
       const settings = await storage.getSettings();
@@ -1297,7 +1310,7 @@ export function registerWaterBillingRoutes(app: Express) {
     const billPart = r2(Math.min(a.amount, Math.max(0, due)));
     const depositPart = r2(Math.min(a.amount - billPart, Math.max(0, shortfall)));
     const accountPart = r2(a.amount - depositPart);
-    const out = accountPart > 0.004 ? await postWaterPayment({ customerId: a.customerId, amount: accountPart, method: a.method, reference: a.reference, by: a.by, claimId: a.claimId, allowAdvance: true, toDeposit: depositPart }) : null;
+    const out = accountPart > 0.004 ? await postWaterPayment({ customerId: a.customerId, amount: accountPart, method: a.method, reference: a.reference, by: a.by, claimId: a.claimId, allowAdvance: true, toDeposit: depositPart, paidAt: a.paidAt }) : null;
     let deposit: any = null;
     if (depositPart > 0.004) {
       const paidOn = a.paidAt ? new Date(Number(a.paidAt) + TZ).toISOString().slice(0, 10) : today();
@@ -1403,7 +1416,8 @@ export function registerWaterBillingRoutes(app: Express) {
   // Payments — on the customer's account, applied oldest bill first.
   app.post("/api/water-billing/customers/:id/record-payment", W, async (req, res) => {
     try {
-      const r = await postWaterPayment({ customerId: Number(req.params.id), amount: Number(req.body?.amount), method: String(req.body?.paymentMethod ?? ""), reference: req.body?.paymentReference, by: who(req) });
+      const r = await postWaterPayment({ customerId: Number(req.params.id), amount: Number(req.body?.amount), method: String(req.body?.paymentMethod ?? ""), reference: req.body?.paymentReference, by: who(req),
+        paidAt: /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.paidOn ?? "")) && String(req.body.paidOn) < today() ? Date.parse(`${req.body.paidOn}T12:00:00+03:00`) : null });
       res.status(201).json(r);
     } catch (e: any) { res.status(e?.status ?? 400).json({ error: e?.message ?? "Failed" }); }
   });

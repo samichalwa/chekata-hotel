@@ -6,7 +6,7 @@ import { registerMenuRoutes, priceDish } from "./menu";
 import { registerWaterDepositRoutes } from "./water-deposits";
 import { registerShpmsPublicRoutes, registerShpmsRoutes, shpmsWriteGuard } from "./shpms";
 import { registerMeterReadingRoutes, saveElectricityReadings } from "./meter-readings";
-import { postReceiptToFinance, receivedOn, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
+import { postReceiptToFinance, receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { runDailyChecks, runTaxCheck, latestRun, runHistory, previousMonth, integrityWorkbook } from "./integrity";
 import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefMessage, findReferenceUse } from "./payment-refs";
 import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
@@ -1928,15 +1928,14 @@ export async function registerRoutes(
       // Say up front why a receipt can't post (closed period, or no account chosen for its method/stream).
       const periods = await sql`SELECT name, start_date, end_date, status FROM accounting_periods` as any[];
       const cfg = parseReceiptPosting(((await storage.getSettings()) as any).receiptPosting);
-      const dayOf = (ms: number) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10);
-      const issue = (r: { createdAt: number; method: string; category: string }) => {
-        const d = dayOf(r.createdAt);
+      const issue = (r: { day: string; method: string; category: string }) => {
+        const d = r.day;
         const per = periods.filter((p) => d >= p.start_date && d <= p.end_date).pop();
         if (per && per.status === "closed") return `Accounting period "${per.name}" is closed — reopen it in Accounting Periods.`;
         if (!(cfg.income[r.category] || cfg.income.default)) return `No income account chosen for ${r.category} (Settings → Receipts to Finance).`;
         return null;
       };
-      const out = rows.map((r) => ({ id: r.id, docType: r.doc_type, category: r.category, recipientName: r.recipient_name, createdAt: Number(r.created_at), ...receivedOn({ docType: r.doc_type, amount: Number(r.amount), payloadJson: r.payload_json }) }))
+      const out = rows.map((r) => ({ id: r.id, docType: r.doc_type, category: r.category, recipientName: r.recipient_name, createdAt: Number(r.created_at), day: moneyDay({ createdAt: Number(r.created_at), payloadJson: r.payload_json }), ...receivedOn({ docType: r.doc_type, amount: Number(r.amount), payloadJson: r.payload_json }) }))
         .filter((r) => r.amount > 0).map((r) => ({ ...r, issue: issue(r), defaultBankAccountId: cfg.accounts[r.method] ? Number(cfg.accounts[r.method]) : null }));
       res.json({ from, enabled: cfg.enabled, count: out.length, total: out.reduce((t, r) => t + r.amount, 0), items: out });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }

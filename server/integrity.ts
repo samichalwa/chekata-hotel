@@ -5,7 +5,7 @@
 import { sql, storage } from "./storage";
 import { runWithEnvironment } from "./db-context";
 import { parseReceiptPosting } from "@shared/receipt-posting";
-import { receivedOn, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
+import { receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { normalizeRef, isRealRef } from "./payment-refs";
 import { computeInclusiveTaxBreakdown } from "./tax";
 import { DOC_CATEGORY_TO_TAX_CATEGORY } from "./documents";
@@ -104,7 +104,7 @@ async function checkJournalsBalance(): Promise<CheckResult> {
 async function checkCollectionsVsLedger(): Promise<CheckResult> {
   const cfg = parseReceiptPosting((await storage.getSettings() as any).receiptPosting);
   const title = "Money received matches Finance cash & bank, day by day";
-  const desc = "For each of the last 7 days: receipts issued (daily close \"Money received\") = receipt postings into the cash & bank accounts.";
+  const desc = "For each of the last 7 days: receipts by payment date (daily close \"Money received\") = receipt postings into the cash & bank accounts.";
   if (!cfg.enabled) return { id: "A4", group: A, title, description: desc, status: "warn", count: 0, summary: "Receipts to Finance is switched off, so the ledger can't be compared.", items: [] };
   const items: CheckItem[] = [];
   const start = cfg.startDate && cfg.startDate > nairobiDate(Date.now() - 7 * 86400_000) ? cfg.startDate : nairobiDate(Date.now() - 7 * 86400_000);
@@ -112,7 +112,7 @@ async function checkCollectionsVsLedger(): Promise<CheckResult> {
   const docs = await sql`SELECT d.doc_type, d.amount, d.payload_json, d.created_at FROM documents d
     WHERE d.doc_type IN ('receipt','invoice') AND d.created_at >= ${fromMs} AND ${ORIGINAL_DOC("d")} AND ${NOT_SELF_POSTED("d")}` as any[];
   const recv = new Map<string, number>();
-  for (const d of docs) { const a = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json }).amount; if (a > 0) { const k = nairobiDate(Number(d.created_at)); recv.set(k, (recv.get(k) ?? 0) + a); } }
+  for (const d of docs) { const a = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json }).amount; const k = moneyDay({ createdAt: Number(d.created_at), payloadJson: d.payload_json }); if (a > 0 && k >= start) { recv.set(k, (recv.get(k) ?? 0) + a); } }
   const led = await sql`SELECT je.entry_date, SUM(l.debit) AS dr FROM journal_entries je JOIN journal_entry_lines l ON l.journal_entry_id = je.id
     JOIN bank_accounts b ON b.gl_account_id = l.account_id
     WHERE je.source_module = 'receipts' AND je.status = 'posted' AND je.entry_date >= ${start} GROUP BY je.entry_date` as any[];
