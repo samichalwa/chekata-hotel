@@ -728,13 +728,16 @@ export async function applyWaterPenalties(base: string) {
   return out;
 }
 
-/** Deposit to reinstate: the customer's average water bill over the last N months × N. */
+/** Deposit to reinstate: enough for one month's water, taken as the average monthly bill over the last N billed months.
+ *  A month with several bills counts once, with its bills added together. */
 async function depositRequired(customerId: number, months: number) {
-  const rows = await sql`SELECT current_charges FROM water_bills WHERE customer_id = ${customerId} AND kind = 'water' AND status <> 'cancelled' ORDER BY period_month DESC, id DESC LIMIT ${months}` as any[];
+  const rows = await sql`SELECT period_month, SUM(current_charges) AS total FROM water_bills WHERE customer_id = ${customerId} AND kind = 'water' AND status <> 'cancelled'
+    GROUP BY period_month ORDER BY period_month DESC LIMIT ${months}` as any[];
   if (!rows.length) return 0;
-  return Math.round(rows.reduce((t, r) => t + n(r.current_charges), 0) / rows.length * months);
+  return Math.round(rows.reduce((t, r) => t + n(r.total), 0) / rows.length);
 }
 
+const depositBasis = (months: number) => months > 1 ? `one month's water, averaged over the last ${months} months` : "one month's water";
 /** The overdue-notice wording, shared by the SMS, the email and the WhatsApp message. */
 function noticeParts(o: { hotel: string; c: any; bf: string; dueDate: string; applied: number; balance: number; left: number; required: number; topUp: number; months: number; day: number }) {
   const { hotel, c, bf, dueDate, applied, balance, left, required, topUp, months, day } = o;
@@ -744,7 +747,7 @@ function noticeParts(o: { hotel: string; c: any; bf: string; dueDate: string; ap
       applied > 0.5 ? (balance > 0.5 ? `Your deposit of ${kesExact(applied)} has been applied to the bill.` : `Your deposit of ${kesExact(applied)} has been applied and your bill is now cleared.`) : (balance > 0.5 ? "" : "Your bill is now cleared."),
       balance > 0.5 ? `Balance still owing: ${kesExact(balance)}. Water will not be pumped to you until this balance is paid.` : "",
       `Paying your water bill on time is your obligation and does not depend on reminders. From now on each month's bill must be paid by the ${payBy} of the following month, or pumping stops.`,
-      topUp > 0 ? (left > 0.5 ? `Please also top up your deposit by ${kesExact(topUp)} to ${kesExact(required)} (${months} months' average consumption).` : `Please also pay a deposit of ${kesExact(required)} (${months} months' average consumption).`) : "",
+      topUp > 0 ? (left > 0.5 ? `Please also top up your deposit by ${kesExact(topUp)} to ${kesExact(required)} (${depositBasis(months)}).` : `Please also pay a deposit of ${kesExact(required)} (${depositBasis(months)}).`) : "",
   ].filter(Boolean);
 }
 
@@ -752,7 +755,7 @@ function noticeParts(o: { hotel: string; c: any; bf: string; dueDate: string; ap
  * On the disconnection day (default the 25th of the month after the bill month) a still-unpaid bill
  * triggers, once per bill: the deposit held is applied to the unpaid balance (Dr deposits held, Cr water
  * income), the customer is told the supply is due for disconnection and asked to reinstate the deposit
- * at N months' average consumption. Paused while a pasted payment awaits the office.
+ * at one month's average consumption. Paused while a pasted payment awaits the office.
  */
 export async function applyDisconnectNotices(base: string) {
   const s = await storage.getSettings() as any;
@@ -1046,7 +1049,7 @@ export function registerWaterBillingRoutes(app: Express) {
         (SELECT COALESCE(SUM(d.amount), 0) FROM water_deposits d WHERE d.customer_id = c.id AND d.status = 'posted') AS deposit_posted,
         (SELECT row_to_json(x) FROM (SELECT n.run_date, n.top_up, n.deposit_applied FROM water_disconnect_notices n JOIN water_bills nb ON nb.id = n.bill_id
           WHERE n.customer_id = c.id AND nb.status IN ('unpaid', 'partially_paid') ORDER BY n.id DESC LIMIT 1) x) AS cut_notice,
-        (SELECT row_to_json(x) FROM (SELECT n.run_date, n.top_up, n.deposit_required FROM water_disconnect_notices n WHERE n.customer_id = c.id ORDER BY n.id DESC LIMIT 1) x) AS last_notice
+        (SELECT row_to_json(x) FROM (SELECT n.run_date, n.top_up, n.deposit_required FROM water_disconnect_notices n WHERE n.customer_id = c.id AND n.deposit_required > 0 ORDER BY n.id DESC LIMIT 1) x) AS last_notice
       FROM water_customers c LEFT JOIN water_tariffs t ON t.id = c.tariff_id ORDER BY c.status, c.name` as any[];
     const bal = await customerBalances();
     res.json(rows.map((c) => ({ id: c.id, accountNo: c.account_no, name: c.name, phone: c.phone, email: c.email, location: c.location, meterNumber: c.meter_number,
@@ -1062,7 +1065,7 @@ export function registerWaterBillingRoutes(app: Express) {
       const s = await storage.getSettings() as any;
       const [c] = await sql`SELECT * FROM water_customers WHERE id = ${id}` as any[];
       if (!c) return res.status(404).json({ error: "Customer not found" });
-      const [last] = await sql`SELECT run_date FROM water_disconnect_notices WHERE customer_id = ${id} ORDER BY id DESC LIMIT 1` as any[];
+      const [last] = await sql`SELECT run_date FROM water_disconnect_notices WHERE customer_id = ${id} AND deposit_required > 0 ORDER BY id DESC LIMIT 1` as any[];
       if (!last) return res.status(404).json({ error: "No overdue notice has been sent to this customer" });
       const rows = await sql`SELECT n.*, b.bill_number, b.due_date,
           (SELECT d.id FROM documents d WHERE d.category = 'water_bill' AND d.source_id = b.id AND d.doc_type = 'invoice' ORDER BY d.id DESC LIMIT 1) AS doc_id,
