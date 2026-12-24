@@ -794,17 +794,18 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 // Every module key except "settings" must appear in exactly one group.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Dashboard & daily close", keys: ["dashboard"] },
-  { label: "Front Office", keys: ["accommodation", "facilities", "movie-room", "guest-reviews"] },
+  { label: "Front Office", keys: ["accommodation", "facilities", "movie-room"] },
   { label: "Housekeeping", keys: ["housekeeping"] },
   { label: "Kitchen & Restaurant", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
   { label: "Internet Hotspot", keys: ["wifi"] },
+  { label: "Water Trade", keys: ["water-sales", "meter-readings"] },
+  { label: "Tenants", keys: ["tenants"] },
   { label: "Supply Chain", keys: ["internal-requisitions", "purchasing", "inventory"] },
   { label: "Finance", keys: ["finance-daily", "documents", "expenses", "budgeting", "finance"] },
   { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },
-  { label: "Tenants", keys: ["tenants"] },
-  { label: "Water Trade", keys: ["water-sales", "meter-readings"] },
   { label: "Maintenance & Assets", keys: ["maintenance", "assets", "expiry"] },
   { label: "Reports", keys: ["reports"] },
+  { label: "Guest Reviews", keys: ["guest-reviews"] },
   { label: "Administration", keys: ["automations", "message-log", "integrity", "system-admin"] },
 ];
 

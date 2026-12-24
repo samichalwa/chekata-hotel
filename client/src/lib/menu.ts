@@ -12,28 +12,26 @@ import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
 
 /** `key`: the access right the page needs (any one of them, when several). `needs`: a second right, so a shortcut never opens a menu by itself. */
 export type NavItem = { title: string; url: string; icon: any; key: ModuleKey | ModuleKey[]; page?: string; needs?: ModuleKey };
-export type NavGroup = { label: string; icon: any; items: NavItem[] };
+/** `block`: menus of one block follow each other, with a line between blocks. */
+export type NavGroup = { label: string; block: "Operations" | "Support services" | "Reports & reviews" | "System"; icon: any; items: NavItem[] };
 
 // One menu per area of work. A page can sit in more than one menu; the access right stays the same.
 // Labels match the groups in Settings > Users & Access (MODULE_CATEGORY_GROUPS).
 export const NAV_GROUPS: NavGroup[] = [
-  { label: "Front Office", icon: ConciergeBell, items: [
+  { label: "Front Office", block: "Operations", icon: ConciergeBell, items: [
     { title: "Room bookings", url: "/accommodation", icon: BedDouble, key: "accommodation", page: "Accommodation" },
     { title: "Rooms & rates", url: "/accommodation/rooms", icon: DoorOpen, key: "accommodation" },
     { title: "Conference & events", url: "/facilities", icon: PartyPopper, key: "facilities" },
     { title: "Movie room seats", url: "/movie-room", icon: Clapperboard, key: "movie-room", page: "Movie room" },
-    { title: "Guest Reviews", url: "/guest-reviews", icon: Star, key: "guest-reviews" },
-    { title: "Download reviews", url: "/guest-reviews/download", icon: Download, key: "guest-reviews" },
-    { title: "Review alerts", url: "/guest-reviews/alerts", icon: BellRing, key: "guest-reviews" },
   ] },
-  { label: "Housekeeping", icon: Sparkles, items: [
+  { label: "Housekeeping", block: "Operations", icon: Sparkles, items: [
     { title: "Rooms to clean", url: "/housekeeping", icon: Sparkles, key: "housekeeping", page: "Housekeeping" },
     { title: "Cleaning history", url: "/housekeeping/history", icon: History, key: "housekeeping" },
     { title: "Laundry", url: "/housekeeping/laundry", icon: Shirt, key: "housekeeping" },
     { title: "Lost & found", url: "/housekeeping/lost", icon: PackageSearch, key: "housekeeping" },
     { title: "Request supplies", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions", needs: "housekeeping", page: "Internal requisitions" },
   ] },
-  { label: "Kitchen & Restaurant", icon: ChefHat, items: [
+  { label: "Kitchen & Restaurant", block: "Operations", icon: ChefHat, items: [
     { title: "Orders & bills", url: "/bar-restaurant", icon: UtensilsCrossed, key: "bar-restaurant", page: "Bar & Restaurant" },
     { title: "Order pad", url: "/order-pad", icon: NotebookPen, key: "bar-restaurant" },
     { title: "Kitchen screen", url: "/kitchen", icon: CookingPot, key: "kitchen", page: "Kitchen" },
@@ -43,13 +41,20 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Tables list", url: "/lists", icon: Table2, key: "lists", page: "Lists" },
     { title: "Menu items list", url: "/lists/menu-items", icon: ClipboardList, key: "lists" },
   ] },
-  { label: "Internet Hotspot", icon: Wifi, items: [
+  { label: "Internet Hotspot", block: "Operations", icon: Wifi, items: [
     { title: "Connected devices", url: "/wifi", icon: Wifi, key: "wifi", page: "Wi-Fi Hotspot" },
     { title: "Vouchers", url: "/wifi/vouchers", icon: Ticket, key: "wifi" },
     { title: "Table QR codes", url: "/wifi/tables", icon: QrCode, key: "wifi" },
     { title: "Internet reports", url: "/wifi/reports", icon: FileBarChart, key: "wifi" },
   ] },
-  { label: "Supply Chain", icon: Truck, items: [
+  { label: "Water Trade", block: "Operations", icon: Droplets, items: [
+    { title: "Water sales", url: "/water-sales", icon: Droplets, key: "water-sales" },
+    { title: "Metered customers", url: "/water-sales/metered", icon: Users, key: "water-sales" },
+    { title: "Meter readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
+    { title: "Bucket pricing", url: "/water-sales/pricing", icon: Tags, key: "water-sales" },
+  ] },
+  { label: "Tenants", block: "Operations", icon: Building2, items: TENANCY_SECTIONS.map((s) => ({ title: s.title, url: tenancyUrl(s.slug), icon: s.icon, key: "tenants" as ModuleKey, page: s.slug ? `Tenants: ${s.title}` : "Tenants" })) },
+  { label: "Supply Chain", block: "Support services", icon: Truck, items: [
     { title: "Internal requisitions", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions" },
     { title: "Purchase requisitions", url: "/purchasing", icon: ShoppingCart, key: "purchasing", page: "Purchasing" },
     { title: "Purchase orders", url: "/purchasing/orders", icon: FileText, key: "purchasing" },
@@ -61,7 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Stock ledger", url: "/inventory/ledger", icon: ScrollText, key: "inventory" },
     { title: "Stock adjustment", url: "/inventory/adjustment", icon: SlidersHorizontal, key: "inventory" },
   ] },
-  { label: "Finance", icon: Wallet, items: [
+  { label: "Finance", block: "Support services", icon: Wallet, items: [
     { title: "Receipts to post", url: "/finance-daily", icon: Receipt, key: "finance-daily", page: "Accounting" },
     { title: "Payment vouchers", url: "/finance-daily/vouchers", icon: Banknote, key: "finance-daily" },
     { title: "Journal entries", url: "/finance-daily/journal", icon: NotebookPen, key: "finance-daily" },
@@ -74,7 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Accounting periods", url: "/finance/periods", icon: CalendarCog, key: "finance" },
     { title: "Financial reports", url: "/finance/reports", icon: LineChart, key: "finance" },
   ] },
-  { label: "HR", icon: Users, items: [
+  { label: "HR", block: "Support services", icon: Users, items: [
     { title: "Staff", url: "/staff", icon: Users, key: "staff" },
     { title: "Attendance", url: "/attendance", icon: CalendarClock, key: "attendance" },
     { title: "Leave requests", url: "/leave", icon: CalendarDays, key: "leave", page: "Leave" },
@@ -83,20 +88,13 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Payroll", url: "/payroll", icon: Landmark, key: "payroll" },
     { title: "Temporary labour", url: "/temporary-labor-requisitions", icon: UserCog, key: "hr" },
   ] },
-  { label: "Tenants", icon: Building2, items: TENANCY_SECTIONS.map((s) => ({ title: s.title, url: tenancyUrl(s.slug), icon: s.icon, key: "tenants" as ModuleKey, page: s.slug ? `Tenants: ${s.title}` : "Tenants" })) },
-  { label: "Water Trade", icon: Droplets, items: [
-    { title: "Water sales", url: "/water-sales", icon: Droplets, key: "water-sales" },
-    { title: "Metered customers", url: "/water-sales/metered", icon: Users, key: "water-sales" },
-    { title: "Meter readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
-    { title: "Bucket pricing", url: "/water-sales/pricing", icon: Tags, key: "water-sales" },
-  ] },
-  { label: "Maintenance & Assets", icon: Wrench, items: [
+  { label: "Maintenance & Assets", block: "Support services", icon: Wrench, items: [
     { title: "Job cards", url: "/maintenance", icon: Wrench, key: "maintenance", page: "Maintenance" },
     { title: "Planned maintenance", url: "/maintenance/planned", icon: CalendarCog, key: "maintenance" },
     { title: "Asset register", url: "/assets", icon: Boxes, key: "assets", page: "Assets" },
     { title: "Permits & expiry", url: "/expiry", icon: CalendarX2, key: "expiry", page: "Expiry Reminders" },
   ] },
-  { label: "Reports", icon: FileBarChart, items: [
+  { label: "Reports", block: "Reports & reviews", icon: FileBarChart, items: [
     { title: "Summary", url: "/reports", icon: FileBarChart, key: "reports", page: "Reports" },
     { title: "Accommodation", url: "/reports/accommodation", icon: BedDouble, key: "reports" },
     { title: "Conference & movies", url: "/reports/facilities", icon: PartyPopper, key: "reports" },
@@ -109,7 +107,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Internet hotspot", url: "/wifi/reports", icon: Wifi, key: "wifi" },
     { title: "Financial reports", url: "/finance/reports", icon: LineChart, key: "finance" },
   ] },
-  { label: "Administration", icon: ShieldCheck, items: [
+  { label: "Guest Reviews", block: "Reports & reviews", icon: Star, items: [
+    { title: "Read reviews", url: "/guest-reviews", icon: Star, key: "guest-reviews", page: "Guest Reviews" },
+    { title: "Download reviews", url: "/guest-reviews/download", icon: Download, key: "guest-reviews" },
+    { title: "Review alerts", url: "/guest-reviews/alerts", icon: BellRing, key: "guest-reviews" },
+  ] },
+  { label: "Administration", block: "System", icon: ShieldCheck, items: [
     { title: "Automations", url: "/automations", icon: Workflow, key: "automations" },
     { title: "Message Log", url: "/message-log", icon: MessagesSquare, key: "message-log" },
     { title: "Integrity Checks", url: "/integrity", icon: ListChecks, key: "integrity" },
