@@ -47,7 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Table QR codes", url: "/wifi/tables", icon: QrCode, key: "wifi" },
     { title: "Internet reports", url: "/wifi/reports", icon: FileBarChart, key: "wifi" },
   ] },
-  { label: "Water Trade", block: "Operations", icon: Droplets, items: [
+  { label: "Utilities Trade", block: "Operations", icon: Droplets, items: [
     { title: "Water sales", url: "/water-sales", icon: Droplets, key: "water-sales" },
     { title: "Metered customers", url: "/water-sales/metered", icon: Users, key: "water-sales" },
     { title: "Meter readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
