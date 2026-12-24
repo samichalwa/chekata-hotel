@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CustomerInvoices } from "@/components/customer-invoices";
 import { formatKES, titleCase } from "@/lib/format";
 import type { DocumentRecord } from "@shared/schema";
 
@@ -30,6 +32,7 @@ const categoryLabel: Record<string, string> = {
   wifi: "Wi-Fi hotspot",
   water_deposit: "Water deposit",
   tenancy: "Shop rent",
+  pos_bill: "Bar & Restaurant bill",
 };
 
 function formatDateTime(ts: number): string {
@@ -37,7 +40,7 @@ function formatDateTime(ts: number): string {
   return new Date(ts).toLocaleString("en-KE", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function ResendDialog({ doc, trigger }: { doc: DocumentRecord; trigger: React.ReactNode }) {
+function ResendDialog({ doc, trigger }: { doc: Pick<DocumentRecord, "id" | "docType" | "recipientEmail">; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState(doc.recipientEmail ?? "");
   const { toast } = useToast();
@@ -62,7 +65,7 @@ function ResendDialog({ doc, trigger }: { doc: DocumentRecord; trigger: React.Re
     <Dialog open={open} onOpenChange={setOpen}>
       <div onClick={() => setOpen(true)}>{trigger}</div>
       <DialogContent>
-        <DialogHeader><DialogTitle>Resend {doc.docType}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Resend {titleCase(doc.docType).toLowerCase()}</DialogTitle></DialogHeader>
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-muted-foreground">Recipient email</label>
           <Input type="email" placeholder="guest@example.com" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="input-resend-email" />
@@ -77,7 +80,7 @@ function ResendDialog({ doc, trigger }: { doc: DocumentRecord; trigger: React.Re
   );
 }
 
-export default function Documents() {
+function DocumentLog() {
   const { data: documents = [], isLoading } = useQuery<DocumentRecord[]>({ queryKey: ["/api/documents"] });
 
   const sorted = [...documents].sort((a, b) => b.createdAt - a.createdAt);
@@ -86,9 +89,7 @@ export default function Documents() {
   const skippedCount = documents.filter((d) => d.status === "skipped").length;
 
   return (
-  <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="Invoices & Receipts" description="Every invoice and receipt generated across the hotel, with delivery status." />
-
+    <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Total documents" value={String(documents.length)} icon={FileText} testId="stat-documents-total" />
         <StatCard label="Emailed" value={String(sentCount)} icon={Mail} accent="success" testId="stat-documents-sent" />
@@ -162,6 +163,24 @@ export default function Documents() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+export default function Documents() {
+  return (
+    <div className="p-4 sm:p-6 space-y-4 w-full">
+      <PageHeader title="Invoices & Receipts" description="All customer invoices with what is paid and still owed, and a log of every document sent." />
+      <Tabs defaultValue="invoices">
+        <TabsList className="flex-wrap h-auto">
+          <TabsTrigger value="invoices" data-testid="tab-customer-invoices">Customer invoices</TabsTrigger>
+          <TabsTrigger value="log" data-testid="tab-document-log">Receipts & sent log</TabsTrigger>
+        </TabsList>
+        <TabsContent value="invoices" className="pt-3">
+          <CustomerInvoices renderEmail={(inv, trigger) => <ResendDialog doc={{ id: inv.documentId!, docType: "invoice", recipientEmail: inv.email }} trigger={trigger} />} />
+        </TabsContent>
+        <TabsContent value="log" className="pt-3"><DocumentLog /></TabsContent>
+      </Tabs>
     </div>
   );
 }

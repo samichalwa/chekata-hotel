@@ -1,5 +1,6 @@
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerWaterBillingRoutes } from "./water-billing";
+import { registerCustomerInvoiceRoutes } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -3606,6 +3607,7 @@ export async function registerRoutes(
   // ---------- Owner / Director briefing + in-app notifications ----------
   registerWaterBillingRoutes(app);
   registerWifiRoutes(app);
+  registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);
   registerWaterDepositRoutes(app);
