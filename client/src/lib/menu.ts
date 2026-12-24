@@ -60,6 +60,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Purchase orders", url: "/purchasing/orders", icon: FileText, key: "purchasing" },
     { title: "Goods receipts", url: "/purchasing/receipts", icon: PackageCheck, key: "purchasing" },
     { title: "Suppliers", url: "/purchasing/suppliers", icon: Truck, key: "purchasing" },
+  ] },
+  { label: "Inventory", block: "Support services", icon: Package, items: [
     { title: "Stock balances", url: "/inventory", icon: Package, key: "inventory", page: "Inventory" },
     { title: "Stock items", url: "/inventory/items", icon: Tags, key: "inventory" },
     { title: "Stores", url: "/inventory/stores", icon: Warehouse, key: "inventory" },
