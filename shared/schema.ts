@@ -796,7 +796,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Dashboard & daily close", keys: ["dashboard"] },
   { label: "Front Office", keys: ["accommodation", "facilities", "movie-room"] },
   { label: "Housekeeping", keys: ["housekeeping"] },
-  { label: "Kitchen & Restaurant", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
+  { label: "Food & Beverage", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
   { label: "Internet Hotspot", keys: ["wifi"] },
   { label: "Utilities Trade", keys: ["water-sales", "meter-readings"] },
   { label: "Tenants", keys: ["tenants"] },

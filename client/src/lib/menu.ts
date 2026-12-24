@@ -31,7 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Lost & found", url: "/housekeeping/lost", icon: PackageSearch, key: "housekeeping" },
     { title: "Request supplies", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions", needs: "housekeeping", page: "Internal requisitions" },
   ] },
-  { label: "Kitchen & Restaurant", block: "Operations", icon: ChefHat, items: [
+  { label: "Food & Beverage", block: "Operations", icon: ChefHat, items: [
     { title: "Orders & bills", url: "/bar-restaurant", icon: UtensilsCrossed, key: "bar-restaurant", page: "Bar & Restaurant" },
     { title: "Order pad", url: "/order-pad", icon: NotebookPen, key: "bar-restaurant" },
     { title: "Kitchen screen", url: "/kitchen", icon: CookingPot, key: "kitchen", page: "Kitchen" },
