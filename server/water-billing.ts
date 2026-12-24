@@ -155,8 +155,18 @@ async function pumpResumeCheck(customerId: number) {
 
 // ---------- payments ----------
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
+/** What is left to pay after a payment: the water balance, plus any deposit the customer still has to replace.
+ *  `toDeposit` is the part of the same payment about to be recorded as deposit. */
+export async function afterPaymentText(customerId: number, balance: number, toDeposit = 0) {
+  const deposit = r2(Math.max(0, (await depositShortfall(customerId)) - toDeposit));
+  const water = balance > 0.5 ? `Water balance: ${kesExact(balance)}.` : balance < -0.5 ? `Credit on account: ${kesExact(-balance)}.` : "Your water bill is paid in full.";
+  if (!(deposit > 0.5)) return water;
+  const [x] = await sql`SELECT deposit_applied FROM water_disconnect_notices WHERE customer_id = ${customerId} ORDER BY id DESC LIMIT 1` as any[];
+  const used = n(x?.deposit_applied);
+  return `${water} Deposit to reinstate: ${kesExact(deposit)}${used > 0.5 ? ` (${kesExact(used)} of your deposit was used on your bill)` : ""}.${balance > 0.5 ? ` Total to pay: ${kesExact(r2(balance + deposit))}.` : ""}`;
+}
 /** Posts a payment to a water account (oldest bill first), issues the receipt and texts the customer. */
-export async function postWaterPayment(o: { customerId: number; amount: number; method: string; reference?: unknown; by: string; claimId?: number; allowAdvance?: boolean }) {
+export async function postWaterPayment(o: { customerId: number; amount: number; method: string; reference?: unknown; by: string; claimId?: number; allowAdvance?: boolean; toDeposit?: number }) {
   let lock: string | null = null;
   try {
     const id = o.customerId;
@@ -190,16 +200,17 @@ export async function postWaterPayment(o: { customerId: number; amount: number; 
       VALUES (${id}, ${firstBill}, ${amount}, ${method}, ${reference}, ${JSON.stringify(alloc)}, ${Date.now()}, ${o.by}) RETURNING *` as any[];
     await reallocate(id);
     const balance = r2(due - amount);
+    const remaining = await afterPaymentText(id, balance, o.toDeposit);
     const doc = firstBill ? await issueDocument(storage, {
       docType: "receipt", category: "water_bill", sourceId: firstBill, customDocNumber: `${c.account_no}-P${p.id}`,
       recipientName: c.name, recipientEmail: c.email || null, issueDate: prettyDate(today()),
       lineItems: [...alloc.map((a) => ({ label: `Payment towards water bill ${a.billNumber}`, amount: a.amount })), ...(advance > 0.004 ? [{ label: "Advance payment (credit on account)", amount: advance }] : [])],
       totalAmount: Math.max(0, due), amountPaid: amount, balance: Math.max(0, balance), paymentAmount: amount, paymentMethod: method, paymentReference: reference,
-      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${balance > 0.5 ? `Remaining balance: ${kesExact(balance)}.` : balance < -0.5 ? `Credit on account: ${kesExact(-balance)}, used on your next bill.` : "Account fully paid."}`,
+      notes: `Account ${c.account_no}${c.meter_number ? ` · Meter ${c.meter_number}` : ""}. ${remaining}`,
     }).catch(() => null) : null;
     if (c.phone) {
       const settings = await storage.getSettings();
-      void sendSms({ source: "Water payment", settings, to: c.phone, message: `Hi ${firstName(c.name)}, payment received for your water account ${c.account_no}: ${kesExact(amount)}${reference ? ` (${reference})` : ""}. ${balance > 0.5 ? `Balance: ${kesExact(balance)}.` : balance < -0.5 ? `Credit on account: ${kesExact(-balance)}.` : "Paid in full."} Thank you.` }).catch(() => null);
+      void sendSms({ source: "Water payment", settings, to: c.phone, message: `Hi ${firstName(c.name)}, payment received for your water account ${c.account_no}: ${kesExact(amount)}${reference ? ` (${reference})` : ""}. ${remaining} Thank you.` }).catch(() => null);
     }
     return { ok: true, paymentId: Number(p.id), amount, balance, allocation: alloc, _document: doc ? { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken } : null };
   } finally { if (lock) inFlight.delete(lock); }
@@ -1283,7 +1294,7 @@ export function registerWaterBillingRoutes(app: Express) {
     const billPart = r2(Math.min(a.amount, Math.max(0, due)));
     const depositPart = r2(Math.min(a.amount - billPart, Math.max(0, shortfall)));
     const accountPart = r2(a.amount - depositPart);
-    const out = accountPart > 0.004 ? await postWaterPayment({ customerId: a.customerId, amount: accountPart, method: a.method, reference: a.reference, by: a.by, claimId: a.claimId, allowAdvance: true }) : null;
+    const out = accountPart > 0.004 ? await postWaterPayment({ customerId: a.customerId, amount: accountPart, method: a.method, reference: a.reference, by: a.by, claimId: a.claimId, allowAdvance: true, toDeposit: depositPart }) : null;
     let deposit: any = null;
     if (depositPart > 0.004) {
       const paidOn = a.paidAt ? new Date(Number(a.paidAt) + TZ).toISOString().slice(0, 10) : today();
