@@ -218,7 +218,7 @@ function ReportBody({ data }: { data: ReportData }) {
           [<StreamCell label="Total" />, "", <Amt v={s.income.totalToday} />, <Amt v={s.income.totalYesterday} />, <Amt v={s.income.totalMtd} />],
         ]}
       />
-      <p className="mt-1 text-[11px] text-muted-foreground">Recognised on check-in, event, show and sale dates; rent on payment date. Net of credit notes.</p>
+      <p className="mt-1 text-[11px] text-muted-foreground">Recognised on check-in, event, show and sale dates; rent and metered water on payment date. Net of credit notes.</p>
 
       {(ops.length > 0 || s.arrivals.length > 0 || s.events.length > 0 || s.shows.length > 0) && (
         <>

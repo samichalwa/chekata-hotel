@@ -15,6 +15,7 @@ import { parsePermissions } from "./auth";
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
 import { rentIncome } from "./rent-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome } from "./stream-income";
 
 const TZ = "Africa/Nairobi";
 
@@ -102,19 +103,11 @@ const STREAMS: StreamDef[] = [
   },
   {
     key: "water", label: "Water Sales", module: "water-sales", link: "/water-sales",
-    query: async ({ from, to }) => {
-      const [r] = await sql`SELECT COALESCE(SUM(total_amount - credited_amount),0) AS amount, COUNT(*)::int AS count
-        FROM water_sales WHERE status = 'completed' AND sale_date BETWEEN ${from} AND ${to}`;
-      return { amount: n(r.amount), count: n(r.count) };
-    },
+    query: ({ from, to }) => waterSalesIncome(from, to),
   },
   {
     key: "water_bills", label: "Metered Water Bills", module: "water-sales", link: "/water-sales",
-    query: async ({ from, to }) => {
-      const [r] = await sql`SELECT COALESCE(SUM(current_charges),0) AS amount, COUNT(*)::int AS count
-        FROM water_bills WHERE status <> 'cancelled' AND bill_date BETWEEN ${from} AND ${to}`;
-      return { amount: n(r.amount), count: n(r.count) };
-    },
+    query: ({ from, to }) => meteredWaterIncome(from, to),
   },
   {
     key: "rent", label: "Shop Rent & Electricity", module: "tenants", link: "/tenants",
@@ -122,12 +115,7 @@ const STREAMS: StreamDef[] = [
   },
   {
     key: "wifi", label: "Wi-Fi Hotspot (Internet)", module: "wifi", link: "/wifi",
-    query: async ({ from, to }) => {
-      const [a, b] = dayBoundsMs(from, to);
-      const [r] = await sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count
-        FROM wifi_vouchers WHERE status <> 'cancelled' AND created_at >= ${a} AND created_at < ${b}`;
-      return { amount: n(r.amount), count: n(r.count) };
-    },
+    query: ({ from, to }) => wifiIncome(from, to),
   },
 ];
 

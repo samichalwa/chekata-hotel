@@ -44,6 +44,8 @@ export default function Dashboard() {
   const inRange = (d: string) => d >= fromDate && d <= toDate;
   const { data: rent } = useQuery<{ amount: number; count: number }>({ queryKey: [`/api/reports/rent-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "tenants") || canAccess(user, "reports") });
   const rentRevenue = rent?.amount ?? 0;
+  const { data: waterWifi } = useQuery<{ water: number; wifi: number }>({ queryKey: [`/api/reports/water-wifi-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "water-sales") || canAccess(user, "wifi") || canAccess(user, "reports") });
+  const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
 
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -85,7 +87,7 @@ export default function Dashboard() {
     return { upcoming: up.length, list: [...up, ...past].slice(0, 8), total: rows.length };
   }, [movieSeatBookings, movieShowById, today]);
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue;
 
   const monthlyPayroll = staff.filter((s) => s.status === "active").reduce((s, m) => s + m.salary, 0);
   const expensesThisMonth = useMemo(() => expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + e.amount, 0), [expenses, fromDate, toDate]);
@@ -111,6 +113,8 @@ export default function Dashboard() {
     { name: "Bar", revenue: barRevenue },
     { name: "Restaurant", revenue: restaurantRevenue },
     { name: "Shop Rent & Electricity", revenue: rentRevenue },
+    { name: "Water", revenue: waterRevenue },
+    { name: "Wi-Fi", revenue: wifiRevenue },
   ];
 
   return (
@@ -132,14 +136,14 @@ export default function Dashboard() {
 
       <Card className="p-4">
         <h2 className="text-lg font-semibold mb-4">Revenue by source (this month)</h2>
-        <div className="h-64">
+        <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
-              <YAxis tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} tickFormatter={(v) => (v >= 1000 ? `${v / 1000}k` : String(v))} />
+            <BarChart data={chartData} layout="vertical" margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
+              <YAxis type="category" dataKey="name" width={120} interval={0} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+              <XAxis type="number" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} tickFormatter={(v) => (v >= 1000 ? `${v / 1000}k` : String(v))} />
               <Tooltip formatter={(v: number) => formatKES(v)} contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }} />
-              <Bar dataKey="revenue" radius={[4, 4, 0, 0]}>
+              <Bar dataKey="revenue" radius={[0, 4, 4, 0]}>
                 {chartData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
               </Bar>
             </BarChart>

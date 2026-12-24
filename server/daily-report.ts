@@ -176,7 +176,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       incomeRows,
       { totalRow: true },
     );
-    doc.fillColor(muted).font("Helvetica").fontSize(8).text("Recognised on check-in, event, show and sale dates; rent on payment date. Net of credit notes.", L, y - 6, { width: W });
+    doc.fillColor(muted).font("Helvetica").fontSize(8).text("Recognised on check-in, event, show and sale dates; rent and metered water on payment date. Net of credit notes.", L, y - 6, { width: W });
     y += 10;
 
     // ---- Operations ----

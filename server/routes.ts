@@ -57,6 +57,7 @@ import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./dai
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
 import express from "express";
@@ -1755,6 +1756,15 @@ export async function registerRoutes(
       const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       res.json(await rentIncome(day(req.query.from), day(req.query.to)));
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load rent income" }); }
+  });
+  app.get("/api/reports/water-wifi-income", requireModule("reports", "water-sales", "wifi"), async (req, res) => {
+    try {
+      const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+      const from = day(req.query.from), to = day(req.query.to), u = (req as any).user;
+      const can = (k: "water-sales" | "wifi") => !!u?.isAdmin || parsePermissions(u?.permissions ?? "[]").some((p) => p === k || p === "reports");
+      const [sales, metered, wifi] = await Promise.all([waterSalesIncome(from, to), meteredWaterIncome(from, to), wifiIncome(from, to)]);
+      res.json({ water: can("water-sales") ? sales.amount + metered.amount : 0, wifi: can("wifi") ? wifi.amount : 0 });
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load water and Wi-Fi income" }); }
   });
   app.get("/api/reports/export", requireModule("reports"), async (req, res) => {
     try {

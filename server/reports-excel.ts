@@ -6,6 +6,7 @@ import { computeInclusiveTaxBreakdown } from "./tax";
 import type { TaxCategory } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
 import { rentIncome } from "./rent-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome } from "./stream-income";
 
 const BRAND = "FFB5502F"; // terracotta, matches invoice/brand accent
 const BRAND_DARK = "FF2A2118";
@@ -141,7 +142,9 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
     .reduce((s, b) => s + b.amountPaid - (b.creditedAmount ?? 0), 0);
 
   const rentRevenue = (await rentIncome(from, to)).amount;
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue;
+  const waterRevenue = (await waterSalesIncome(from, to)).amount + (await meteredWaterIncome(from, to)).amount;
+  const wifiRevenue = (await wifiIncome(from, to)).amount;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue;
 
   let periodMonths = 1;
   if (from && to) {
@@ -186,6 +189,8 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
     ["Bar", barRevenue],
     ["Restaurant", restaurantRevenue],
     ["Shop Rent & Electricity", rentRevenue],
+    ["Water", waterRevenue],
+    ["Wi-Fi", wifiRevenue],
   ];
   revenueRows.forEach(([label, value]) => {
     const r = ws.addRow([label, value]);

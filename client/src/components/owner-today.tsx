@@ -194,7 +194,7 @@ export function OwnerToday() {
               </Link>
             ))}
           </div>
-          <p className="mt-3 text-[11px] leading-snug text-muted-foreground">Recognised on check-in, event, show and sale dates; rent on payment date. Net of credit notes.</p>
+          <p className="mt-3 text-[11px] leading-snug text-muted-foreground">Recognised on check-in, event, show and sale dates; rent and metered water on payment date. Net of credit notes.</p>
         </Card>
 
         {/* Operations */}
