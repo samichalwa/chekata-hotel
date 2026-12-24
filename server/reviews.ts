@@ -8,7 +8,10 @@ import { z } from "zod";
 import { sql, storage } from "./storage";
 import { officeAlert } from "./director";
 import { sendSms } from "./sms";
-import { canWriteTable, requireModule } from "./auth";
+import { canWriteTable, parsePermissions, requireModule } from "./auth";
+import { holdsPage } from "@shared/functions";
+import { getAutomationSettings } from "./automations";
+import { buildReviewsWorkbook, sendWorkbook, periodOf, type ReviewRow } from "./area-reports";
 import { getCurrentEnvironment, runWithEnvironment } from "./db-context";
 import { automationSettingsSchema, isReviewSite, REVIEWS_STAFF_URL } from "@shared/automations";
 
@@ -36,6 +39,12 @@ const reviewSchema = z.object({
   low: z.array(z.string().max(60)).max(40).default([]), menuWish: z.string().max(1500).default(""),
 });
 
+/** Active staff who can read reviews: the only people who can be alerted, since the alert opens them. */
+async function reviewReaders() {
+  return (await storage.listUsers()).filter((u) => u.active && (u.isAdmin || holdsPage(parsePermissions(u.permissions), "guest-reviews", "/guest-reviews")))
+    .map((u) => ({ id: u.id, name: u.fullName, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.username) ? u.username : "" })).sort((x, y) => x.name.localeCompare(y.name));
+}
+
 /** Mounted before staff sign-in: called by the review service only. */
 export function registerReviewAlertRoute(app: Express) {
   app.post("/api/internal/review-alert", async (req, res) => {
@@ -58,7 +67,10 @@ export function registerReviewAlertRoute(app: Express) {
           r.menuWish && `Add to the menu: ${r.menuWish}`, r.phone && `Phone: ${r.phone}`,
         ].filter(Boolean) as string[];
         const brief = r.comment || (r.low.length ? `Rated low: ${r.low.join(", ")}` : r.areas || r.source);
-        await officeAlert("guest-reviews", { category: "review", title, body: brief.length > 160 ? `${brief.slice(0, 157)}...` : brief, lines, linkPath: "/guest-reviews" }, { base: (process.env.PUBLIC_BASE_URL || "https://hms.thechekata.com").replace(/\/$/, "") });
+        // Chosen people who can still read reviews; if nobody is chosen (or left), everyone with the right.
+        const people = a.reviewAlertUsers.length ? (await reviewReaders()).filter((u) => a.reviewAlertUsers.includes(u.id)) : [];
+        const only = people.length ? { ids: people.map((u) => u.id), emails: people.map((u) => u.email).filter(Boolean) } : undefined;
+        await officeAlert("guest-reviews", { category: "review", title, body: brief.length > 160 ? `${brief.slice(0, 157)}...` : brief, lines, linkPath: "/guest-reviews" }, { base: (process.env.PUBLIC_BASE_URL || "https://hms.thechekata.com").replace(/\/$/, ""), only, office: a.reviewAlertOffice });
         const settings = await storage.getSettings();
         for (const to of a.reviewAlertPhones.split(/[,;\s]+/).filter(Boolean)) {
           await sendSms({ settings, to, message: `${title}. ${brief.length > 80 ? `${brief.slice(0, 77)}...` : brief}`, source: "Review alert" });
@@ -77,8 +89,47 @@ export function registerReviewStaffRoutes(app: Express) {
       if (!key) return res.status(503).json({ error: "Guest reviews are not connected on this server." });
       // From Test, or without the write right, reviews open to view only.
       const write = getCurrentEnvironment() !== "test" && await canWriteTable((req as any).user, "guest-reviews.reviews");
-      const t = `${Math.floor(Date.now() / 1000) + 60}.${write ? 1 : 0}.${randomBytes(9).toString("hex")}`;
+      const user = (req as any).user, download = user.isAdmin || holdsPage(parsePermissions(user.permissions), "guest-reviews", "/guest-reviews/download");
+      const t = `${Math.floor(Date.now() / 1000) + 60}.${(write ? 1 : 0) + (download ? 2 : 0)}.${randomBytes(9).toString("hex")}`;
       res.set("Cache-Control", "no-store").json({ url: `${REVIEWS_STAFF_URL}/enter?t=${t}.${mac(key, `staff:${t}`).slice(0, 40)}` });
+    } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
+  });
+
+  app.get("/api/guest-reviews/export", requireModule("guest-reviews"), async (req, res) => {
+    try {
+      const key = reviewKey();
+      if (!key) return res.status(503).json({ error: "Guest reviews are not connected on this server." });
+      const period = periodOf(req.query), t = String(Math.floor(Date.now() / 1000) + 60);
+      const r = await fetch(`${process.env.REVIEWS_STAFF_URL || REVIEWS_STAFF_URL}/export?t=${t}.${mac(key, `export:${t}`).slice(0, 40)}`, { headers: { "User-Agent": "CHAIMS" }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new Error(`the review site answered ${r.status}`);
+      await sendWorkbook(res, buildReviewsWorkbook(await r.json() as ReviewRow[], period), "Guest-Reviews", period);
+    } catch (e: any) {
+      if (e?.status === 400) return res.status(400).json({ error: e.message });
+      console.error("[reviews] export:", e?.message ?? e);
+      res.status(502).json({ error: "The reviews could not be fetched just now. Please try again." });
+    }
+  });
+
+  // Who is told about a new review. Saving also needs the write right in Table Permissions.
+  app.get("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {
+    try {
+      const a = await getAutomationSettings(), s = await storage.getSettings() as any;
+      res.json({ on: a.reviewAlertsOn, users: a.reviewAlertUsers, office: a.reviewAlertOffice, phones: a.reviewAlertPhones, officeEmails: s.officeAlertEmails ?? "",
+        people: await reviewReaders(), canChange: await canWriteTable((req as any).user, "guest-reviews.reviews") });
+    } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
+  });
+  app.put("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {
+    try {
+      const p = z.object({ on: z.boolean(), users: z.array(z.number().int().positive()).max(200), office: z.boolean(), phones: z.string().trim().max(200) }).safeParse(req.body);
+      if (!p.success) return res.status(400).json({ error: "Check the details" });
+      const phones = p.data.phones.split(/[,;]+/).map((x) => x.replace(/\s/g, "")).filter(Boolean);
+      const bad = phones.find((x) => !/^(\+?254|0)\d{9}$/.test(x));
+      if (bad) return res.status(400).json({ error: `Check the phone number ${bad}` });
+      const known = new Set((await reviewReaders()).map((u) => u.id));
+      const a = { ...await getAutomationSettings(), reviewAlertsOn: p.data.on, reviewAlertUsers: p.data.users.filter((id) => known.has(id)), reviewAlertOffice: p.data.office, reviewAlertPhones: phones.join(", ") };
+      await sql`INSERT INTO automation_settings (id, data, updated_by, updated_at) VALUES (1, ${JSON.stringify(a)}, ${(req as any).user.fullName ?? (req as any).user.username}, ${Date.now()})
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
+      res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
   });
 }

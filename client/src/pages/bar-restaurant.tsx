@@ -499,7 +499,7 @@ export default function BarRestaurant() {
         <StatCard label="Open bills due" value={formatKES(openDue)} icon={Receipt} accent="muted" testId="stat-open-due" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="open" data-testid="tab-open-customers">Open ({open.length})</TabsTrigger>

@@ -298,7 +298,7 @@ export async function submitWaterPaymentClaim(customerId: number, message: strin
     const warn = r.checks.filter((x) => !x.ok && x.key !== "balance").length; // over the balance is fine: the rest goes to deposit/advance
     const { officeAlert } = await import("./director");
     void officeAlert("water-sales", { category: "system", title: `Water payment to check: ${c.name} ${kesExact(n(p.amount))}`,
-      body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales",
+      body: `${p.code} pasted by ${by}${warn ? ` · ${warn} check${warn === 1 ? "" : "s"} need attention` : " · all checks passed"}`, linkPath: "/water-sales/metered",
       lines: [`Customer: ${c.name} (${c.account_no})`, `Amount: ${kesExact(n(p.amount))}`, `Reference: ${p.code}`, ...r.checks.filter((x) => !x.ok && x.key !== "balance").map((x) => `Check: ${x.label}: ${x.detail}`)] }, alert);
     return claimOut({ ...row, name: c.name, account_no: c.account_no });
   } finally { if (k) inFlight.delete(k); }

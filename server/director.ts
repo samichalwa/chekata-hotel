@@ -7,6 +7,7 @@
 // Every section of the summary is gated by the signed-in user's module
 // permissions (admins see everything), so a user never sees figures from a
 // module they haven't been granted.
+import { holdsPage } from "@shared/functions";
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
 import { parseReceiptPosting } from "@shared/receipt-posting";
@@ -494,6 +495,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
 // ---------------- In-app notifications ----------------
 
 export interface NotifyInput {
+  page?: string; // the page the alert is about, when linkPath is the Approvals inbox
   title: string;
   body?: string | null;
   linkPath?: string | null;
@@ -521,12 +523,12 @@ export async function notifyUserIds(userIds: number[], input: NotifyInput): Prom
 // Notify every active user who holds `moduleKey` (admins always included).
 export async function notifyModuleUsers(moduleKey: ModuleKey, input: NotifyInput, excludeUserId?: number): Promise<void> {
   try {
-    const users = await storage.listUsers();
-    const ids = users
-      .filter((u: any) => u.active && (u.isAdmin || parsePermissions(u.permissions).includes(moduleKey)))
-      .map((u: any) => u.id as number)
-      .filter((id) => id !== excludeUserId);
-    await notifyUserIds(ids, input);
+    const users = (await storage.listUsers()).filter((u: any) => u.active && u.id !== excludeUserId);
+    const whole = (u: any) => !!u.isAdmin || parsePermissions(u.permissions).includes(moduleKey);
+    await notifyUserIds(users.filter(whole).map((u: any) => u.id as number), input);
+    // People given only that function of the menu are told too, with a link to the page they can open.
+    const page = input.page ?? input.linkPath;
+    await notifyUserIds(users.filter((u: any) => !whole(u) && holdsPage(parsePermissions(u.permissions), moduleKey, page)).map((u: any) => u.id as number), { ...input, linkPath: page });
   } catch (err) {
     console.error("[notifications] failed to resolve recipients:", err);
   }
@@ -545,11 +547,15 @@ export async function notifyUserByFullName(fullName: string, input: NotifyInput)
 
 // Something sent to the office (meter readings, pasted payments): in-app + push to the module's users,
 // and an email to Settings → Office alerts. Never throws.
-export async function officeAlert(moduleKey: ModuleKey, input: NotifyInput & { lines?: string[] }, opts: { excludeUserId?: number; base?: string } = {}): Promise<void> {
+export async function officeAlert(moduleKey: ModuleKey, input: NotifyInput & { lines?: string[] }, opts: { excludeUserId?: number; base?: string; only?: { ids: number[]; emails: string[] }; office?: boolean } = {}): Promise<void> {
   try {
-    await notifyModuleUsers(moduleKey, input, opts.excludeUserId);
+    // `only`: chosen people instead of everyone with the right.
+    if (opts.only) await notifyUserIds(opts.only.ids, input);
+    else await notifyModuleUsers(moduleKey, input, opts.excludeUserId);
     const settings = await storage.getSettings() as any;
-    const to = String(settings.officeAlertEmails ?? "").split(/[,;\n]/).map((x: string) => x.trim()).filter(Boolean);
+    const office = opts.office === false ? [] : String(settings.officeAlertEmails ?? "").split(/[,;\n]/).map((x: string) => x.trim()).filter(Boolean);
+    const seen = new Set<string>();
+    const to = [...office, ...(opts.only?.emails ?? [])].filter((x) => !seen.has(x.toLowerCase()) && !!seen.add(x.toLowerCase()));
     if (!to.length) return;
     const { sendTransactionalEmail } = await import("./email");
     const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));

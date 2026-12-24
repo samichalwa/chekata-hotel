@@ -1,3 +1,4 @@
+import { holdsPage } from "@shared/functions";
 import type { IStorage } from "./storage";
 import { sendTransactionalEmail } from "./email";
 import { parsePermissions } from "./auth";
@@ -14,11 +15,11 @@ function isEmailAddress(value: string | undefined | null): value is string {
   return !!value && EMAIL_REGEX.test(value);
 }
 
-async function getApproverEmails(storage: IStorage, moduleKey: ModuleKey): Promise<{ email: string; fullName: string }[]> {
+async function getApproverEmails(storage: IStorage, moduleKey: ModuleKey, linkPath: string): Promise<{ email: string; fullName: string }[]> {
   const users = await storage.listUsers();
   return users
     .filter((u) => u.active && isEmailAddress(u.username))
-    .filter((u) => u.isAdmin || parsePermissions(u.permissions).includes(moduleKey))
+    .filter((u) => u.isAdmin || holdsPage(parsePermissions(u.permissions), moduleKey, linkPath))
     .map((u) => ({ email: u.username, fullName: u.fullName }));
 }
 
@@ -52,8 +53,9 @@ export async function notifyApproversOfSubmission(ctx: NotifyContext, input: App
     title: `Approval needed: ${input.docNumber}`,
     body: `${input.docType} from ${input.requestedBy}${input.purpose ? ` — ${input.purpose}` : ""}`,
     linkPath: "/approvals",
+    page: input.linkPath,
   });
-  const approvers = await getApproverEmails(ctx.storage, input.moduleKey);
+  const approvers = await getApproverEmails(ctx.storage, input.moduleKey, input.linkPath);
   if (approvers.length === 0) return;
   const hotelName = ctx.settings.hotelName || "The Chekata";
   const link = `${ctx.origin}/#${input.linkPath}`;

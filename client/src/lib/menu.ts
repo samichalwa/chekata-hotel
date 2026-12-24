@@ -3,10 +3,11 @@ import {
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
-  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs,
+  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing,
 } from "lucide-react";
 import type { ModuleKey, SafeUser } from "@shared/schema";
-import { canAccess } from "@/hooks/use-auth";
+import { canAccess, permissionsOf } from "@/hooks/use-auth";
+import { MODULE_FUNCTIONS, holdsAny } from "@shared/functions";
 import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
 
 /** `key`: the access right the page needs (any one of them, when several). `needs`: a second right, so a shortcut never opens a menu by itself. */
@@ -22,6 +23,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Conference & events", url: "/facilities", icon: PartyPopper, key: "facilities" },
     { title: "Movie room seats", url: "/movie-room", icon: Clapperboard, key: "movie-room", page: "Movie room" },
     { title: "Guest Reviews", url: "/guest-reviews", icon: Star, key: "guest-reviews" },
+    { title: "Download reviews", url: "/guest-reviews/download", icon: Download, key: "guest-reviews" },
+    { title: "Review alerts", url: "/guest-reviews/alerts", icon: BellRing, key: "guest-reviews" },
   ] },
   { label: "Housekeeping", icon: Sparkles, items: [
     { title: "Rooms to clean", url: "/housekeeping", icon: Sparkles, key: "housekeeping", page: "Housekeeping" },
@@ -37,12 +40,14 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Table reservations", url: "/online-bookings/reservations", icon: CalendarClock, key: "bar-restaurant" },
     { title: "Menu", url: "/bar-restaurant/menu", icon: BookOpen, key: "bar-restaurant" },
     { title: "Food & drink costing", url: "/fnb-costing", icon: PiggyBank, key: "fnb-costing", page: "F&B Costing" },
-    { title: "Tables list", url: "/lists", icon: Table2, key: "lists" },
+    { title: "Tables list", url: "/lists", icon: Table2, key: "lists", page: "Lists" },
+    { title: "Menu items list", url: "/lists/menu-items", icon: ClipboardList, key: "lists" },
   ] },
   { label: "Internet Hotspot", icon: Wifi, items: [
     { title: "Connected devices", url: "/wifi", icon: Wifi, key: "wifi", page: "Wi-Fi Hotspot" },
     { title: "Vouchers", url: "/wifi/vouchers", icon: Ticket, key: "wifi" },
     { title: "Table QR codes", url: "/wifi/tables", icon: QrCode, key: "wifi" },
+    { title: "Internet reports", url: "/wifi/reports", icon: FileBarChart, key: "wifi" },
   ] },
   { label: "Supply Chain", icon: Truck, items: [
     { title: "Internal requisitions", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions" },
@@ -74,6 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Attendance", url: "/attendance", icon: CalendarClock, key: "attendance" },
     { title: "Leave requests", url: "/leave", icon: CalendarDays, key: "leave", page: "Leave" },
     { title: "Leave balances", url: "/leave/balances", icon: CalendarRange, key: "leave" },
+    { title: "Leave types", url: "/leave/types", icon: ListChecks, key: "leave" },
     { title: "Payroll", url: "/payroll", icon: Landmark, key: "payroll" },
     { title: "Temporary labour", url: "/temporary-labor-requisitions", icon: UserCog, key: "hr" },
   ] },
@@ -100,15 +106,16 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Maintenance", url: "/reports/maintenance", icon: Wrench, key: "reports" },
     { title: "Budgeting", url: "/reports/budgeting", icon: PiggyBank, key: "reports" },
     { title: "Assets", url: "/reports/assets", icon: Boxes, key: "reports" },
+    { title: "Internet hotspot", url: "/wifi/reports", icon: Wifi, key: "wifi" },
     { title: "Financial reports", url: "/finance/reports", icon: LineChart, key: "finance" },
   ] },
   { label: "Administration", icon: ShieldCheck, items: [
     { title: "Automations", url: "/automations", icon: Workflow, key: "automations" },
-    { title: "Lists", url: "/lists", icon: ClipboardList, key: "lists" },
     { title: "Message Log", url: "/message-log", icon: MessagesSquare, key: "message-log" },
     { title: "Integrity Checks", url: "/integrity", icon: ListChecks, key: "integrity" },
     { title: "Approval matrix", url: "/system-admin", icon: ShieldCheck, key: "system-admin", page: "System Administration" },
     { title: "Table permissions", url: "/system-admin/permissions", icon: KeyRound, key: "system-admin" },
+    { title: "Definitions", url: "/system-admin/definitions", icon: ClipboardList, key: "system-admin" },
     { title: "Users & access", url: "/settings/users", icon: UserCog, key: "settings" },
     { title: "Settings", url: "/settings", icon: SettingsIcon, key: "settings" },
   ] },
@@ -116,7 +123,10 @@ export const NAV_GROUPS: NavGroup[] = [
 
 export const canOpen = (user: SafeUser | null | undefined, i: NavItem) => {
   const keys = Array.isArray(i.key) ? i.key : [i.key];
-  return keys.some((k) => canAccess(user, k)) && (!i.needs || canAccess(user, i.needs)) && (!keys.includes("settings") || user?.username === "admin");
+  // The whole right, or just this function of it (the same address in shared/functions.ts).
+  const mine = permissionsOf(user);
+  const holds = (k: ModuleKey) => canAccess(user, k) || (MODULE_FUNCTIONS[k] ?? []).some((f) => f.url === i.url && mine.includes(`${k}:${f.id}`));
+  return keys.some(holds) && (!i.needs || holdsAny(user?.isAdmin ? [i.needs] : mine, i.needs)) && (!keys.includes("settings") || user?.username === "admin");
 };
 const all = NAV_GROUPS.flatMap((g) => g.items);
 

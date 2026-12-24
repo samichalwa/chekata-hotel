@@ -395,3 +395,6 @@
 /* Chekata logo watermark behind/over the working area */
 .app-watermark { background-repeat: no-repeat; background-position: center 55%; background-size: min(46%, 420px) auto; opacity: 0.06; z-index: 1; }
 .dark .app-watermark { opacity: 0.08; }
+
+/* A row of totals a person has no right to leaves no gap. */
+main .grid:empty { display: none; }

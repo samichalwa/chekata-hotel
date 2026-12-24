@@ -29,7 +29,9 @@ import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { qrSvg } from "@/components/qr-code";
 import { PaymentSmsPaste } from "@/components/payment-sms-paste";
-import type { Settings } from "@shared/schema";
+import { WifiReports } from "@/components/wifi-reports";
+
+type Options = { pricePerMb: number; voucherDays: number; portalUrl: string; networkName: string };
 
 const errText = (e: any) => { const m = String(e?.message ?? e).replace(/^\d+:\s*/, ""); try { return JSON.parse(m).error ?? m; } catch { return m; } };
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -56,15 +58,17 @@ export default function WifiPage() {
         <StatCard label="Vouchers sold today" value={String(soldToday.length)} icon={Ticket} />
         <StatCard label="Voucher sales today" value={kes(soldToday.reduce((a, v) => a + Number(v.amount || 0), 0))} icon={Ticket} />
       </div>
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="sessions" data-testid="tab-wifi-sessions">Connected devices</TabsTrigger>
           <TabsTrigger value="vouchers" data-testid="tab-wifi-vouchers">Vouchers</TabsTrigger>
           <TabsTrigger value="tables" data-testid="tab-wifi-tables">Table QR codes</TabsTrigger>
+          <TabsTrigger value="reports" data-testid="tab-wifi-reports">Reports</TabsTrigger>
         </TabsList>
         <TabsContent value="sessions" className="pt-3"><Sessions rows={live} now={now} /></TabsContent>
         <TabsContent value="vouchers" className="pt-3"><Vouchers rows={vouchers.data ?? []} /></TabsContent>
         <TabsContent value="tables" className="pt-3"><TableCodes /></TabsContent>
+        <TabsContent value="reports" className="pt-3"><WifiReports /></TabsContent>
       </Tabs>
     </div>
   );
@@ -111,9 +115,9 @@ function Sessions({ rows, now }: { rows: Session[]; now: number }) {
 function Vouchers({ rows }: { rows: Voucher[] }) {
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser() as any;
-  const { data: settings } = useQuery<Settings>({ queryKey: ["/api/settings"] });
-  const rate = Number((settings as any)?.wifiPricePerMb) || 0;
-  const days = Number((settings as any)?.wifiVoucherDays) || 30;
+  const { data: options } = useQuery<Options>({ queryKey: ["/api/wifi/options"] });
+  const rate = options?.pricePerMb || 0;
+  const days = options?.voucherDays || 30;
   const [open, setOpen] = useState(false);
   const blank = { amount: "", customerName: "", phone: "", paymentMethod: "cash", paymentReference: "", sms: "", smsAmount: null as number | null };
   const [f, setF] = useState(blank);
@@ -233,9 +237,9 @@ function printVoucher(v: Voucher) {
 function TableCodes() {
   const { toast } = useToast();
   const { data } = useQuery<WifiTable[]>({ queryKey: ["/api/wifi/tables"] });
-  const { data: settings } = useQuery<Settings>({ queryKey: ["/api/settings"] });
-  const portal = ((settings as any)?.wifiPortalUrl ?? "").trim();
-  const net = ((settings as any)?.wifiNetworkName ?? "").trim();
+  const { data: options } = useQuery<Options>({ queryKey: ["/api/wifi/options"] });
+  const portal = (options?.portalUrl ?? "").trim();
+  const net = (options?.networkName ?? "").trim();
   const url = (code: string) => `${portal}${portal.includes("?") ? "&" : "?"}t=${code}`;
   const renew = useMutation({
     mutationFn: async (id: number) => (await apiRequest("POST", `/api/wifi/tables/${id}/new-code`, {})).json(),

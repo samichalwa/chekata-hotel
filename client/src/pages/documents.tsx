@@ -197,7 +197,7 @@ export default function Documents() {
   return (
     <div className="p-4 sm:p-6 space-y-4 w-full">
       <PageHeader title="Invoices & Receipts" description="All customer invoices with what is paid and still owed, and a log of every document sent." />
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="invoices" data-testid="tab-customer-invoices">Customer invoices</TabsTrigger>
           <TabsTrigger value="log" data-testid="tab-document-log">Receipts & sent log</TabsTrigger>

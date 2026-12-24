@@ -1,3 +1,4 @@
+import { MODULE_FUNCTIONS, functionTitle, holdsAny } from "@shared/functions";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -557,6 +558,33 @@ function TaxesTab() {
 
 const STAFF_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@thechekata\.com$/i;
 
+/** One menu in Users & Access: its name gives the whole menu, or tick single functions. */
+function MenuRights({ group, value, onChange }: { group: { label: string; keys: ModuleKey[] }; value: string[]; onChange: (v: string[]) => void }) {
+  const drop = (v: string[], k: ModuleKey) => v.filter((p) => p !== k && !p.startsWith(`${k}:`));
+  const whole = group.keys.every((k) => value.includes(k));
+  const slug = group.label.toLowerCase().replace(/[^a-z]+/g, "-");
+  const setFunction = (k: ModuleKey, id: string, on: boolean) => {
+    const ids = MODULE_FUNCTIONS[k]!.map((f) => f.id);
+    const now = ids.filter((x) => (x === id ? on : value.includes(k) || value.includes(`${k}:${x}`)));
+    // Every function ticked is the whole right.
+    onChange([...drop(value, k), ...(now.length === ids.length ? [k] : now.map((x) => `${k}:${x}`))]);
+  };
+  const rows = group.keys.flatMap((k) => MODULE_FUNCTIONS[k]?.map((f) => ({ id: `${k}:${f.id}`, title: f.title, on: value.includes(k) || value.includes(`${k}:${f.id}`), set: (c: boolean) => setFunction(k, f.id, c) }))
+    ?? [{ id: k as string, title: MODULE_LABELS[k], on: value.includes(k), set: (c: boolean) => onChange([...drop(value, k), ...(c ? [k] : [])]) }]);
+  return (
+    <div className="rounded-md border border-border/60 p-3">
+      <label className="flex items-center gap-2 text-sm font-semibold">
+        <Checkbox checked={whole} onCheckedChange={(c) => onChange([...group.keys.reduce(drop, value), ...(c === true ? group.keys : [])])} data-testid={`checkbox-menu-${slug}`} />
+        {group.label}
+        {!whole && rows.some((r) => r.on) && <span className="text-xs font-normal text-muted-foreground">{rows.filter((r) => r.on).length} of {rows.length}</span>}
+      </label>
+      {rows.length > 1 && <div className="ml-6 mt-2 grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
+        {rows.map((r) => <label key={r.id} className="flex items-center gap-2 text-sm"><Checkbox checked={r.on} onCheckedChange={(c) => r.set(c === true)} data-testid={`checkbox-permission-${r.id.replace(":", "-")}`} />{r.title}</label>)}
+      </div>}
+    </div>
+  );
+}
+
 const userFormSchema = z.object({
   fullName: z.string().min(1, "Full name is required"),
   username: z.string().min(1, "Email address is required").regex(/^[a-zA-Z0-9._%+-]+@?[a-zA-Z0-9.-]*$/, "Letters, numbers, dots, dashes and underscores only"),
@@ -585,14 +613,7 @@ type UserFormInput = z.input<typeof userFormSchema>;
 function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
-  const form = useForm<UserFormInput, any, UserFormValues>({
-    resolver: zodResolver(
-      userFormSchema.refine((v) => user || (v.password && v.password.length >= 6), {
-        message: "Password must be at least 6 characters",
-        path: ["password"],
-      })
-    ),
-    defaultValues: user
+  const startValues = (): UserFormInput => user
       ? {
           fullName: user.fullName, username: user.username, password: "", isAdmin: !!user.isAdmin, active: !!user.active,
           permissions: JSON.parse(user.permissions || "[]"), canEditMovieBookings: !!user.canEditMovieBookings,
@@ -603,21 +624,29 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
           canAccessLive: user.canAccessLive === undefined ? true : !!user.canAccessLive, canAccessTest: !!user.canAccessTest,
           staffId: user.staffId ?? null,
         }
-      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canAccessLive: true, canAccessTest: false, staffId: null },
+      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canAccessLive: true, canAccessTest: false, staffId: null };
+  const form = useForm<UserFormInput, any, UserFormValues>({
+    resolver: zodResolver(
+      userFormSchema.refine((v) => user || (v.password && v.password.length >= 6), {
+        message: "Password must be at least 6 characters",
+        path: ["password"],
+      })
+    ),
+    defaultValues: startValues(),
   });
 
   const { data: staffList = [] } = useQuery<Staff[]>({ queryKey: ["/api/staff"] });
 
   const isAdminWatch = form.watch("isAdmin");
   const permissionsWatch = form.watch("permissions");
-  const hasMovieRoomAccess = isAdminWatch || (permissionsWatch as string[]).includes("movie-room");
-  const hasListsAccess = isAdminWatch || (permissionsWatch as string[]).includes("lists");
-  const hasMaintenanceAccess = isAdminWatch || (permissionsWatch as string[]).includes("maintenance");
-  const hasInventoryAccess = isAdminWatch || (permissionsWatch as string[]).includes("inventory");
-  const hasPurchasingAccess = isAdminWatch || (permissionsWatch as string[]).includes("purchasing");
-  const hasInternalRequisitionsAccess = isAdminWatch || (permissionsWatch as string[]).includes("internal-requisitions");
-  const hasBookingOverrideAccess = isAdminWatch || (permissionsWatch as string[]).includes("accommodation") || (permissionsWatch as string[]).includes("facilities");
-  const hasCheckInOverrideAccess = isAdminWatch || (permissionsWatch as string[]).includes("accommodation");
+  const hasMovieRoomAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "movie-room");
+  const hasListsAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "lists");
+  const hasMaintenanceAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "maintenance");
+  const hasInventoryAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "inventory");
+  const hasPurchasingAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "purchasing");
+  const hasInternalRequisitionsAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "internal-requisitions");
+  const hasBookingOverrideAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "accommodation") || holdsAny(permissionsWatch as string[], "facilities");
+  const hasCheckInOverrideAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "accommodation");
 
   const mutation = useMutation({
     mutationFn: async (values: UserFormValues) => {
@@ -629,13 +658,12 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       toast({ title: user ? "User updated" : "User created" });
       setOpen(false);
-      form.reset();
     },
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { if (o) form.reset(startValues()); setOpen(o); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{user ? "Edit user" : "Add user"}</DialogTitle></DialogHeader>
@@ -680,39 +708,9 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
               <FormField control={form.control} name="permissions" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Module access</FormLabel>
-                  <FormDescription>Tick a whole menu, or only the parts this user needs. They see nothing else.</FormDescription>
+                  <FormDescription>Tick a menu name for the whole menu, or only the functions this user needs. They see nothing else.</FormDescription>
                   <div className="space-y-3 pt-1">
-                    {MODULE_CATEGORY_GROUPS.map((group) => (
-                      <div key={group.label} className="rounded-md border border-border/60 p-3">
-                        {group.keys.length === 1 ? <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</p> : (
-                          <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            <Checkbox
-                              checked={group.keys.every((k) => (field.value as string[]).includes(k))}
-                              onCheckedChange={(c) => { const rest = (field.value as string[]).filter((k) => !(group.keys as string[]).includes(k)); field.onChange(c === true ? [...rest, ...group.keys] : rest); }}
-                              data-testid={`checkbox-menu-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
-                            />
-                            {group.label} (whole menu)
-                          </label>)}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {group.keys.map((key) => {
-                            const checked = (field.value as string[]).includes(key);
-                            return (
-                              <label key={key} className="flex items-center gap-2 text-sm">
-                                <Checkbox
-                                  checked={checked}
-                                  onCheckedChange={(c) => {
-                                    const current = field.value as string[];
-                                    field.onChange(c ? [...current, key] : current.filter((k) => k !== key));
-                                  }}
-                                  data-testid={`checkbox-permission-${key}`}
-                                />
-                                {MODULE_LABELS[key]}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                    {MODULE_CATEGORY_GROUPS.map((group) => <MenuRights key={group.label} group={group} value={field.value as string[]} onChange={field.onChange} />)}
                   </div>
                 </FormItem>
               )} />
@@ -920,7 +918,7 @@ function UsersTab() {
                         ) : perms.length === 0 ? (
                           <span className="text-muted-foreground">No access granted</span>
                         ) : (
-                          <div className="flex flex-wrap gap-1">{perms.map((p) => <Badge key={p} variant="outline">{MODULE_LABELS[p]}</Badge>)}</div>
+                          <div className="flex flex-wrap gap-1">{perms.map((p) => <Badge key={p} variant="outline">{MODULE_LABELS[p] ?? `${MODULE_LABELS[(p as string).split(":")[0] as ModuleKey]}: ${functionTitle(p)}`}</Badge>)}</div>
                         )}
                       </TableCell>
                       <TableCell><Badge variant={u.active ? "secondary" : "outline"}>{u.active ? "Active" : "Inactive"}</Badge></TableCell>

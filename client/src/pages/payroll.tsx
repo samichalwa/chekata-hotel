@@ -493,7 +493,7 @@ export default function Payroll() {
         <StatCard label="Last approved net pay" value={lastApproved ? formatKES(lastApproved.totalNet) : "—"} icon={Landmark} testId="stat-payroll-lastnet" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="runs" data-testid="tab-payroll-runs">Pay runs</TabsTrigger>
           <TabsTrigger value="rates" data-testid="tab-payroll-rates">Statutory rates</TabsTrigger>

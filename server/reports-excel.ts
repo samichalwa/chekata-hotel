@@ -52,7 +52,7 @@ function periodLabel(from?: string, to?: string): string {
   return `Period: ${from || "start"} to ${to || "today"}`;
 }
 
-function addTitleBlock(ws: ExcelJS.Worksheet, hotelName: string, sheetTitle: string, from?: string, to?: string, lastCol = "H") {
+export function addTitleBlock(ws: ExcelJS.Worksheet, hotelName: string, sheetTitle: string, from?: string, to?: string, lastCol = "H") {
   ws.mergeCells(`A1:${lastCol}1`);
   const titleCell = ws.getCell("A1");
   titleCell.value = `${hotelName} — ${sheetTitle}`;
@@ -67,7 +67,7 @@ function addTitleBlock(ws: ExcelJS.Worksheet, hotelName: string, sheetTitle: str
   ws.addRow([]);
 }
 
-function styleHeaderRow(row: ExcelJS.Row) {
+export function styleHeaderRow(row: ExcelJS.Row) {
   row.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BRAND } };
@@ -77,7 +77,7 @@ function styleHeaderRow(row: ExcelJS.Row) {
   row.height = 20;
 }
 
-function styleTotalsRow(row: ExcelJS.Row) {
+export function styleTotalsRow(row: ExcelJS.Row) {
   row.eachCell((cell) => {
     cell.font = { bold: true };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TOTAL_ROW } };
@@ -85,7 +85,7 @@ function styleTotalsRow(row: ExcelJS.Row) {
   });
 }
 
-function autosizeColumns(ws: ExcelJS.Worksheet, minWidths: number[] = []) {
+export function autosizeColumns(ws: ExcelJS.Worksheet, minWidths: number[] = []) {
   ws.columns.forEach((col, idx) => {
     let max = minWidths[idx] ?? 10;
     col.eachCell?.({ includeEmpty: false }, (cell) => {

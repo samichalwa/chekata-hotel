@@ -1,3 +1,4 @@
+import { grantedFunctions } from "@shared/functions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getQueryFn, apiRequest, queryClient, setSessionToken } from "@/lib/queryClient";
 import type { SafeUser, ModuleKey } from "@shared/schema";
@@ -92,4 +93,16 @@ export function canAccess(user: SafeUser | null | undefined, moduleKey: ModuleKe
   } catch {
     return false;
   }
+}
+
+export function permissionsOf(user: SafeUser | null | undefined): string[] {
+  try { const p = JSON.parse(user?.permissions || "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
+}
+
+/** The tabs of a page someone may open: null = all of them, [] = none. `/tenants/payments` counts as its own page. */
+export function pageLimit(user: SafeUser | null | undefined, moduleKey: ModuleKey, location: string): { open: boolean; tabs: string[] | null } {
+  if (canAccess(user, moduleKey)) return { open: true, tabs: null };
+  const base = (u: string) => u.split("/")[1];
+  const mine = grantedFunctions(permissionsOf(user)).filter((f) => f.module === moduleKey && (moduleKey === "tenants" ? f.url === location : base(f.url) === base(location)));
+  return { open: mine.length > 0, tabs: mine.flatMap((f) => f.tabs ?? []) };
 }

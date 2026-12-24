@@ -290,7 +290,7 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
 
 function LeaveRequestsTab() {
   const { toast } = useToast();
-  const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
+  const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/leave/staff"] });
   const { data: leaveTypes = [] } = useQuery<LeaveType[]>({ queryKey: ["/api/leave-types"] });
   const { data: requests = [], isLoading } = useQuery<LeaveRequest[]>({ queryKey: ["/api/leave-requests"] });
   const staffMap = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
@@ -390,7 +390,7 @@ function LeaveBalancesTab() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(String(currentYear));
   const { toast } = useToast();
-  const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
+  const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/leave/staff"] });
   const { data: leaveTypes = [] } = useQuery<LeaveType[]>({ queryKey: ["/api/leave-types"] });
   const staffMap = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
   const typeMap = useMemo(() => new Map(leaveTypes.map((lt) => [lt.id, lt])), [leaveTypes]);
@@ -514,7 +514,7 @@ export default function Leave() {
         <StatCard label="Total requests" value={String(requests.length)} icon={CalendarDays} testId="stat-leave-total" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="requests" data-testid="tab-leave-requests">Leave requests</TabsTrigger>
           <TabsTrigger value="types" data-testid="tab-leave-types">Leave types</TabsTrigger>

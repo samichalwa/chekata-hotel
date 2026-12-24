@@ -1018,7 +1018,7 @@ export default function Purchasing() {
         <StatCard label="Total purchase orders" value={String(orders.length)} icon={PackageCheck} accent="muted" testId="stat-total-pos" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="requisitions" data-testid="tab-purchase-requisitions">Purchase Requisitions</TabsTrigger>
           <TabsTrigger value="orders" data-testid="tab-purchase-orders">Purchase Orders</TabsTrigger>

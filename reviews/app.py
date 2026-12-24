@@ -55,6 +55,7 @@ def init():
                           ("visit", "TEXT"), ("fake", "INTEGER NOT NULL DEFAULT 0"), ("alerted_at", "INTEGER")):
             if col not in have: c.execute(f"ALTER TABLE reviews ADD COLUMN {col} {kind}")
         if "write" not in {x["name"] for x in c.execute("PRAGMA table_info(sessions)")}: c.execute("ALTER TABLE sessions ADD COLUMN write INTEGER NOT NULL DEFAULT 1")
+        if "download" not in {x["name"] for x in c.execute("PRAGMA table_info(sessions)")}: c.execute("ALTER TABLE sessions ADD COLUMN download INTEGER NOT NULL DEFAULT 1")
         c.execute("CREATE TABLE IF NOT EXISTS used(t TEXT PRIMARY KEY, at INTEGER NOT NULL)")
         if "alerted_at" not in have: c.execute("UPDATE reviews SET alerted_at=at")   # older reviews are not announced again
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS reviews_visit ON reviews(visit) WHERE visit IS NOT NULL")
@@ -230,7 +231,7 @@ def averages(c):
 
 FILTERS = {"open": ("To handle", "fake=0 AND handled_at IS NULL"), "low": ("3 stars or less", "fake=0 AND rating<=3"), "all": ("All", "fake=0"), "fake": ("Fake", "fake=1")}
 
-def staff_page(c, f, page, msg="", err="", write=True):
+def staff_page(c, f, page, msg="", err="", write=True, download=False):
     f = f if f in FILTERS else "open"
     where = FILTERS[f][1]
     s = c.execute("SELECT count(*) n, avg(rating) a, sum(handled_at IS NULL) o FROM reviews WHERE fake=0").fetchone()
@@ -263,8 +264,13 @@ def staff_page(c, f, page, msg="", err="", write=True):
     return shell("Guest reviews · The Chekata", f'''<header><b>Guest reviews</b><a style="color:#fff;font-size:14px" href="https://hms.thechekata.com">Back to CHAIMS</a><form method="post" action="/staff/logout"><button>Sign out</button></form></header><main>
 {f'<div class="ok" role="status">{e(msg)}</div>' if msg else ""}{f'<div class="err" role="alert">{e(err)}</div>' if err else ""}
 <div class="sum"><span><b>{avg(s["a"])}</b> average, {s["n"]} reviews</span><span><b>{avg(m["a"])}</b> last 30 days, {m["n"]} reviews</span><span><b>{s["o"] or 0}</b> to handle</span></div>{averages(c)}
-<nav>{tabs}<a class="r" href="/staff/reviews.csv">Download CSV</a></nav>{rows or "<p>No reviews here.</p>"}{f"<nav>{pg}</nav>" if pg else ""}
+<nav>{tabs}{'<a class="r" href="/staff/reviews.csv">Download CSV</a>' if download else ""}</nav>{rows or "<p>No reviews here.</p>"}{f"<nav>{pg}</nav>" if pg else ""}
 {tools if write else ''}</main>''', STAFF_CSS)
+
+def export(c):
+    """Every review, for the hotel app's Excel download."""
+    return json.dumps([{"at": r["at"], "rating": r["rating"], "areas": r["areas"], "comment": r["comment"], "name": r["name"], "phone": r["phone"], "handledAt": r["handled_at"], "note": r["note"], "menuWish": r["menu_wish"],
+                        "source": r["source"] or "Not verified", "fake": bool(r["fake"]), "details": {f"{AREA_OF[k]}: {ITEMS[k]}": n for k, n in details(r).items()}} for r in c.execute("SELECT * FROM reviews ORDER BY at DESC, id DESC")])
 
 def to_csv(c):
     safe = lambda s: "'" + s if s and s[0] in "=+-@\t\r" else s
@@ -293,23 +299,23 @@ class H(BaseHTTPRequestHandler):
         m = re.search(r"(?:^|;\s*)rs=([\w-]+)", self.headers.get("Cookie", ""))
         return hashlib.sha256(m[1].encode()).hexdigest() if m else ""
     def staff(self, c):
-        x = c.execute("SELECT write FROM sessions WHERE id=? AND expires>?", (self.sid(), int(time.time()))).fetchone()
-        self.write = bool(x and x["write"])
+        x = c.execute("SELECT write, download FROM sessions WHERE id=? AND expires>?", (self.sid(), int(time.time()))).fetchone()
+        self.write, self.download = bool(x and x["write"]), bool(x and x["download"])
         return bool(x)
-    def start(self, c, write, age=SESSION):
+    def start(self, c, write, age=SESSION, download=1):
         s, now = secrets.token_urlsafe(32), int(time.time())
         c.execute("DELETE FROM sessions WHERE expires<?", (now,))
-        c.execute("INSERT INTO sessions(id,expires,write) VALUES(?,?,?)", (hashlib.sha256(s.encode()).hexdigest(), now + age, write))
+        c.execute("INSERT INTO sessions(id,expires,write,download) VALUES(?,?,?,?)", (hashlib.sha256(s.encode()).hexdigest(), now + age, write, download))
         c.commit()
         return self.cookie(s, age)
     def enter(self, c, t):
         """Staff arriving from the hotel app with a signed link: works once, within a minute."""
-        m, now = re.fullmatch(r"((\d{10})\.([01])\.[0-9a-f]{18})\.([0-9a-f]{40})", t), int(time.time())
+        m, now = re.fullmatch(r"((\d{10})\.([0-3])\.[0-9a-f]{18})\.([0-9a-f]{40})", t), int(time.time())
         if not m or not KEY or not same(sign(KEY, "staff:" + m[1], 40), m[4]) or not now <= int(m[2]) <= now + 120: return self.go("/staff")
         c.execute("DELETE FROM used WHERE at<?", (now - 3600,))
         if not c.execute("INSERT OR IGNORE INTO used VALUES(?,?)", (m[1], now)).rowcount: return self.go("/staff")
         # A page, not a redirect: the strict cookie is only sent once this site itself opens the next page.
-        self.send(shell("Guest reviews", '<meta http-equiv="refresh" content="0;url=/staff"><p style="text-align:center;color:#fff">Opening… <a style="color:#fff" href="/staff">Continue</a></p>'), headers=[self.start(c, int(m[3]), 3600)])
+        self.send(shell("Guest reviews", '<meta http-equiv="refresh" content="0;url=/staff"><p style="text-align:center;color:#fff">Opening… <a style="color:#fff" href="/staff">Continue</a></p>'), headers=[self.start(c, int(m[3]) & 1, 3600, int(m[3]) >> 1)])
     def cookie(self, v, age): return ("Set-Cookie", f"rs={v}; Path=/staff; HttpOnly; SameSite=Strict; Max-Age={age}" + ("; Secure" if SECURE else ""))
 
     def handle_any(self, fn):
@@ -339,14 +345,19 @@ class H(BaseHTTPRequestHandler):
         if p == "/logo.jpg":
             with open(os.path.join(HERE, "logo.jpg"), "rb") as f: return self.send(f.read(), ctype="image/jpeg", headers=[("Cache-Control", "public, max-age=86400")])
         if p == "/staff/enter": return self.enter(c, q.get("t", [""])[0])
+        if p == "/staff/export":   # the hotel app only, with a signed address that lasts a minute
+            m, now = re.fullmatch(r"(\d{10})\.([0-9a-f]{40})", q.get("t", [""])[0]), int(time.time())
+            if not m or not KEY or not same(sign(KEY, "export:" + m[1], 40), m[2]) or not now <= int(m[1]) <= now + 120: return self.send("Forbidden", 403, "text/plain")
+            return self.send(export(c), ctype="application/json")
         if p in ("/staff/poster", "/staff/qr.svg"):
             if not self.staff(c): return self.go("/staff")
             return self.send(poster()) if p.endswith("poster") else self.send(qr_svg(c), ctype="image/svg+xml")
         if p in ("/staff", "/staff/reviews.csv"):
             if not self.staff(c): return self.send(login_page()) if p == "/staff" else self.go("/staff")
+            if p.endswith("csv") and not self.download: return self.send(staff_page(c, "open", 1, err="You can view reviews but not download them.", write=self.write), 403)
             if p.endswith("csv"): return self.send(to_csv(c), ctype="text/csv; charset=utf-8", headers=[("Content-Disposition", 'attachment; filename="chekata-reviews.csv"')])
             n = q.get("page", ["1"])[0]
-            return self.send(staff_page(c, q.get("f", ["open"])[0], int(n) if re.fullmatch(r"\d{1,6}", n) else 1, "Saved." if "saved" in q else "", write=self.write))
+            return self.send(staff_page(c, q.get("f", ["open"])[0], int(n) if re.fullmatch(r"\d{1,6}", n) else 1, "Saved." if "saved" in q else "", write=self.write, download=self.download))
         self.send(card("Not found", "<h1>Page not found</h1>"), 404)
 
     def post(self, c):
@@ -372,7 +383,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/staff/logout":
             c.execute("DELETE FROM sessions WHERE id=?", (self.sid(),)); c.commit()
             return self.go("/staff", [self.cookie("", 0)])
-        if not self.write: return self.send(staff_page(c, "open", 1, err="You can view reviews but not change them.", write=False), 403)
+        if not self.write: return self.send(staff_page(c, "open", 1, err="You can view reviews but not change them.", write=False, download=self.download), 403)
         if p == "/staff/handle":
             c.execute("UPDATE reviews SET handled_at=?, note=? WHERE id=? AND handled_at IS NULL", (now, g("note", 500), g("id"))); c.commit()
             return self.go("/staff?" + urlencode({"f": g("f"), "page": g("page")}))
@@ -388,7 +399,7 @@ class H(BaseHTTPRequestHandler):
             if new and not err:
                 if len(new) < 10: err = "The new password needs at least 10 characters."
                 elif not check_password(c, g("current")): err = "The current password is wrong."
-            if err: return self.send(staff_page(c, "open", 1, err=err), 400)
+            if err: return self.send(staff_page(c, "open", 1, err=err, download=self.download), 400)
             put(c, "google", url); c.commit()
             if new: set_password(new)
             return self.go("/staff?saved=1")

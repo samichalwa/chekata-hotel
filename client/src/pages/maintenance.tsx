@@ -288,7 +288,7 @@ export default function Maintenance() {
         description="Track every reported maintenance issue from report through to resolution and closure."
         action={<ReportIssueDialog />}
       />
-      <Tabs value={pageTab} onValueChange={setPageTab} className="space-y-4">
+      <Tabs page value={pageTab} onValueChange={setPageTab} className="space-y-4">
       <TabsList>
         <TabsTrigger value="issues" data-testid="tab-issues">Job cards</TabsTrigger>
         <TabsTrigger value="planned" data-testid="tab-planned">Planned maintenance</TabsTrigger>

@@ -413,7 +413,7 @@ export default function Facilities() {
         <StatCard label="Facility revenue" value={formatKES(revenue)} icon={PartyPopper} accent="success" testId="stat-facility-revenue" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="bookings" data-testid="tab-facility-bookings">Bookings</TabsTrigger>
           <TabsTrigger value="facilities" data-testid="tab-facilities">Facilities</TabsTrigger>

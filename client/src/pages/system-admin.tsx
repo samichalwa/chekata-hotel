@@ -1,3 +1,4 @@
+import { holdsAny } from "@shared/functions";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -154,7 +155,7 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
 function ApprovalMatrixTab() {
   const { toast } = useToast();
   const { data: rules = [], isLoading } = useQuery<ApprovalMatrixRule[]>({ queryKey: ["/api/admin/approval-matrix"] });
-  const { data: users = [] } = useQuery<SafeUser[]>({ queryKey: ["/api/users"] });
+  const { data: users = [] } = useQuery<SafeUser[]>({ queryKey: ["/api/admin/people"] });
   const deleteRule = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/admin/approval-matrix/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/admin/approval-matrix"] }); toast({ title: "Rule deleted" }); },
@@ -220,7 +221,7 @@ function ApprovalMatrixTab() {
 // ================= Table Permissions =================
 function TablePermissionsTab() {
   const { toast } = useToast();
-  const { data: users = [] } = useQuery<SafeUser[]>({ queryKey: ["/api/users"] });
+  const { data: users = [] } = useQuery<SafeUser[]>({ queryKey: ["/api/admin/people"] });
   const { data: perms } = useQuery<{ tableKeys: readonly PermissionTableKey[]; rules: PermissionTableRule[] }>({ queryKey: ["/api/admin/table-permissions"] });
   const setRule = useMutation({
     mutationFn: (payload: { userId: number; tableKey: PermissionTableKey; canWrite: boolean }) => apiRequest("PUT", "/api/admin/table-permissions", payload),
@@ -229,7 +230,7 @@ function TablePermissionsTab() {
   });
   const nonAdminUsers = users.filter((u) => !u.isAdmin);
   const tableKeys = perms?.tableKeys ?? PERMISSION_TABLE_KEYS;
-  const hasModule = (u: SafeUser, k: PermissionTableKey) => { const mine: string[] = JSON.parse(u.permissions || "[]"); return PERMISSION_TABLE_MODULES[k].some((m) => mine.includes(m)); };
+  const hasModule = (u: SafeUser, k: PermissionTableKey) => { const mine: string[] = JSON.parse(u.permissions || "[]"); return PERMISSION_TABLE_MODULES[k].some((m) => holdsAny(mine, m)); };
   const canWrite = (userId: number, tableKey: PermissionTableKey) => {
     const rule = perms?.rules.find((r) => r.userId === userId && r.tableKey === tableKey);
     return rule ? !!rule.canWrite : true; // no row = no restriction configured, defaults to allowed
@@ -654,7 +655,7 @@ export default function SystemAdmin() {
         <StatCard label="Permission tables" value={String(PERMISSION_TABLE_KEYS.length)} icon={Sliders} accent="warning" testId="stat-permission-tables" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="approval" data-testid="tab-approval-matrix">Approval Matrix</TabsTrigger>
           <TabsTrigger value="permissions" data-testid="tab-table-permissions">Table Permissions</TabsTrigger>

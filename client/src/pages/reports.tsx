@@ -216,7 +216,7 @@ export default function Reports() {
         <StatCard label="Net profit" value={formatKES(netProfit)} icon={Wallet} accent={netProfit >= 0 ? "success" : "warning"} testId="stat-net-profit" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab} className="w-full">
+      <Tabs page value={pageTab} onValueChange={setPageTab} className="w-full">
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="overview" data-testid="tab-report-overview">Overview</TabsTrigger>
           <TabsTrigger value="accommodation" data-testid="tab-report-accommodation">Accommodation</TabsTrigger>

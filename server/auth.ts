@@ -1,3 +1,5 @@
+import { functionsAllow } from "@shared/functions";
+import { MODULE_LABELS } from "@shared/schema";
 import type { Request, Response, NextFunction } from "express";
 import session from "express-session";
 import bcrypt from "bcryptjs";
@@ -171,7 +173,9 @@ export function requireModule(...moduleKeys: ModuleKey[]) {
     if (user.isAdmin) return next();
     const perms = parsePermissions(user.permissions);
     if (moduleKeys.some((k) => perms.includes(k))) return next();
-    return res.status(403).json({ error: "You don't have access to this module" });
+    // Or a single function of a menu that covers this exact request.
+    if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
+    return res.status(403).json({ error: `You don't have access to this. The right needed is ${moduleKeys.map((k) => `"${MODULE_LABELS[k]}"`).join(" or ")}.` });
   };
 }
 
@@ -205,7 +209,9 @@ export function requireAnyModule(moduleKeys: ModuleKey[]) {
     if (user.isAdmin) return next();
     const perms = parsePermissions(user.permissions);
     if (moduleKeys.some((k) => perms.includes(k))) return next();
-    return res.status(403).json({ error: "You don't have access to this module" });
+    // Or a single function of a menu that covers this exact request.
+    if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
+    return res.status(403).json({ error: `You don't have access to this. The right needed is ${moduleKeys.map((k) => `"${MODULE_LABELS[k]}"`).join(" or ")}.` });
   };
 }
 
@@ -310,6 +316,7 @@ const TABLE_WRITE_ROUTES: [RegExp, PermissionTableKey][] = [
   [/^\/maintenance-plans(\/|$)/, "maintenance.plans"],
   [/^\/expiry(\/|$)/, "expiry.items"],
   [/^\/automations(\/|$)/, "automations.settings"],
+  [/^\/guest-reviews\/alerts$/, "guest-reviews.reviews"],
   [/^\/wifi\/vouchers(\/|$)/, "wifi.vouchers"],
   [/^\/wifi\/(sessions|tables)\//, "wifi.devices"],
   [/^\/water-billing\/(tariffs(\/|$)|settings$|deposit-accounts$)/, "utilities.rates"],

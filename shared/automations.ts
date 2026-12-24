@@ -17,6 +17,8 @@ export const automationSettingsSchema = z.object({
   reviewLink: z.string().trim().max(200).default(""),
   reviewAlertsOn: z.boolean().default(true),
   reviewAlertPhones: z.string().trim().max(200).default(""),
+  reviewAlertUsers: z.array(z.number().int().positive()).max(200).default([]), // staff to alert; empty means everyone with the Guest Reviews right
+  reviewAlertOffice: z.boolean().default(true), // also email the office alert address
   housekeepingOn: z.boolean().default(false),
   housekeepingPhones: z.string().trim().max(200).default(""),
   reorderOn: z.boolean().default(false),

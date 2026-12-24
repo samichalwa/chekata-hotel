@@ -22,7 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, canAccess, permissionsOf } from "@/hooks/use-auth";
 
 export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean; holdUntil: number | null };
 const RES_LABEL: Record<string, string> = { confirmed: "Confirmed", seated: "Seated", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" };
@@ -191,7 +191,7 @@ export default function OnlineBookingsPage() {
   const [pageTab, setPageTab] = usePageTab("/online-bookings", "verify");
   const { toast } = useToast();
   const { data: user } = useCurrentUser();
-  const canTables = canAccess(user, "bar-restaurant");
+  const canTables = canAccess(user, "bar-restaurant") || permissionsOf(user).includes("bar-restaurant:reservations");
   const { data: rows = [], isLoading } = useQuery<Row[]>({ queryKey: ["/api/online-payments"], refetchInterval: 30000 });
   const [review, setReview] = useState<Row | null>(null);
   const pending = rows.filter((r) => r.status === "pending");
@@ -206,7 +206,7 @@ export default function OnlineBookingsPage() {
           <Button size="sm" variant="outline" asChild><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" /> Open</a></Button>
         </div>
       </Card>
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="verify" data-testid="tab-verify">To verify{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
           {canTables && <TabsTrigger value="reservations" data-testid="tab-reservations">Table reservations</TabsTrigger>}

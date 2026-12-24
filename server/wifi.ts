@@ -17,6 +17,7 @@ import { issueDocument } from "./documents";
 import { sendSms } from "./sms";
 import { normalizeRef, isRealRef, inFlight, findReferenceUse, duplicateRefMessage } from "./payment-refs";
 import { firstName } from "@shared/names";
+import { buildWifiWorkbook, periodOf, sendWorkbook, wifiReport } from "./area-reports";
 
 const TZ = 3 * 3600_000;
 const today = () => new Date(Date.now() + TZ).toISOString().slice(0, 10);
@@ -256,6 +257,24 @@ export function registerWifiRoutes(app: Express) {
       const [g] = await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)}, online = 0 WHERE id = ${Number(req.params.id)} AND ended_at IS NULL RETURNING id` as any[];
       if (!g) throw new WifiError("That device's access has already ended.", 409);
       res.json({ ok: true });
+    } catch (e) { fail(res, e); }
+  });
+
+  // The few settings these screens need; the full settings page is for the admin account only.
+  app.get("/api/wifi/options", W, async (_req, res) => {
+    try {
+      const s = await storage.getSettings() as any;
+      res.json({ pricePerMb: n(s.wifiPricePerMb), voucherDays: n(s.wifiVoucherDays) || 30, portalUrl: s.wifiPortalUrl ?? "", networkName: s.wifiNetworkName ?? "" });
+    } catch (e) { fail(res, e); }
+  });
+
+  app.get("/api/wifi/report", W, async (req, res) => {
+    try { res.json(await wifiReport(periodOf(req.query), req.query.kind)); } catch (e) { fail(res, e); }
+  });
+  app.get("/api/wifi/report/export", W, async (req, res) => {
+    try {
+      const period = periodOf(req.query);
+      await sendWorkbook(res, buildWifiWorkbook(await wifiReport(period, req.query.kind), period), "Internet-Users", period);
     } catch (e) { fail(res, e); }
   });
 

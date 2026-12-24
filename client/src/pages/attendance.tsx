@@ -406,7 +406,7 @@ export default function Attendance() {
         <StatCard label="Today" value={formatDate(todayISO())} icon={CalendarCheck} testId="stat-attendance-today" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="entry" data-testid="tab-attendance-entry">Daily entry</TabsTrigger>
           <TabsTrigger value="register" data-testid="tab-attendance-register">Register</TabsTrigger>

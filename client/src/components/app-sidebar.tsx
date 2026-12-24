@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useFocusedRoute } from "@/lib/desk";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical } from "lucide-react";
+import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical, Star } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -18,7 +18,7 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useQuery } from "@tanstack/react-query";
 import chekataLogo from "@/assets/chekata-logo.jpg";
-import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
+import { useCurrentUser, useLogout, canAccess, useSetupStatus, permissionsOf } from "@/hooks/use-auth";
 import type { Settings } from "@shared/schema";
 import { NAV_GROUPS, activeUrl, canOpen } from "@/lib/menu";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
@@ -54,6 +54,8 @@ export function AppSidebar() {
   const showDailyClose = canAccess(user, "dashboard");
   // Top-of-sidebar Dashboard shortcut.
   const showDashboardShortcut = canAccess(user, "dashboard");
+  // Reviews open straight from here, already signed in.
+  const showReviews = canAccess(user, "guest-reviews") || permissionsOf(user).includes("guest-reviews:reviews");
   const { data: onlinePending } = useQuery<{ count: number }>({ queryKey: ["/api/online-payments/pending-count"], enabled: showOnlineBookings, refetchInterval: 60000 });
   const onlineCount = onlinePending?.count ?? 0;
   const { data: summary } = useDirectorSummary();
@@ -93,7 +95,7 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent className="gap-0">
-        {(showDashboardShortcut || showApprovals || showAllBookings || showOnlineBookings || showDailyClose) && (
+        {(showDashboardShortcut || showApprovals || showAllBookings || showOnlineBookings || showDailyClose || showReviews) && (
           <SidebarGroup className="p-0 px-2 pt-1 pb-0.5">
             <SidebarGroupContent>
               <SidebarMenu>
@@ -143,6 +145,16 @@ export function AppSidebar() {
                             {onlineCount > 99 ? "99+" : onlineCount}
                           </span>
                         )}
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+                {showReviews && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton asChild isActive={location === "/guest-reviews"} data-testid="link-guest-reviews">
+                      <Link href="/guest-reviews" onClick={closeMobileNav}>
+                        <Star />
+                        <span>Guest Reviews</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

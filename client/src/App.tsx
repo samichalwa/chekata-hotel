@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Switch, Route, Router, Redirect } from "wouter";
+import { Switch, Route, Router, Redirect, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { Button } from "@/components/ui/button";
 import { queryClient } from "./lib/queryClient";
@@ -59,7 +59,8 @@ import TemporaryLaborRequisitions from "@/pages/temporary-labor-requisitions";
 import LoginPage from "@/pages/login";
 import SetupPage from "@/pages/setup";
 import ResetPasswordPage from "@/pages/reset-password";
-import { useCurrentUser, useSetupStatus, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, useSetupStatus, canAccess, pageLimit, permissionsOf } from "@/hooks/use-auth";
+import { LimitedTabs } from "@/lib/limited-page";
 import { TestDatabaseBanner } from "@/components/test-database-banner";
 import type { ModuleKey } from "@shared/schema";
 import { SplitView, goInFocusedScreen } from "@/components/split-view";
@@ -67,7 +68,9 @@ import { IN_PANE } from "@/lib/desk";
 
 function Guarded({ moduleKey, component: Component, requireAdminUsername }: { moduleKey: ModuleKey; component: React.ComponentType; requireAdminUsername?: boolean }) {
   const { data: user } = useCurrentUser();
-  if (!canAccess(user, moduleKey)) {
+  const [location] = useLocation();
+  const limit = pageLimit(user, moduleKey, location);
+  if (!limit.open) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
         <ShieldOff className="h-8 w-8" />
@@ -83,7 +86,7 @@ function Guarded({ moduleKey, component: Component, requireAdminUsername }: { mo
       </div>
     );
   }
-  return <Component />;
+  return <LimitedTabs.Provider value={limit.tabs}><Component /></LimitedTabs.Provider>;
 }
 
 // Landing page: the Today briefing, or — for users without Dashboard access (e.g. meter readers) —
@@ -99,6 +102,10 @@ function HomeRoute() {
 
 function OnlineBookingsGate() {
   const { data: user } = useCurrentUser();
+  // Someone given only Table reservations sees that tab alone.
+  if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation") && permissionsOf(user).includes("bar-restaurant:reservations")) {
+    return <LimitedTabs.Provider value={["reservations"]}><OnlineBookingsPage /></LimitedTabs.Provider>;
+  }
   if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation")) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
@@ -151,7 +158,7 @@ function AppRouter() {
       <Route path="/water-sales/:tab?" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
       <Route path="/wifi/:tab?" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
       <Route path="/housekeeping/:tab?" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
-      <Route path="/guest-reviews" component={() => <Guarded moduleKey="guest-reviews" component={GuestReviewsPage} />} />
+      <Route path="/guest-reviews/:tab?" component={() => <Guarded moduleKey="guest-reviews" component={GuestReviewsPage} />} />
       <Route path="/expiry" component={() => <Guarded moduleKey="expiry" component={ExpiryPage} />} />
       <Route path="/automations" component={() => <Guarded moduleKey="automations" component={AutomationsPage} />} />
       <Route path="/meter-readings" component={() => <Guarded moduleKey="meter-readings" component={MeterReadingsPage} />} />

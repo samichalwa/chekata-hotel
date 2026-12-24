@@ -543,7 +543,7 @@ export default function Assets() {
         <StatCard label="Categories" value={String(categories.length)} icon={Tags} testId="stat-assets-categories" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab} className="w-full">
+      <Tabs page value={pageTab} onValueChange={setPageTab} className="w-full">
         <TabsList>
           <TabsTrigger value="register" data-testid="tab-asset-register">Asset Register</TabsTrigger>
           <TabsTrigger value="categories" data-testid="tab-asset-categories">Categories</TabsTrigger>

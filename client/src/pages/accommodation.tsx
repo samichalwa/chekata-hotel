@@ -710,7 +710,7 @@ export default function Accommodation() {
         <StatCard label="Outstanding balance" value={formatKES(outstanding)} icon={LogOut} accent="warning" testId="stat-outstanding-balance" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>

@@ -796,7 +796,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Dashboard & daily close", keys: ["dashboard"] },
   { label: "Front Office", keys: ["accommodation", "facilities", "movie-room", "guest-reviews"] },
   { label: "Housekeeping", keys: ["housekeeping"] },
-  { label: "Kitchen & Restaurant", keys: ["bar-restaurant", "kitchen", "fnb-costing"] },
+  { label: "Kitchen & Restaurant", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
   { label: "Internet Hotspot", keys: ["wifi"] },
   { label: "Supply Chain", keys: ["internal-requisitions", "purchasing", "inventory"] },
   { label: "Finance", keys: ["finance-daily", "documents", "expenses", "budgeting", "finance"] },
@@ -805,7 +805,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Water Trade", keys: ["water-sales", "meter-readings"] },
   { label: "Maintenance & Assets", keys: ["maintenance", "assets", "expiry"] },
   { label: "Reports", keys: ["reports"] },
-  { label: "Administration", keys: ["automations", "lists", "message-log", "integrity", "system-admin"] },
+  { label: "Administration", keys: ["automations", "message-log", "integrity", "system-admin"] },
 ];
 
 // Tables that can be individually write-restricted per user via the System

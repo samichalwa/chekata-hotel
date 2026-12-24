@@ -1,3 +1,4 @@
+import { isFunctionRight } from "@shared/functions";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
 import { registerWaterBillingRoutes } from "./water-billing";
@@ -388,7 +389,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: "The selected staff record does not exist." });
       }
       const passwordHash = await hashPassword(password);
-      const validPerms = Array.isArray(permissions) ? permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p)) : [];
+      const validPerms = Array.isArray(permissions) ? permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p) || isFunctionRight(p)) : [];
       const user = await storage.createUser({
         username: username.trim().toLowerCase(),
         passwordHash,
@@ -439,7 +440,7 @@ export async function registerRoutes(
       if (username) patch.username = username.trim().toLowerCase();
       if (fullName) patch.fullName = fullName.trim();
       if (typeof isAdmin === "boolean") patch.isAdmin = isAdmin ? 1 : 0;
-      if (Array.isArray(permissions)) patch.permissions = JSON.stringify(permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p)));
+      if (Array.isArray(permissions)) patch.permissions = JSON.stringify(permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p) || isFunctionRight(p)));
       if (typeof active === "boolean") patch.active = active ? 1 : 0;
       if (typeof canEditMovieBookings === "boolean") patch.canEditMovieBookings = canEditMovieBookings ? 1 : 0;
       if (typeof canManageTablesList === "boolean") patch.canManageTablesList = canManageTablesList ? 1 : 0;
@@ -1468,6 +1469,10 @@ export async function registerRoutes(
   });
 
   // ---------- Staff ----------
+  // Names only, so Leave works for people without the Staff right.
+  app.get("/api/leave/staff", requireModule("leave"), async (_req, res) => {
+    res.json((await storage.listStaff()).map((s) => ({ id: s.id, name: s.name })));
+  });
   app.get("/api/staff", requireModule("staff"), async (_req, res) => {
     res.json(await storage.listStaff());
   });
@@ -2162,6 +2167,10 @@ export async function registerRoutes(
   });
 
   // ---------- Definitions (admin-editable dropdown option lists) ----------
+  // Names and rights only: System Administration screens list people, but the user accounts themselves stay with administrators.
+  app.get("/api/admin/people", requireModule("system-admin"), async (_req, res) => {
+    res.json((await storage.listUsers()).filter((u) => u.active).map((u) => ({ id: u.id, fullName: u.fullName, isAdmin: !!u.isAdmin, permissions: u.permissions })));
+  });
   app.get("/api/admin/definitions", requireModule("system-admin"), async (_req, res) => {
     res.json(await storage.listDefinitionLists());
   });
@@ -2466,7 +2475,7 @@ export async function registerRoutes(
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
           moduleKey: "purchasing", docType: "Purchase Order", docNumber: updated.poNumber,
-          requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing",
+          requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing/orders",
         });
       } catch (notifyErr) { console.error("Failed to send PO submission notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to submit purchase order" }); }
@@ -2489,7 +2498,7 @@ export async function registerRoutes(
         const settings = await storage.getSettings();
         await notifyRequesterOfDecision({ storage, settings, origin: buildOriginFromRequest(req) }, {
           docType: "Purchase Order", docNumber: updated.poNumber, requestedBy: updated.createdBy,
-          decision: "approved", decidedBy: user.fullName ?? user.username, linkPath: "/purchasing",
+          decision: "approved", decidedBy: user.fullName ?? user.username, linkPath: "/purchasing/orders",
         });
       } catch (notifyErr) { console.error("Failed to send PO approval notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to approve purchase order" }); }
@@ -2506,7 +2515,7 @@ export async function registerRoutes(
         const settings = await storage.getSettings();
         await notifyRequesterOfDecision({ storage, settings, origin: buildOriginFromRequest(req) }, {
           docType: "Purchase Order", docNumber: updated.poNumber, requestedBy: updated.createdBy,
-          decision: "rejected", decidedBy: user.fullName ?? user.username, reason, linkPath: "/purchasing",
+          decision: "rejected", decidedBy: user.fullName ?? user.username, reason, linkPath: "/purchasing/orders",
         });
       } catch (notifyErr) { console.error("Failed to send PO rejection notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to reject purchase order" }); }
@@ -3176,7 +3185,7 @@ export async function registerRoutes(
       const data = insertLeaveRequestSchema.parse(req.body);
       const created = await storage.createLeaveRequest(data);
       res.status(201).json(created);
-      void notifyModuleUsers("leave", { category: "leave", title: "New leave request", body: `${created.days} day${created.days === 1 ? "" : "s"} · ${created.startDate} → ${created.endDate}`, linkPath: "/approvals" }, (req as any).user?.id);
+      void notifyModuleUsers("leave", { category: "leave", title: "New leave request", body: `${created.days} day${created.days === 1 ? "" : "s"} · ${created.startDate} → ${created.endDate}`, page: "/leave", linkPath: "/approvals" }, (req as any).user?.id);
     } catch (err) { handleZodError(res, err); }
   });
   app.post("/api/leave-requests/:id/review", requireModule("leave"), async (req, res) => {

@@ -600,7 +600,7 @@ export default function Inventory() {
         <StatCard label="Items at/below reorder level" value={String(lowStockCount)} icon={ClipboardList} accent="warning" testId="stat-low-stock-count" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="balances" data-testid="tab-stock-balances">Stock Balances</TabsTrigger>
           <TabsTrigger value="items" data-testid="tab-items">Items</TabsTrigger>

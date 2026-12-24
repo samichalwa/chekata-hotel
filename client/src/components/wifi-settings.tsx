@@ -34,7 +34,7 @@ export function WifiSettingsCard() {
       wifiPatronHours: num(f.wifiPatronHours), wifiPatronDevices: num(f.wifiPatronDevices), wifiStaffHours: num(f.wifiStaffHours), wifiStaffDevices: num(f.wifiStaffDevices),
       wifiGuestDevices: num(f.wifiGuestDevices), wifiGuestEndTime: f.wifiGuestEndTime, wifiNetworkName: f.wifiNetworkName.trim() || null, wifiPortalUrl: f.wifiPortalUrl.trim() || null,
     })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); toast({ title: "Wi-Fi settings saved" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); queryClient.invalidateQueries({ queryKey: ["/api/wifi/options"] }); toast({ title: "Wi-Fi settings saved" }); },
     onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
   });
   const field = (k: keyof F, label: string, props: any = {}) => (

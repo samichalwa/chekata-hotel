@@ -995,7 +995,7 @@ export default function Finance() {
         <StatCard label="Net profit (all-time)" value={pnl ? formatKES(pnl.netProfit) : "—"} icon={Wallet} accent="success" testId="stat-net-profit" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="accounts" data-testid="tab-accounts">Chart of Accounts</TabsTrigger>
           <TabsTrigger value="periods" data-testid="tab-periods">Accounting Periods</TabsTrigger>
@@ -1027,7 +1027,7 @@ export function FinanceDaily() {
         <StatCard label="Pending vouchers" value={String(draftVouchers)} icon={Wallet} accent="warning" testId="stat-pending-vouchers" />
       </div>
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="receipts" data-testid="tab-receipts-to-post">Receipts to post</TabsTrigger>
           <TabsTrigger value="vouchers" data-testid="tab-vouchers">Payment Vouchers</TabsTrigger>

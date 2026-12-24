@@ -378,7 +378,7 @@ export default function Lists() {
   <div className="p-4 sm:p-6 space-y-6 w-full">
       <PageHeader title="Lists" description="Manage the shared reference lists used across Bar & Restaurant — tables and menu items." />
 
-      <Tabs value={pageTab} onValueChange={setPageTab}>
+      <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="tables" data-testid="tab-lists-tables"><LayoutGrid className="h-4 w-4 mr-1.5" /> Tables</TabsTrigger>
           <TabsTrigger value="menu-items" data-testid="tab-lists-menu-items"><UtensilsCrossed className="h-4 w-4 mr-1.5" /> Menu Items</TabsTrigger>

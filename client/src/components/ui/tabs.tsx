@@ -2,8 +2,15 @@ import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
 
 import { cn } from "@/lib/utils"
+import { InAllowedTab, LimitedTabs } from "@/lib/limited-page"
 
-const Tabs = TabsPrimitive.Root
+// Page tabs (`page`) show only the ones the person has rights to; tabs inside them are not limited.
+const Allowed = React.createContext<string[] | null>(null)
+
+function Tabs({ page, ...props }: React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root> & { page?: boolean }) {
+  const limited = React.useContext(LimitedTabs)
+  return <Allowed.Provider value={page ? limited : null}><TabsPrimitive.Root {...props} /></Allowed.Provider>
+}
 
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
@@ -23,7 +30,10 @@ TabsList.displayName = TabsPrimitive.List.displayName
 const TabsTrigger = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => {
+  const allowed = React.useContext(Allowed)
+  if (allowed && !allowed.includes(props.value)) return null
+  return (
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
@@ -32,13 +42,19 @@ const TabsTrigger = React.forwardRef<
     )}
     {...props}
   />
-))
+  )
+})
 TabsTrigger.displayName = TabsPrimitive.Trigger.displayName
 
 const TabsContent = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => {
+  const allowed = React.useContext(Allowed)
+  const inside = React.useContext(InAllowedTab)
+  if (allowed && !allowed.includes(props.value)) return null
+  return (
+  <InAllowedTab.Provider value={inside || !!allowed}>
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
@@ -47,7 +63,9 @@ const TabsContent = React.forwardRef<
     )}
     {...props}
   />
-))
+  </InAllowedTab.Provider>
+  )
+})
 TabsContent.displayName = TabsPrimitive.Content.displayName
 
 export { Tabs, TabsList, TabsTrigger, TabsContent }
