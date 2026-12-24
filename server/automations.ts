@@ -109,6 +109,12 @@ async function runGuestMessages(a: AutomationSettings, today: string, hhmm: stri
 }
 
 // ---------- housekeeping ----------
+const clock = (what: string) => z.string({ error: `Enter the ${what} time. If you don't see that box, refresh the page.` }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, `Enter the ${what} time`);
+const cleaningSchema = z.object({
+  cleanerId: z.number().int().positive().max(2 ** 31 - 1).nullish(), name: z.string().trim().max(80).nullish().transform((x) => x || null),
+  date: z.string({ error: "Refresh the page, then tap Ready again." }).regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date").refine((d) => !Number.isNaN(Date.parse(d)), "Choose the date"),
+  started: clock("start"), finished: clock("finish"), note: z.string().trim().max(300).nullish().transform((x) => x || null),
+});
 /** Why a room can't take a guest today, or null when it can. */
 export async function roomNotReady(roomId: number): Promise<string | null> {
   const room = await storage.getRoom(roomId);
@@ -386,21 +392,37 @@ export function registerAutomationRoutes(app: Express) {
   const housekeeping = requireAnyModule(["housekeeping", "accommodation"]);
   app.get("/api/housekeeping", housekeeping, h(async (_req, res) => {
     const today = hotelToday();
-    const rooms = await sql`SELECT r.id, r.name, r.status, c.marked_at::float8 AS "markedAt", d.ready_at::float8 AS "readyAt", d.ready_by AS "readyBy",
+    const rooms = await sql`SELECT r.id, r.name, r.status, c.marked_at::float8 AS "markedAt", d.ready_at::float8 AS "readyAt", d.ready_by AS "readyBy", d.cleaner, d.started_at::float8 AS "startedAt", d.finished_at::float8 AS "finishedAt",
         EXISTS (SELECT 1 FROM accommodation_bookings b WHERE b.room_id = r.id AND b.check_in = ${today} AND b.status IN ('confirmed','pending_payment')) AS "arrivalToday",
         EXISTS (SELECT 1 FROM accommodation_bookings b WHERE b.room_id = r.id AND b.check_out = ${today} AND b.status = 'checked_in') AS "leavingToday"
       FROM rooms r
       LEFT JOIN LATERAL (SELECT marked_at FROM room_cleanings WHERE room_id = r.id AND ready_at IS NULL ORDER BY id DESC LIMIT 1) c ON true
-      LEFT JOIN LATERAL (SELECT ready_at, ready_by FROM room_cleanings WHERE room_id = r.id AND ready_at IS NOT NULL ORDER BY id DESC LIMIT 1) d ON true
+      LEFT JOIN LATERAL (SELECT ready_at, ready_by, cleaner, started_at, finished_at FROM room_cleanings WHERE room_id = r.id AND ready_at IS NOT NULL ORDER BY id DESC LIMIT 1) d ON true
       ORDER BY r.name`;
-    res.json({ on: (await getAutomationSettings()).housekeepingOn, rooms });
+    // Names and job titles only; housekeeping staff first.
+    const cleaners = await sql`SELECT id, name, role FROM staff WHERE status = 'active' ORDER BY (department = 'housekeeping') DESC, name`;
+    res.json({ on: (await getAutomationSettings()).housekeepingOn, rooms, cleaners });
   }));
   app.post("/api/housekeeping/:roomId/ready", housekeeping, h(async (req, res) => {
     const id = Number(req.params.roomId);
+    const v = cleaningSchema.parse(req.body);
+    const at = (time: string) => Date.parse(`${v.date}T${time}:00+03:00`);
+    const started = at(v.started), finished = at(v.finished);
+    if (finished <= started) return res.status(400).json({ error: "The finish time must be after the start time." });
+    if (finished > Date.now() + 60_000) return res.status(400).json({ error: "The finish time can't be in the future." });
+    const [person] = v.cleanerId ? await sql`SELECT id, name, role FROM staff WHERE id = ${v.cleanerId} AND status = 'active'` as any[] : [];
+    if (v.cleanerId && !person) return res.status(400).json({ error: "This cleaner is no longer on the staff list. Choose another." });
+    const cleaner = person?.name ?? v.name;
+    if (!cleaner) return res.status(400).json({ error: "Choose who cleaned the room. If you don't see that box, refresh the page." });
     const done = await sql`UPDATE rooms SET status = 'available' WHERE id = ${id} AND status = 'to_clean' RETURNING name` as any[];
     if (!done.length) return res.status(409).json({ error: "This room is not waiting to be cleaned." });
-    await sql`UPDATE room_cleanings SET ready_at = ${Date.now()}, ready_by = ${who(req)} WHERE room_id = ${id} AND ready_at IS NULL`;
-    void notifyModuleUsers("accommodation", { category: "housekeeping", title: `${done[0].name} is ready`, body: `Cleaned by ${who(req)}`, linkPath: "/accommodation" }, (req as any).user?.id);
+    const now = Date.now();
+    const saved = await sql`UPDATE room_cleanings SET ready_at = ${now}, ready_by = ${who(req)}, cleaner_id = ${person?.id ?? null}, cleaner = ${cleaner}, cleaner_role = ${person?.role ?? null},
+      started_at = ${started}, finished_at = ${finished}, note = ${v.note} WHERE room_id = ${id} AND ready_at IS NULL RETURNING id` as any[];
+    // A room set to "To clean" by hand has no waiting record yet.
+    if (!saved.length) await sql`INSERT INTO room_cleanings (room_id, marked_at, ready_at, ready_by, cleaner_id, cleaner, cleaner_role, started_at, finished_at, note)
+      VALUES (${id}, ${Math.min(started, now)}, ${now}, ${who(req)}, ${person?.id ?? null}, ${cleaner}, ${person?.role ?? null}, ${started}, ${finished}, ${v.note})`;
+    void notifyModuleUsers("accommodation", { category: "housekeeping", title: `${done[0].name} is ready`, body: `Cleaned by ${cleaner}, ${v.started} to ${v.finished}`, linkPath: "/accommodation" }, (req as any).user?.id);
     res.json({ ok: true });
   }));
 

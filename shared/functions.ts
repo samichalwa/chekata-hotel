@@ -25,7 +25,7 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
   housekeeping: [
     { id: "rooms", title: "Rooms to clean", url: "/housekeeping", tabs: ["rooms"], read: ["/api/housekeeping", ...FAULT.read], write: ["/api/housekeeping/*/ready", ...FAULT.write] },
     { id: "history", title: "Cleaning history", url: "/housekeeping/history", tabs: ["history"], read: ["/api/housekeeping/history", ...FAULT.read], write: FAULT.write },
-    { id: "laundry", title: "Laundry", url: "/housekeeping/laundry", tabs: ["laundry"], read: ["/api/housekeeping/laundry", ...FAULT.read], write: ["/api/housekeeping/laundry/**", ...FAULT.write] },
+    { id: "laundry", title: "Laundry", url: "/housekeeping/laundry", tabs: ["laundry"], read: ["/api/housekeeping/laundry", "/api/housekeeping/laundry/options", ...FAULT.read], write: ["/api/housekeeping/laundry/**", ...FAULT.write] },
     { id: "lost", title: "Lost & found", url: "/housekeeping/lost", tabs: ["lost"], read: ["/api/housekeeping/lost", ...FAULT.read], write: ["/api/housekeeping/lost/**", ...FAULT.write] },
   ],
   "bar-restaurant": [

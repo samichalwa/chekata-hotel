@@ -1396,9 +1396,13 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_automation_log ON automation_log (rule, ref)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_cleanings (
     id SERIAL PRIMARY KEY, room_id INTEGER NOT NULL, booking_id INTEGER, marked_at BIGINT NOT NULL, ready_at BIGINT, ready_by TEXT)`);
+  // Who cleaned the room and when. ready_by stays the person who recorded it.
+  await sql.unsafe(`ALTER TABLE room_cleanings ADD COLUMN IF NOT EXISTS cleaner_id INTEGER, ADD COLUMN IF NOT EXISTS cleaner TEXT, ADD COLUMN IF NOT EXISTS cleaner_role TEXT,
+    ADD COLUMN IF NOT EXISTS started_at BIGINT, ADD COLUMN IF NOT EXISTS finished_at BIGINT, ADD COLUMN IF NOT EXISTS note TEXT`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS laundry_batches (
     id SERIAL PRIMARY KEY, items TEXT NOT NULL, sent_qty INTEGER NOT NULL, sent_on TEXT NOT NULL, sent_to TEXT, returned_qty INTEGER, returned_on TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'out', created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
+  await sql.unsafe(`ALTER TABLE laundry_batches ADD COLUMN IF NOT EXISTS sent_by TEXT, ADD COLUMN IF NOT EXISTS area TEXT`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS lost_items (
     id SERIAL PRIMARY KEY, item TEXT NOT NULL, place TEXT NOT NULL, found_on TEXT NOT NULL, found_by TEXT, kept_at TEXT, guest TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'kept', closed_on TEXT, given_to TEXT, created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);

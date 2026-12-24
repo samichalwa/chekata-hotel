@@ -10,7 +10,9 @@ const text = (max: number) => z.string().trim().max(max).nullish().transform((v)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date").refine((d) => d <= hotelToday(), "The date can't be in the future");
 const qty = z.coerce.number().int("Enter a whole number").min(0, "Enter the number of pieces").max(100000);
 
-const laundrySchema = z.object({ items: z.string().trim().min(1, "Enter what was sent").max(300), sentQty: qty.refine((n) => n > 0, "Enter the number of pieces"), sentOn: day, sentTo: text(120), note: text(300) });
+const need = (max: number, msg: string) => z.string({ error: `${msg}. If you don't see that box, refresh the page.` }).trim().min(1, msg).max(max);
+
+const laundrySchema = z.object({ items: z.string().trim().min(1, "Enter what was sent").max(300), sentQty: qty.refine((n) => n > 0, "Enter the number of pieces"), sentOn: day, sentBy: need(80, "Choose who sent it"), area: need(120, "Choose where it came from"), sentTo: text(120), note: text(300) });
 const returnSchema = z.object({ returnedQty: qty, returnedOn: day, note: text(300) });
 const lostSchema = z.object({ item: z.string().trim().min(1, "Enter the item").max(200), place: z.string().trim().min(1, "Enter where it was found").max(120), foundOn: day, foundBy: text(80), keptAt: text(120), guest: text(120), note: text(300) });
 const closeSchema = z.object({ status: z.enum(["returned", "disposed", "error"]), givenTo: text(120), note: text(300) })
@@ -27,17 +29,25 @@ export function registerHousekeepingRoutes(app: Express) {
   const id = (req: Request) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0; };
 
   app.get("/api/housekeeping/history", H, h(async (_req, res) => {
-    res.json(await sql`SELECT c.id, coalesce(r.name, 'Removed room') AS room, c.marked_at::float8 AS "markedAt", c.ready_at::float8 AS "readyAt", c.ready_by AS "readyBy"
+    res.json(await sql`SELECT c.id, coalesce(r.name, 'Removed room') AS room, c.marked_at::float8 AS "markedAt", c.ready_at::float8 AS "readyAt", c.ready_by AS "readyBy",
+        c.cleaner, c.cleaner_role AS "cleanerRole", c.started_at::float8 AS "startedAt", c.finished_at::float8 AS "finishedAt", c.note
       FROM room_cleanings c LEFT JOIN rooms r ON r.id = c.room_id ORDER BY c.id DESC LIMIT 300`);
   }));
 
   app.get("/api/housekeeping/laundry", H, h(async (_req, res) => {
-    res.json(await sql`SELECT id, items, sent_qty AS "sentQty", sent_on AS "sentOn", sent_to AS "sentTo", returned_qty AS "returnedQty", returned_on AS "returnedOn", note, status, created_by AS "createdBy", closed_by AS "closedBy"
+    res.json(await sql`SELECT id, items, sent_qty AS "sentQty", sent_on AS "sentOn", sent_to AS "sentTo", sent_by AS "sentBy", area, returned_qty AS "returnedQty", returned_on AS "returnedOn", note, status, created_by AS "createdBy", closed_by AS "closedBy"
       FROM laundry_batches WHERE status <> 'error' ORDER BY (status = 'out') DESC, id DESC LIMIT 300`);
+  }));
+  // Choices for the Send laundry form: names only.
+  app.get("/api/housekeeping/laundry/options", H, h(async (req, res) => {
+    const rooms = await sql`SELECT name FROM rooms ORDER BY name` as any[];
+    const staff = await sql`SELECT id, name FROM staff WHERE status = 'active' ORDER BY (department = 'housekeeping') DESC, name` as any[];
+    const names = (l: any[]) => Array.from(new Set(l.map((x) => String(x.name).trim()).filter(Boolean)));
+    res.json({ rooms: names(rooms), staff: names(staff), me: staff.find((x) => x.id === (req as any).user?.staffId)?.name?.trim() ?? null });
   }));
   app.post("/api/housekeeping/laundry", H, h(async (req, res) => {
     const v = laundrySchema.parse(req.body);
-    const [row] = await sql`INSERT INTO laundry_batches (items, sent_qty, sent_on, sent_to, note, created_by, created_at) VALUES (${v.items}, ${v.sentQty}, ${v.sentOn}, ${v.sentTo}, ${v.note}, ${who(req)}, ${Date.now()}) RETURNING id` as any[];
+    const [row] = await sql`INSERT INTO laundry_batches (items, sent_qty, sent_on, sent_by, area, sent_to, note, created_by, created_at) VALUES (${v.items}, ${v.sentQty}, ${v.sentOn}, ${v.sentBy}, ${v.area}, ${v.sentTo}, ${v.note}, ${who(req)}, ${Date.now()}) RETURNING id` as any[];
     res.status(201).json(row);
   }));
   app.post("/api/housekeeping/laundry/:id/return", H, h(async (req, res) => {

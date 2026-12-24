@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatDate } from "@/lib/format";
@@ -14,6 +15,7 @@ import { errText } from "@/lib/api-error";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
 const at = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi" });
+const hour = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi" });
 const took = (ms: number) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`; };
 const join = (...x: (string | null | false | undefined)[]) => x.filter(Boolean).join(" · ");
 
@@ -27,13 +29,14 @@ function Row({ title, sub, right, id }: { title: string; sub: string; right: Rea
     <div className="flex items-center gap-1.5">{right}</div></li>;
 }
 
-type Field = { k: string; label: string; type?: string; required?: boolean; placeholder?: string };
+type Field = { k: string; label: string; type?: string; required?: boolean; placeholder?: string; suggest?: string[]; choose?: { label?: string; items: string[] }[]; other?: string };
+const OTHER = "\u0000other";
 /** A small form in a pop-up: the fields, then one or more buttons that save. */
 function FormDialog({ title, fields, start, url, onClose, actions, done }: { title: string; fields: Field[]; start: Record<string, string>; url: string; onClose: () => void; done: string; actions: { label: string; extra?: Record<string, string>; outline?: boolean }[] }) {
   const { toast } = useToast();
   const [v, setV] = useState(start);
   const save = useMutation({
-    mutationFn: (extra: Record<string, string>) => apiRequest("POST", url, { ...v, ...extra }),
+    mutationFn: (extra: Record<string, string>) => apiRequest("POST", url, { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === OTHER ? v[`${k}Other`] ?? "" : x])), ...extra }),
     onSuccess: () => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/housekeeping/") }); toast({ title: done }); onClose(); },
     onError: (e) => toast({ title: "Not saved", description: errText(e), variant: "destructive" }),
   });
@@ -44,7 +47,13 @@ function FormDialog({ title, fields, start, url, onClose, actions, done }: { tit
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(actions[0].extra ?? {}); }}>
           <div className="grid gap-3 sm:grid-cols-2">
             {fields.map((f) => <div key={f.k} className="space-y-1"><Label htmlFor={`hk-${f.k}`}>{f.label}{f.required ? "" : " (optional)"}</Label>
-              <Input id={`hk-${f.k}`} type={f.type ?? "text"} min={f.type === "number" ? 0 : undefined} max={f.type === "date" ? today() : undefined} inputMode={f.type === "number" ? "numeric" : undefined} required={f.required} placeholder={f.placeholder} value={v[f.k] ?? ""} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} data-testid={`input-hk-${f.k}`} /></div>)}
+              {f.choose && <Select value={v[f.k] ?? ""} onValueChange={(x) => setV({ ...v, [f.k]: x })}>
+                <SelectTrigger id={`hk-${f.k}`} data-testid={`select-hk-${f.k}`}><SelectValue placeholder={f.placeholder} /></SelectTrigger>
+                <SelectContent>{f.choose.filter((g) => g.items.length > 0).map((g, i) => <SelectGroup key={i}>{g.label && <SelectLabel>{g.label}</SelectLabel>}{g.items.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectGroup>)}
+                  <SelectItem value={OTHER}>{f.other}</SelectItem></SelectContent></Select>}
+              {f.choose && v[f.k] === OTHER && <Input aria-label={f.other} required placeholder="Type it here" maxLength={80} value={v[`${f.k}Other`] ?? ""} onChange={(e) => setV({ ...v, [`${f.k}Other`]: e.target.value })} data-testid={`input-hk-${f.k}-other`} />}
+              {f.suggest && <datalist id={`hk-${f.k}-list`}>{f.suggest.map((x) => <option key={x} value={x} />)}</datalist>}
+              {!f.choose && <Input id={`hk-${f.k}`} list={f.suggest && `hk-${f.k}-list`} type={f.type ?? "text"} min={f.type === "number" ? 0 : undefined} max={f.type === "date" ? today() : undefined} inputMode={f.type === "number" ? "numeric" : undefined} required={f.required} placeholder={f.placeholder} value={v[f.k] ?? ""} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} data-testid={`input-hk-${f.k}`} />}</div>)}
           </div>
           <DialogFooter className="gap-2">
             {actions.slice(1).map((a) => <Button key={a.label} type="button" variant="outline" disabled={save.isPending} onClick={() => save.mutate(a.extra ?? {})}>{a.label}</Button>)}
@@ -57,30 +66,37 @@ function FormDialog({ title, fields, start, url, onClose, actions, done }: { tit
 }
 
 export function CleaningHistory() {
-  const q = useQuery<{ id: number; room: string; markedAt: number; readyAt: number | null; readyBy: string | null }[]>({ queryKey: ["/api/housekeeping/history"] });
+  const q = useQuery<{ id: number; room: string; markedAt: number; readyAt: number | null; readyBy: string | null; cleaner: string | null; cleanerRole: string | null; startedAt: number | null; finishedAt: number | null; note: string | null }[]>({ queryKey: ["/api/housekeeping/history"] });
   const rows = q.data ?? [];
   return <List q={q} empty={rows.length === 0 && "No rooms have been cleaned yet. Each check-out and each Ready is recorded here."}>
-    {rows.map((r) => <Row key={r.id} id={`row-cleaning-${r.id}`} title={r.room} sub={join(`To clean ${at(r.markedAt)}`, !!r.readyAt && `Ready ${at(r.readyAt)}`, r.readyBy)}
-      right={r.readyAt ? <span className="text-xs text-muted-foreground tabular-nums">{took(r.readyAt - r.markedAt)}</span> : <Badge>To clean</Badge>} />)}
+    {rows.map((r) => <Row key={r.id} id={`row-cleaning-${r.id}`} title={r.cleaner ? `${r.room}: ${r.cleaner}${r.cleanerRole ? ` (${r.cleanerRole})` : ""}` : r.room}
+      sub={r.startedAt && r.finishedAt ? join(`Cleaned ${at(r.startedAt)} to ${hour(r.finishedAt)}`, `Waiting since ${at(r.markedAt)}`, r.readyBy && r.readyBy !== r.cleaner && `Recorded by ${r.readyBy}`, r.note)
+        : join(`To clean ${at(r.markedAt)}`, !!r.readyAt && `Ready ${at(r.readyAt)}`, r.readyBy)}
+      right={r.readyAt ? <span className="text-xs text-muted-foreground tabular-nums">{r.startedAt && r.finishedAt ? took(r.finishedAt - r.startedAt) : took(r.readyAt - r.markedAt)}</span> : <Badge>To clean</Badge>} />)}
   </List>;
 }
 
-type Batch = { id: number; items: string; sentQty: number; sentOn: string; sentTo: string | null; returnedQty: number | null; returnedOn: string | null; note: string | null; status: string };
+type Batch = { id: number; items: string; sentQty: number; sentOn: string; sentTo: string | null; sentBy: string | null; area: string | null; closedBy: string | null; returnedQty: number | null; returnedOn: string | null; note: string | null; status: string };
+const AREAS = ["Kitchen", "Restaurant", "Bar", "Conference & events", "Movie room"];
+const LINEN = ["Bed sheets", "Pillow cases", "Duvet covers", "Blankets", "Bath towels", "Table cloths", "Napkins", "Kitchen towels", "Aprons", "Staff uniforms", "Curtains"];
 export function Laundry() {
+  const opt = useQuery<{ rooms: string[]; staff: string[]; me: string | null }>({ queryKey: ["/api/housekeeping/laundry/options"] });
   const q = useQuery<Batch[]>({ queryKey: ["/api/housekeeping/laundry"] });
   const [add, setAdd] = useState(false), [back, setBack] = useState<Batch | null>(null), [gone, setGone] = useState<Batch | null>(null);
   const rows = q.data ?? [], out = rows.filter((r) => r.status === "out");
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{out.reduce((s, r) => s + r.sentQty, 0)} pieces out</p>
-      <Button size="sm" onClick={() => setAdd(true)} data-testid="button-add-laundry"><Plus className="mr-1 h-4 w-4" />Send laundry</Button></div>
+      <Button size="sm" disabled={opt.isLoading} onClick={() => setAdd(true)} data-testid="button-add-laundry"><Plus className="mr-1 h-4 w-4" />Send laundry</Button></div>
     <List q={q} empty={rows.length === 0 && "No laundry has been recorded yet."}>
-      {rows.map((r) => { const missing = r.returnedQty == null ? 0 : r.sentQty - r.returnedQty; return <Row key={r.id} id={`row-laundry-${r.id}`} title={`${r.items} (${r.sentQty})`}
-        sub={join(`Sent ${formatDate(r.sentOn)}${r.sentTo ? ` to ${r.sentTo}` : ""}`, r.returnedOn && `Back ${formatDate(r.returnedOn)}`, r.note)}
+      {rows.map((r) => { const missing = r.returnedQty == null ? 0 : r.sentQty - r.returnedQty; return <Row key={r.id} id={`row-laundry-${r.id}`} title={`${r.items} (${r.sentQty})${r.area ? ` from ${r.area}` : ""}`}
+        sub={join(`Sent ${formatDate(r.sentOn)}${r.sentTo ? ` to ${r.sentTo}` : ""}${r.sentBy ? ` by ${r.sentBy}` : ""}`, r.returnedOn && `Back ${formatDate(r.returnedOn)}${r.closedBy ? `, received by ${r.closedBy}` : ""}`, r.note)}
         right={r.status === "out" ? <><Button size="sm" variant="ghost" onClick={() => setGone(r)}>Remove</Button><Button size="sm" variant="outline" onClick={() => setBack(r)} data-testid={`button-laundry-back-${r.id}`}>Mark back</Button></>
           : missing > 0 ? <Badge variant="destructive">{missing} missing</Badge> : <Badge variant="secondary">All back</Badge>} />; })}
     </List>
-    {add && <FormDialog title="Send laundry" done="Laundry recorded" url="/api/housekeeping/laundry" onClose={() => setAdd(false)} start={{ sentOn: today() }} actions={[{ label: "Save" }]} fields={[
-      { k: "items", label: "What was sent", required: true, placeholder: "e.g. Bed sheets" }, { k: "sentQty", label: "Pieces", type: "number", required: true }, { k: "sentOn", label: "Date sent", type: "date", required: true }, { k: "sentTo", label: "Sent to", placeholder: "e.g. Hotel laundry" }, { k: "note", label: "Note" }]} />}
+    {add && <FormDialog title="Send laundry" done="Laundry recorded" url="/api/housekeeping/laundry" onClose={() => setAdd(false)} start={{ sentOn: today(), area: "", sentBy: "", ...(opt.data?.me ? { sentBy: opt.data.me } : {}), ...(opt.data && opt.data.staff.length === 0 ? { sentBy: OTHER } : {}) }} actions={[{ label: "Save" }]} fields={[
+      { k: "area", label: "From", required: true, placeholder: "Choose the room or area", other: "Another area", choose: [{ label: "Areas", items: AREAS }, { label: "Rooms", items: opt.data?.rooms ?? [] }] },
+      { k: "sentBy", label: "Sent by", required: true, placeholder: "Choose the person", other: "Someone not on the staff list", choose: [{ items: opt.data?.staff ?? [] }] },
+      { k: "items", label: "What was sent", required: true, placeholder: "e.g. Bed sheets", suggest: LINEN }, { k: "sentQty", label: "Pieces", type: "number", required: true }, { k: "sentOn", label: "Date sent", type: "date", required: true }, { k: "sentTo", label: "Sent to", placeholder: "e.g. Hotel laundry" }, { k: "note", label: "Note" }]} />}
     {back && <FormDialog title={`${back.items}: ${back.sentQty} sent`} done="Laundry marked back" url={`/api/housekeeping/laundry/${back.id}/return`} onClose={() => setBack(null)} start={{ returnedQty: String(back.sentQty), returnedOn: today() }} actions={[{ label: "Save" }]} fields={[
       { k: "returnedQty", label: "Pieces back", type: "number", required: true }, { k: "returnedOn", label: "Date back", type: "date", required: true }, { k: "note", label: "Note" }]} />}
     {gone && <FormDialog title={`Remove ${gone.items}? Use this if it was entered by mistake.`} done="Removed" url={`/api/housekeeping/laundry/${gone.id}/remove`} onClose={() => setGone(null)} start={{}} actions={[{ label: "Remove" }]} fields={[]} />}

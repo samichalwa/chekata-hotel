@@ -1,5 +1,6 @@
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
+import { CleaningDialog } from "@/components/cleaning-dialog";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -595,12 +596,7 @@ export default function Accommodation() {
     onError: (err: Error) => toast({ title: "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const markReady = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/housekeeping/${id}/ready`, {}),
-    onSuccess: () => toast({ title: "Room is ready", description: "It can be sold again." }),
-    onError: (err: Error) => toast({ title: "Couldn't mark the room ready", description: extractErrorMessage(err.message), variant: "destructive" }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["/api/rooms"] }),
-  });
+  const [cleaning, setCleaning] = useState<Room | null>(null);
 
   const occupied = rooms.filter((r) => r.status === "occupied").length;
   const activeBookings = bookings.filter((b) => b.status === "confirmed" || b.status === "checked_in" || b.status === "pending_payment");
@@ -830,7 +826,7 @@ export default function Accommodation() {
                         <TableCell><Badge variant={statusVariant[r.status]}>{titleCase(r.status)}</Badge></TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
-                            {r.status === "to_clean" && <Button size="sm" disabled={markReady.isPending} onClick={() => markReady.mutate(r.id)} data-testid={`button-room-ready-${r.id}`}>Ready</Button>}
+                            {r.status === "to_clean" && <Button size="sm" onClick={() => setCleaning(r)} data-testid={`button-room-ready-${r.id}`}>Ready</Button>}
                             <RoomFormDialog room={r} rooms={rooms} trigger={
                               <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-room-${r.id}`}><Pencil className="h-4 w-4" /></Button>
                             } />
@@ -860,6 +856,7 @@ export default function Accommodation() {
           </Card>
         </TabsContent>
       </Tabs>
+      {cleaning && <CleaningDialog room={cleaning} onClose={() => setCleaning(null)} />}
     </div>
   );
 }
