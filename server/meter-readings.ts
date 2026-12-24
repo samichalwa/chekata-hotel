@@ -1,5 +1,5 @@
 // Meter Readings — a standalone module for meter readers. Readers record water meters (metered water
-// customers) and electricity meters (tenant leases with an electricity rate), by typing or photo, and see
+// customers) and electricity meters (tenant leases with a meter number or electricity rate), by typing or photo, and see
 // units only — never charges or balances. Saved readings bill automatically once the review window in
 // Settings (default 24 h) has passed, so staff can correct a wrong reading first:
 //   • water → a metered water bill (same as Water Sales → Raise bills)
@@ -15,12 +15,11 @@ import { inFlight } from "./payment-refs";
 import { runWithEnvironment } from "./db-context";
 import { waterReadingRows, saveWaterReadings, scanMeterPhoto, takeScan, raiseWaterBills, UserError, checkPaymentMessage, submitWaterPaymentClaim, listWaterPaymentClaims } from "./water-billing";
 import { UploadValidationError } from "./uploads";
-import { monthLabel } from "@shared/water-billing";
+import { monthLabel, consumptionOf } from "@shared/water-billing";
 import { firstName } from "@shared/names";
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
-const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const TZ = 3 * 3600_000;
 const today = () => new Date(Date.now() + TZ).toISOString().slice(0, 10);
 const addDays = (iso: string, d: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + d * 86400_000).toISOString().slice(0, 10);
@@ -45,38 +44,64 @@ async function billingSettings() {
     electricityDueDays: Number(s.electricityDueDays ?? 14),
     electricityIncomeAccountId: s.electricityIncomeAccountId ?? null,
     electricitySms: Number(s.electricitySms ?? 1),
+    electricityRate: n(s.electricityRate),
     visionReady: !!(s.meterVisionProvider && s.meterVisionApiKey),
     raw: s,
   };
 }
+/** KES per kWh for a lease: its own rate, otherwise the standard rate in Meter Readings → Automatic billing settings. */
+const rateFor = (leaseRate: unknown, cfg: { electricityRate: number }) => (n(leaseRate) > 0 ? n(leaseRate) : cfg.electricityRate);
 /** When a reading saved at `savedAt` bills automatically, or null if it never will (saved before auto-billing began). */
 const autoBillAt = (savedAt: number, cfg: { delayHours: number; autoFrom: number | null }) =>
   cfg.autoFrom && savedAt >= cfg.autoFrom ? savedAt + cfg.delayHours * 3600_000 : null;
 
-// ---------------- Electricity readings ----------------
+// ---------------- Electricity readings (same rules as water: any time, more than once a month) ----------------
+/** A lease's latest reading by date. */
+async function latestElectricity(leaseId: number, exceptId: number | null = null) {
+  const [r] = await sql`SELECT m.*, i.status AS invoice_status, i.invoice_number FROM meter_readings m LEFT JOIN rent_invoices i ON i.id = m.invoice_id
+    WHERE m.lease_id = ${leaseId} AND (${exceptId}::int IS NULL OR m.id <> ${exceptId}) ORDER BY m.reading_date DESC, m.id DESC LIMIT 1` as any[];
+  return r ?? null;
+}
+/** Not invoiced yet (or its invoice was cancelled), so it can still be corrected. invoice_id 0 = closed with no units used. */
+const editable = (r: any) => !!r && (r.invoice_id === null || r.invoice_status === "cancelled");
+const nullable = (v: any) => (v === null || v === undefined ? null : n(v));
+
+/** One row per lease for a month. `reading` is the one that can still be corrected (the lease's latest, not yet
+ *  invoiced); otherwise null and the row takes a new reading. `history` lists the month's other readings. */
 export async function electricityRows(month: string) {
   const cfg = await billingSettings();
   const leases = await sql`SELECT l.*, t.name AS tenant_name, s.shop_number FROM tenancy_leases l JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
-    WHERE (l.status = 'active' AND l.electricity_rate_per_unit > 0) OR EXISTS (SELECT 1 FROM meter_readings m WHERE m.lease_id = l.id AND m.period_month = ${month})
+    WHERE (l.status = 'active' AND (l.electricity_rate_per_unit > 0 OR NULLIF(TRIM(l.meter_number), '') IS NOT NULL)) OR EXISTS (SELECT 1 FROM meter_readings m WHERE m.lease_id = l.id AND m.period_month = ${month})
     ORDER BY s.shop_number NULLS LAST, t.name` as any[];
-  const readings = await sql`SELECT m.*, i.invoice_number, i.status AS invoice_status FROM meter_readings m LEFT JOIN rent_invoices i ON i.id = m.invoice_id WHERE m.period_month = ${month}` as any[];
+  const readings = await sql`SELECT m.*, i.invoice_number, i.status AS invoice_status FROM meter_readings m LEFT JOIN rent_invoices i ON i.id = m.invoice_id WHERE m.period_month = ${month} ORDER BY m.reading_date, m.id` as any[];
   const out = [];
   for (const l of leases) {
-    const r = readings.find((x) => Number(x.lease_id) === Number(l.id));
-    const [prev] = await sql`SELECT end_reading FROM meter_readings WHERE lease_id = ${l.id} AND period_month < ${month} ORDER BY period_month DESC LIMIT 1` as any[];
-    const [later] = await sql`SELECT MIN(period_month) AS m FROM meter_readings WHERE lease_id = ${l.id} AND period_month > ${month}` as any[];
-    const savedAt = r ? Number(r.updated_at ?? r.created_at) : 0;
-    const invoiced = !!(r && r.invoice_id && Number(r.invoice_id) > 0 && r.invoice_status !== "cancelled");
+    const rate = rateFor(l.electricity_rate_per_unit, cfg);
+    const show = (r: any) => {
+      const savedAt = Number(r.updated_at ?? r.created_at);
+      const billed = !!r.invoice_id && Number(r.invoice_id) > 0;
+      return {
+        id: Number(r.id), currentReading: n(r.end_reading), startReading: n(r.start_reading), consumption: n(r.consumption), readingDate: r.reading_date, recordedBy: r.recorded_by, savedAt,
+        meterReplaced: !!Number(r.meter_replaced), oldMeterFinal: nullable(r.old_meter_final), newMeterStart: nullable(r.new_meter_start),
+        autoBillAt: r.invoice_id === null && rate > 0 ? autoBillAt(savedAt, cfg) : null,
+        invoiced: billed && r.invoice_status !== "cancelled", awaitingStaff: billed && r.invoice_status === "cancelled",
+        invoiceNumber: r.invoice_number ?? null, invoiceStatus: r.invoice_status ?? null, nothingToBill: r.invoice_id !== null && Number(r.invoice_id) === 0,
+        photoUrl: r.photo_url ?? null, photoReading: nullable(r.photo_reading), photoMeterVerified: nullable(r.photo_meter_verified),
+      };
+    };
+    const mine = readings.filter((x) => Number(x.lease_id) === Number(l.id));
+    const last = await latestElectricity(Number(l.id));
+    const laterMonth = last && last.period_month > month ? last.period_month : null;
+    const r = last && !laterMonth && last.period_month === month && editable(last) ? mine.find((x) => Number(x.id) === Number(last.id)) ?? null : null;
+    const before = r ? await latestElectricity(Number(l.id), Number(r.id)) : laterMonth ? null : last;
+    const shown = laterMonth ? mine[mine.length - 1] : null; // locked month: show where the month ended
     out.push({
-      leaseId: Number(l.id), name: l.tenant_name, ref: `Shop ${l.shop_number ?? l.id}`, meterNumber: l.meter_number ?? null, active: l.status === "active",
-      previousReading: r ? n(r.start_reading) : prev ? n(prev.end_reading) : null, needsStart: !r && !prev,
-      laterMonth: later?.m ?? null,
-      reading: r ? {
-        id: Number(r.id), currentReading: n(r.end_reading), startReading: n(r.start_reading), consumption: n(r.consumption), readingDate: r.reading_date, recordedBy: r.recorded_by,
-        savedAt, autoBillAt: invoiced || (r.invoice_id !== null && Number(r.invoice_id) === 0) ? null : autoBillAt(savedAt, cfg),
-        invoiced, invoiceNumber: r.invoice_number ?? null, invoiceStatus: r.invoice_status ?? null, nothingToBill: r.invoice_id !== null && Number(r.invoice_id) === 0,
-        photoUrl: r.photo_url ?? null, photoReading: r.photo_reading === null ? null : n(r.photo_reading), photoMeterVerified: r.photo_meter_verified === null ? null : Number(r.photo_meter_verified),
-      } : null,
+      leaseId: Number(l.id), name: l.tenant_name, ref: `Shop ${l.shop_number ?? l.id}`, meterNumber: l.meter_number || null, active: l.status === "active",
+      rate, rateMissing: !(rate > 0),
+      previousReading: shown ? n(shown.end_reading) : before ? n(before.end_reading) : null, needsStart: !laterMonth && !before,
+      lastReadingDate: (before ?? (r ? null : last))?.reading_date ?? null, laterMonth,
+      reading: r ? show(r) : null,
+      history: mine.filter((x) => !r || Number(x.id) !== Number(r.id)).map(show),
     });
   }
   return out;
@@ -85,43 +110,51 @@ export async function electricityRows(month: string) {
 const elecInput = z.object({ month: z.string(), readings: z.array(z.object({
   leaseId: z.number().int(), currentReading: z.number().min(0), startReading: z.number().min(0).nullable().optional(),
   readingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), photoToken: z.string().nullable().optional(),
+  meterReplaced: z.boolean().optional(), oldMeterFinal: z.number().min(0).nullable().optional(), newMeterStart: z.number().min(0).nullable().optional(),
 })) });
 
 export async function saveElectricityReadings(input: unknown, by: string) {
   const body = elecInput.parse(input);
   if (!isMonth(body.month)) throw new UserError("Choose a month.");
+  const cfg = await billingSettings();
   const errors: { leaseId: number; error: string }[] = []; let saved = 0;
   for (const r of body.readings) {
     const [l] = await sql`SELECT l.*, t.name AS tenant_name, s.shop_number FROM tenancy_leases l JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id WHERE l.id = ${r.leaseId}` as any[];
     if (!l) { errors.push({ leaseId: r.leaseId, error: "Lease not found" }); continue; }
     const label = `${l.tenant_name} (Shop ${l.shop_number ?? l.id})`;
-    if (!(n(l.electricity_rate_per_unit) > 0)) { errors.push({ leaseId: l.id, error: `${label}: the lease has no electricity rate, so there is nothing to bill.` }); continue; }
-    const [existing] = await sql`SELECT m.*, i.status AS invoice_status, i.invoice_number FROM meter_readings m LEFT JOIN rent_invoices i ON i.id = m.invoice_id WHERE m.lease_id = ${l.id} AND m.period_month = ${body.month}` as any[];
-    if (existing && existing.invoice_id && Number(existing.invoice_id) > 0 && existing.invoice_status !== "cancelled") {
-      errors.push({ leaseId: l.id, error: `${label}: already invoiced (${existing.invoice_number}) — ask Tenants staff to cancel the invoice to correct it.` }); continue;
-    }
-    const [later] = await sql`SELECT period_month FROM meter_readings WHERE lease_id = ${l.id} AND period_month > ${body.month} LIMIT 1` as any[];
-    if (later) { errors.push({ leaseId: l.id, error: `${label}: a reading for ${monthLabel(later.period_month)} already exists — readings must be entered in order.` }); continue; }
-    const [prev] = await sql`SELECT end_reading FROM meter_readings WHERE lease_id = ${l.id} AND period_month < ${body.month} ORDER BY period_month DESC LIMIT 1` as any[];
-    const start = prev ? n(prev.end_reading) : r.startReading ?? (existing ? n(existing.start_reading) : null);
-    if (start === null) { errors.push({ leaseId: l.id, error: `${label}: this is the first reading for this meter — enter the start reading too.` }); continue; }
-    if (r.currentReading < start) { errors.push({ leaseId: l.id, error: `${label}: ${r.currentReading} is lower than the previous reading (${start}). Check the meter; if it was replaced, ask Tenants staff.` }); continue; }
+    const no = (error: string) => { errors.push({ leaseId: Number(l.id), error: `${label}: ${error}` }); };
+    if (r.readingDate.slice(0, 7) !== body.month) { no(`the date read (${prettyDate(r.readingDate)}) is not in ${monthLabel(body.month)}.`); continue; }
+    if (r.readingDate > today()) { no("the date read can't be in the future."); continue; }
+    // The latest reading is corrected while it is not invoiced yet; once invoiced, a new reading is added.
+    const last = await latestElectricity(Number(l.id));
+    if (last && last.period_month > body.month) { no(`a reading for ${monthLabel(last.period_month)} already exists — readings must be entered in order.`); continue; }
+    const existing = last && last.period_month === body.month && editable(last) ? last : null;
+    const prior = existing ? await latestElectricity(Number(l.id), Number(existing.id)) : last;
+    if (prior && r.readingDate < prior.reading_date) { no(`the date read can't be before the last reading (${prettyDate(prior.reading_date)}).`); continue; }
+    const start = prior ? n(prior.end_reading) : r.startReading ?? (existing ? n(existing.start_reading) : null);
+    if (start === null) { no("this is the first reading for this meter — enter the start reading too."); continue; }
+    const replaced = r.meterReplaced ? { oldFinal: n(r.oldMeterFinal), newStart: n(r.newMeterStart) } : null;
+    if (replaced) {
+      if (replaced.oldFinal < start) { no(`the old meter's final reading can't be below the previous reading (${start}).`); continue; }
+      if (r.currentReading < replaced.newStart) { no("the new meter's reading can't be below its start reading."); continue; }
+    } else if (r.currentReading < start) { no(`${r.currentReading} is lower than the last reading (${start}). If the meter was replaced or reset, tick "Meter replaced".`); continue; }
     let photo: any = null;
     if (r.photoToken) {
       photo = takeScan(r.photoToken, "electricity", Number(l.id));
-      if (!photo) { errors.push({ leaseId: l.id, error: `${label}: the meter photo has expired or belongs to another meter — scan it again or save without it.` }); continue; }
+      if (!photo) { no("the meter photo has expired or belongs to another meter — scan it again or save without it."); continue; }
     }
-    const used = r3(r.currentReading - start);
-    const amount = r2(used * n(l.electricity_rate_per_unit));
+    const used = consumptionOf(start, r.currentReading, replaced);
+    const amount = r2(used * rateFor(l.electricity_rate_per_unit, cfg));
     const now = Date.now();
     if (existing) {
       await sql`UPDATE meter_readings SET start_reading = ${start}, end_reading = ${r.currentReading}, consumption = ${used}, amount = ${amount}, reading_date = ${r.readingDate},
+        meter_replaced = ${replaced ? 1 : 0}, old_meter_final = ${replaced?.oldFinal ?? null}, new_meter_start = ${replaced?.newStart ?? null},
         recorded_by = ${by}, updated_at = ${now}, invoice_id = NULL WHERE id = ${existing.id}`;
       if (photo) await sql`UPDATE meter_readings SET photo_url = ${photo.photoUrl}, photo_meter_number = ${photo.meterNumber}, photo_reading = ${photo.reading}, photo_meter_verified = ${photo.verified === null ? null : photo.verified ? 1 : 0}, photo_confidence = ${photo.confidence} WHERE id = ${existing.id}`;
     } else {
-      await sql`INSERT INTO meter_readings (lease_id, period_month, start_reading, end_reading, consumption, amount, reading_date, recorded_by, created_at, updated_at,
+      await sql`INSERT INTO meter_readings (lease_id, period_month, start_reading, end_reading, consumption, amount, reading_date, recorded_by, created_at, updated_at, meter_replaced, old_meter_final, new_meter_start,
           photo_url, photo_meter_number, photo_reading, photo_meter_verified, photo_confidence)
-        VALUES (${l.id}, ${body.month}, ${start}, ${r.currentReading}, ${used}, ${amount}, ${r.readingDate}, ${by}, ${now}, ${now},
+        VALUES (${l.id}, ${body.month}, ${start}, ${r.currentReading}, ${used}, ${amount}, ${r.readingDate}, ${by}, ${now}, ${now}, ${replaced ? 1 : 0}, ${replaced?.oldFinal ?? null}, ${replaced?.newStart ?? null},
           ${photo?.photoUrl ?? null}, ${photo?.meterNumber ?? null}, ${photo?.reading ?? null}, ${photo && photo.verified !== null ? (photo.verified ? 1 : 0) : null}, ${photo?.confidence ?? null})`;
     }
     saved++;
@@ -142,8 +175,9 @@ export async function createElectricityInvoice(readingId: number, by: string, ba
   const tenant = await storage.getTenant(lease.tenantId);
   const shop = await storage.getShop(lease.shopId);
   const cfg = await billingSettings();
-  const rate = n(lease.electricityRatePerUnit);
+  const rate = rateFor(lease.electricityRatePerUnit, cfg);
   const units = n(m.consumption);
+  if (units > 0 && !(rate > 0)) throw new UserError(`Shop ${shop?.shopNumber ?? lease.shopId}: no electricity rate — set the standard rate first (Meter Readings → Automatic billing settings).`);
   const amount = r2(units * rate);
   if (amount <= 0) { await sql`UPDATE meter_readings SET invoice_id = 0, amount = 0 WHERE id = ${m.id}`; return { skipped: true as const, nothingToBill: true }; }
   if (!lease.receivableAccountId) throw new UserError(`Shop ${shop?.shopNumber ?? lease.shopId}: the lease has no receivable account set — set it on the lease first.`);
@@ -170,7 +204,7 @@ export async function createElectricityInvoice(readingId: number, by: string, ba
   const doc = await issueDocument(storage, {
     docType: "invoice", category: "tenancy", sourceId: Number(inv.id), customDocNumber: invoiceNumber,
     recipientName: tenant?.name ?? "Tenant", recipientEmail: tenant?.email ?? null, issueDate: prettyDate(issueIso),
-    lineItems: [{ label: `Shop ${shopNo} electricity — ${monthLabel(m.period_month)}`, detail: `Meter ${lease.meterNumber ?? ""} ${n(m.start_reading)} to ${n(m.end_reading)} = ${units} kWh × KES ${rate}`.replace("Meter  ", "Meter "), amount }],
+    lineItems: [{ label: `Shop ${shopNo} electricity — ${monthLabel(m.period_month)}`, detail: `Meter ${lease.meterNumber ?? ""} ${n(m.start_reading)} to ${Number(m.meter_replaced) ? `${n(m.old_meter_final)}, new meter ${n(m.new_meter_start)} to ` : ""}${n(m.end_reading)} = ${units} kWh × KES ${rate}`.replace("Meter  ", "Meter "), amount }],
     totalAmount: amount, amountPaid: 0, balance: amount,
     serviceLabel: "Tenancy (Electricity)",
     meterPhotoUrl: m.photo_url ?? null,
@@ -207,7 +241,9 @@ export async function runMeterAutoBilling(base = baseUrl()) {
     } catch (e: any) { out.errors.push(`water: ${e?.message ?? e}`); }
     finally { inFlight.delete("water-raise"); }
   }
-  const dueE = await sql`SELECT id FROM meter_readings WHERE invoice_id IS NULL AND COALESCE(updated_at, created_at) >= ${cfg.autoFrom} AND COALESCE(updated_at, created_at) <= ${cutoff} ORDER BY period_month, id` as any[];
+  // With no rate on the lease and no standard rate, readings wait and bill once a rate is set.
+  const dueE = await sql`SELECT m.id FROM meter_readings m JOIN tenancy_leases l ON l.id = m.lease_id WHERE m.invoice_id IS NULL AND (l.electricity_rate_per_unit > 0 OR ${cfg.electricityRate}::real > 0 OR m.consumption = 0)
+    AND COALESCE(m.updated_at, m.created_at) >= ${cfg.autoFrom} AND COALESCE(m.updated_at, m.created_at) <= ${cutoff} ORDER BY m.reading_date, m.id` as any[];
   for (const x of dueE) {
     const key = `elec-invoice-${x.id}`; // same lock as Tenants → Invoice now
     if (inFlight.has(key)) continue;
@@ -273,15 +309,16 @@ export function registerMeterReadingRoutes(app: Express) {
     res.json(rows.map((r) => ({ ...r, checks: r.checks.filter((x: any) => x.key !== "balance") })));
   });
 
-  app.get("/api/meter-reader/settings", ANY, async (_req, res) => {
+  app.get("/api/meter-reader/settings", ANY, async (req, res) => {
     const c = await billingSettings();
-    res.json({ delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
+    // The rate is for admins only: meter readers see units, never charges.
+    res.json({ ...((req as any).user?.isAdmin ? { electricityRate: c.electricityRate } : {}), delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
   });
   app.patch("/api/meter-reader/settings", ANY, async (req, res) => {
     try {
       if (!(req as any).user?.isAdmin) return res.status(403).json({ error: "Only an admin can change meter billing settings." });
       const b = z.object({ delayHours: z.number().int().min(0).max(720).optional(), electricityDueDays: z.number().int().min(0).max(90).optional(),
-        electricityIncomeAccountId: z.number().int().nullable().optional(), electricitySms: z.number().int().min(0).max(1).optional() }).parse(req.body);
+        electricityIncomeAccountId: z.number().int().nullable().optional(), electricitySms: z.number().int().min(0).max(1).optional(), electricityRate: z.number().min(0).max(10000).optional() }).parse(req.body);
       const patch: any = {};
       if (b.delayHours !== undefined) patch.meterBillDelayHours = b.delayHours;
       if (b.electricityDueDays !== undefined) patch.electricityDueDays = b.electricityDueDays;
@@ -293,9 +330,10 @@ export function registerMeterReadingRoutes(app: Express) {
         patch.electricityIncomeAccountId = b.electricityIncomeAccountId;
       }
       if (b.electricitySms !== undefined) patch.electricitySms = b.electricitySms;
+      if (b.electricityRate !== undefined) patch.electricityRate = b.electricityRate;
       await storage.updateSettings(patch);
       const c = await billingSettings();
-      res.json({ delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
+      res.json({ electricityRate: c.electricityRate, delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
     } catch (e) { fail(res, e); }
   });
   app.get("/api/meter-reader/income-accounts", ANY, async (_req, res) => {
@@ -342,12 +380,12 @@ export function registerMeterReadingRoutes(app: Express) {
     } catch (e) { fail(res, e); }
   });
 
-  // Electricity meters (tenant leases with an electricity rate) — units only.
+  // Electricity meters (tenant leases with a meter number or electricity rate) — units only.
   app.get("/api/meter-reader/electricity", M, async (req, res) => {
     const month = String(req.query.month ?? "");
     if (!isMonth(month)) return res.status(400).json({ error: "Choose a month." });
-    res.json((await electricityRows(month)).map((r) => ({ id: r.leaseId, name: r.name, ref: r.ref, location: null, meterNumber: r.meterNumber, previousReading: r.previousReading, needsStart: r.needsStart, laterMonth: r.laterMonth,
-      reading: r.reading ? { ...r.reading, awaitingStaff: false } : null })));
+    res.json((await electricityRows(month)).map((r) => ({ id: r.leaseId, name: r.name, ref: r.ref, location: null, meterNumber: r.meterNumber, previousReading: r.previousReading, needsStart: r.needsStart, laterMonth: r.laterMonth, lastReadingDate: r.lastReadingDate,
+      rateMissing: r.rateMissing, reading: r.reading, history: r.history })));
   });
   app.put("/api/meter-reader/electricity", M, async (req, res) => {
     try {
@@ -356,7 +394,7 @@ export function registerMeterReadingRoutes(app: Express) {
       if (out.saved > 0) {
         const rows = await sql`SELECT t.name, s.shop_number, l.id AS lease_id, m.start_reading, m.end_reading, m.consumption, m.reading_date FROM meter_readings m JOIN tenancy_leases l ON l.id = m.lease_id
           JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id WHERE m.recorded_by = ${who(req)} AND m.updated_at >= ${since} ORDER BY t.name` as any[];
-        void readingsAlert("tenants", "Electricity", rows.map((x) => `${x.name} (Shop ${x.shop_number ?? x.lease_id}): ${n(x.start_reading)} → ${n(x.end_reading)} = ${n(x.consumption)} units (read ${x.reading_date})`), req, "/tenants");
+        void readingsAlert("tenants", "Electricity", rows.map((x) => `${x.name} (Shop ${x.shop_number ?? x.lease_id}): ${n(x.start_reading)} → ${n(x.end_reading)} = ${n(x.consumption)} units (read ${x.reading_date})`), req, "/tenants/readings");
       }
       res.json(out);
     } catch (e) { fail(res, e); }
@@ -381,12 +419,21 @@ export function registerMeterReadingRoutes(app: Express) {
   app.put("/api/tenants/electricity-readings", requireModule("tenants"), async (req, res) => {
     try { res.json(await saveElectricityReadings(req.body, who(req))); } catch (e) { fail(res, e); }
   });
+  app.post("/api/tenants/electricity-readings/scan", requireModule("tenants"), async (req, res) => {
+    try {
+      const b = z.object({ imageBase64: z.string().min(100), mimeType: z.enum(["image/jpeg", "image/png"]), targetId: z.number().int().nullable().optional() }).parse(req.body);
+      res.json(await scanMeterPhoto({ kind: "electricity", imageBase64: b.imageBase64, mimeType: b.mimeType, targetId: b.targetId ?? null }));
+    } catch (e: any) {
+      if (e instanceof UploadValidationError) return res.status(400).json({ error: e.message });
+      fail(res, e);
+    }
+  });
   app.delete("/api/tenants/electricity-readings/:id", requireModule("tenants"), async (req, res) => {
     const [m] = await sql`SELECT m.*, i.status AS invoice_status FROM meter_readings m LEFT JOIN rent_invoices i ON i.id = m.invoice_id WHERE m.id = ${Number(req.params.id)}` as any[];
     if (!m) return res.status(404).json({ error: "Reading not found" });
     if (m.invoice_id && Number(m.invoice_id) > 0 && m.invoice_status !== "cancelled") return res.status(409).json({ error: "This reading has been invoiced. Cancel the invoice first." });
-    const [later] = await sql`SELECT 1 FROM meter_readings WHERE lease_id = ${m.lease_id} AND period_month > ${m.period_month} LIMIT 1` as any[];
-    if (later) return res.status(409).json({ error: "A later month's reading exists, so this one can't be removed." });
+    const [later] = await sql`SELECT 1 FROM meter_readings WHERE lease_id = ${m.lease_id} AND id <> ${m.id} AND (reading_date > ${m.reading_date} OR (reading_date = ${m.reading_date} AND id > ${m.id})) LIMIT 1` as any[];
+    if (later) return res.status(409).json({ error: "A later reading exists, so this one can't be removed." });
     await sql`DELETE FROM meter_readings WHERE id = ${m.id}`;
     res.json({ ok: true });
   });

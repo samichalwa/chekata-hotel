@@ -1,9 +1,10 @@
 // Meter Readings — for meter readers. Water meters (metered water customers) and electricity meters (tenant
-// leases with an electricity rate). Units only: no tariffs, charges or balances are shown here. Saved readings
+// leases with a meter number or electricity rate). Both follow the same rules. Units only: no tariffs, charges or
+// balances are shown here; Tenants → Electricity readings uses the same sheet with amounts and invoicing. Saved readings
 // are billed by the system automatically once the review window (Settings below, admin only) has passed.
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Gauge, Droplets, Zap, Save, Camera, ScanLine, ImageIcon, Settings2, Clock, CheckCircle2, Wallet, Send } from "lucide-react";
+import { Gauge, Droplets, Zap, Save, Camera, ScanLine, ImageIcon, Settings2, Clock, CheckCircle2, Wallet, Send, Receipt, Trash2 } from "lucide-react";
 import { PaymentSmsPaste } from "@/components/payment-sms-paste";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,21 +19,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
-import { todayISO } from "@/lib/format";
+import { formatKES, todayISO } from "@/lib/format";
 import { monthLabel } from "@shared/water-billing";
 import { photoToJpeg, defaultReadDate, CheckList, type Check } from "@/components/metered-water";
 
 type Kind = "water" | "electricity";
 type Row = {
   id: number; name: string; ref: string; location: string | null; meterNumber: string | null; previousReading: number | null; needsStart: boolean; laterMonth: string | null; lastReadingDate?: string | null;
-  history?: { id: number; readingDate: string; currentReading: number; consumption: number; meterReplaced: boolean; invoiced: boolean; invoiceNumber: string | null; awaitingStaff: boolean; autoBillAt: number | null }[];
+  rate?: number; rateMissing?: boolean;
+  history?: { id: number; readingDate: string; currentReading: number; consumption: number; meterReplaced: boolean; invoiced: boolean; invoiceNumber: string | null; awaitingStaff: boolean; nothingToBill?: boolean; autoBillAt: number | null }[];
   reading: null | {
     id: number; currentReading: number; startReading?: number; consumption: number; readingDate: string; meterReplaced?: boolean; oldMeterFinal?: number | null; newMeterStart?: number | null;
     invoiced: boolean; invoiceNumber: string | null; invoiceStatus: string | null; awaitingStaff: boolean; nothingToBill?: boolean; autoBillAt: number | null;
     photoUrl: string | null; photoReading: number | null; photoMeterVerified: number | null;
   };
 };
-type ReaderSettings = { delayHours: number; autoFrom: number | null; electricityDueDays: number; electricityIncomeAccountId: number | null; electricitySms: number; visionReady: boolean };
+type ReaderSettings = { delayHours: number; autoFrom: number | null; electricityDueDays: number; electricityIncomeAccountId: number | null; electricitySms: number; electricityRate?: number; visionReady: boolean };
 type ScanResult = { status: string; message: string; photoUrl: string; token: string | null; detected: { meterNumber: string | null; reading: number | null; confidence: string; notes?: string | null }; customer: { id: number; name: string; accountNo: string; meterNumber: string | null } | null };
 type Draft = { current: string; start: string; replaced: boolean; oldFinal: string; newStart: string; photo?: { token: string; url: string; reading: number | null; verified: boolean | null } | null };
 
@@ -58,7 +60,7 @@ export default function MeterReadingsPage() {
         <div>
           <h1 className="text-xl font-semibold" data-testid="text-page-title">Meter Readings</h1>
           <p className="text-sm text-muted-foreground max-w-2xl">
-            Water meters can be read any time, even more than once a month; electricity meters once a month. Each saved reading is billed automatically
+            Water and electricity meters can be read any time, even more than once a month. Each saved reading is billed automatically
             {settings ? (settings.delayHours ? ` ${settings.delayHours} hour${settings.delayHours === 1 ? "" : "s"} after saving` : " shortly after saving") : " after a review window"}, so a mistake can be corrected before then.
           </p>
         </div>
@@ -78,15 +80,16 @@ export default function MeterReadingsPage() {
   );
 }
 
-function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings }) {
+/** The reading sheet. `office` = Tenants → Electricity readings: same sheet, plus amounts, invoicing and removing. */
+export function ReaderSheet({ kind, settings, office = false }: { kind: Kind; settings?: ReaderSettings; office?: boolean }) {
   const { toast } = useToast();
   const [month, setMonth] = useState(thisMonth());
   const [readingDate, setReadingDate] = useState(todayISO());
   useEffect(() => { setReadingDate(defaultReadDate(month)); }, [month]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [errors, setErrors] = useState<Record<number, string>>({});
-  const key = `/api/meter-reader/${kind}`;
-  const { data: rows = [], isLoading, error } = useQuery<Row[]>({ queryKey: [key, month], queryFn: async () => (await apiRequest("GET", `${key}?month=${month}`)).json(), enabled: /^\d{4}-\d{2}$/.test(month) });
+  const key = office ? "/api/tenants/electricity-readings" : `/api/meter-reader/${kind}`;
+  const { data: rows = [], isLoading, error } = useQuery<Row[]>({ queryKey: [key, month], queryFn: async () => { const x = await (await apiRequest("GET", `${key}?month=${month}`)).json(); return office ? x.map((r: any) => ({ ...r, id: r.leaseId, location: null })) : x; }, enabled: /^\d{4}-\d{2}$/.test(month) });
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [scanFor, setScanFor] = useState<number | null>(null);
   const [scan, setScan] = useState<{ busy: boolean; preview?: string; result?: ScanResult; error?: string; forId: number | null } | null>(null);
@@ -96,12 +99,12 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
   useEffect(() => {
     const d: Record<number, Draft> = {};
     for (const r of rows) d[r.id] = r.reading
-      ? { current: String(r.reading.currentReading), start: r.reading.startReading === undefined ? "" : String(r.reading.startReading), replaced: !!r.reading.meterReplaced, oldFinal: r.reading.oldMeterFinal == null ? "" : String(r.reading.oldMeterFinal), newStart: r.reading.newMeterStart == null ? "0" : String(r.reading.newMeterStart) }
+      ? { current: String(r.reading.currentReading), start: r.reading.startReading === undefined || !r.needsStart ? "" : String(r.reading.startReading), replaced: !!r.reading.meterReplaced, oldFinal: r.reading.oldMeterFinal == null ? "" : String(r.reading.oldMeterFinal), newStart: r.reading.newMeterStart == null ? "0" : String(r.reading.newMeterStart) }
       : { current: "", start: "", replaced: false, oldFinal: "", newStart: "0" };
     setDrafts(d); setErrors({});
   }, [rows]);
 
-  const locked = (r: Row) => !!r.reading?.invoiced || !!r.laterMonth || !!r.reading?.awaitingStaff;
+  const locked = (r: Row) => !!r.reading?.invoiced || !!r.laterMonth || (!office && !!r.reading?.awaitingStaff);
   // Electricity: the first reading for a meter also needs its start reading (no previous month to carry forward).
   const prevOf = (r: Row, d: Draft) => r.previousReading ?? (d.start === "" ? null : Number(d.start));
   const firstReading = (r: Row) => kind === "electricity" && r.needsStart;
@@ -116,33 +119,50 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
       if (cur < ns) return { used: null, error: "Below the new meter's start" };
       return { used: (oldF - prev) + (cur - ns), error: null };
     }
-    if (cur < prev) return { used: null, error: kind === "water" ? `Lower than last reading (${prev}). Tick "Meter replaced" if it was changed or reset.` : `Lower than last reading (${prev}). If the meter was replaced, tell the Tenants office.` };
+    if (cur < prev) return { used: null, error: `Lower than last reading (${prev}). Tick "Meter replaced" if it was changed or reset.` };
     return { used: cur - prev, error: null };
   };
   const changed = rows.filter((r) => {
     if (locked(r)) return false;
     const d = drafts[r.id]; if (!d || d.current === "") return false;
     if (!r.reading) return true;
-    return !!d.photo || Number(d.current) !== r.reading.currentReading || !!d.replaced !== !!r.reading.meterReplaced
+    return !!d.photo || Number(d.current) !== r.reading.currentReading || (firstReading(r) && Number(d.start) !== r.reading.startReading) || !!d.replaced !== !!r.reading.meterReplaced
       || (d.replaced && (Number(d.oldFinal) !== r.reading.oldMeterFinal || Number(d.newStart) !== r.reading.newMeterStart));
   });
   const blocking = changed.some((r) => preview(r)?.error);
   const set = (id: number, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
+  const refresh = () => { for (const k of [key, "/api/water-billing/readings", "/api/tenants/electricity-readings", "/api/meter-reader/electricity", "/api/rent-invoices", "/api/tenants/overview"]) queryClient.invalidateQueries({ queryKey: [k] }); };
+  // Office: invoice saved readings now instead of waiting for the review window.
+  const [confirm, setConfirm] = useState<Row[] | null>(null);
+  const [removing, setRemoving] = useState<Row | null>(null);
+  const toBill = rows.filter((r) => office && r.reading && !r.laterMonth && !r.rateMissing && r.reading.consumption > 0);
+  const invoice = useMutation({
+    mutationFn: async (list: Row[]) => {
+      const done: any[] = [], failed: string[] = [];
+      for (const r of list) try { done.push(await (await apiRequest("POST", `${key}/${r.reading!.id}/invoice`, {})).json()); } catch (e) { failed.push(`${r.name}: ${errMsg(e)}`); }
+      return { done, failed };
+    },
+    onSuccess: ({ done, failed }) => { refresh(); setConfirm(null); toast({ title: `${done.length} electricity invoice${done.length === 1 ? "" : "s"} raised`, description: failed.length ? failed.join(" · ") : done.map((d) => d.invoiceNumber).join(", "), variant: failed.length ? "destructive" : undefined }); },
+  });
+  const remove = useMutation({
+    mutationFn: async (id: number) => apiRequest("DELETE", `${key}/${id}`),
+    onSuccess: () => { refresh(); setRemoving(null); toast({ title: "Reading removed" }); },
+    onError: (e) => toast({ title: "Couldn't remove", description: errMsg(e), variant: "destructive" }),
+  });
   const save = useMutation({
     mutationFn: async () => {
       const readings = changed.map((r) => {
         const d = drafts[r.id];
         return kind === "water"
           ? { customerId: r.id, currentReading: Number(d.current), readingDate, meterReplaced: d.replaced, oldMeterFinal: d.replaced ? Number(d.oldFinal || 0) : null, newMeterStart: d.replaced ? Number(d.newStart || 0) : null, photoToken: d.photo?.token ?? null }
-          : { leaseId: r.id, currentReading: Number(d.current), startReading: d.start === "" ? null : Number(d.start), readingDate, photoToken: d.photo?.token ?? null };
+          : { leaseId: r.id, currentReading: Number(d.current), startReading: d.start === "" ? null : Number(d.start), readingDate, meterReplaced: d.replaced, oldMeterFinal: d.replaced ? Number(d.oldFinal || 0) : null, newMeterStart: d.replaced ? Number(d.newStart || 0) : null, photoToken: d.photo?.token ?? null };
       });
       return (await apiRequest("PUT", key, { month, readings })).json();
     },
     onSuccess: (r: any) => {
       const e: Record<number, string> = {}; for (const x of r.errors ?? []) e[x.customerId ?? x.leaseId] = x.error; setErrors(e);
-      queryClient.invalidateQueries({ queryKey: [key] });
-      queryClient.invalidateQueries({ queryKey: ["/api/water-billing/readings"] });
+      refresh();
       toast({ title: `${r.saved} reading${r.saved === 1 ? "" : "s"} saved`, description: r.errors?.length ? `${r.errors.length} could not be saved — see the highlighted rows.` : "They will be billed automatically after the review window.", variant: r.errors?.length ? "destructive" : undefined });
     },
     onError: (e) => toast({ title: "Couldn't save readings", description: errMsg(e), variant: "destructive" }),
@@ -156,7 +176,7 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
     try {
       const jpeg = await photoToJpeg(file);
       setScan({ busy: true, preview: jpeg, forId });
-      const result: ScanResult = await (await apiRequest("POST", "/api/meter-reader/scan", { kind, imageBase64: jpeg, mimeType: "image/jpeg", targetId: forId })).json();
+      const result: ScanResult = await (await apiRequest("POST", office ? `${key}/scan` : "/api/meter-reader/scan", { kind, imageBase64: jpeg, mimeType: "image/jpeg", targetId: forId })).json();
       if (result.status === "photo_only" && result.token && forId !== null) {
         set(forId, { photo: { token: result.token, url: result.photoUrl, reading: null, verified: null } });
         setScan(null);
@@ -181,9 +201,10 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
     const x = r.reading;
     if (x?.invoiced) return <Badge variant="secondary" className="gap-1"><CheckCircle2 className="h-3 w-3" />Billed {x.invoiceNumber}</Badge>;
     if (r.laterMonth) return <Badge variant="outline">Locked — {monthLabel(r.laterMonth)} read</Badge>;
-    if (!x) return null;
-    if (x.awaitingStaff) return <Badge variant="outline">Bill cancelled — office to re-bill</Badge>;
+    if (!x) return office && r.rateMissing ? <Badge variant="outline" data-testid={`badge-no-rate-${r.id}`}>No electricity rate set</Badge> : null;
+    if (x.awaitingStaff) return <Badge variant="outline">{office ? "Invoice cancelled — raise again" : "Bill cancelled — office to re-bill"}</Badge>;
     if (x.nothingToBill) return <Badge variant="outline">No units used</Badge>;
+    if (r.rateMissing) return <Badge variant="outline" data-testid={`badge-no-rate-${r.id}`}>{office ? "Saved · set the electricity rate to bill" : "Saved · office to set the rate"}</Badge>;
     if (x.autoBillAt) return <Badge variant="outline" className="gap-1" data-testid={`badge-autobill-${kind}-${r.id}`}><Clock className="h-3 w-3" />Saved · bills {x.autoBillAt <= Date.now() ? "shortly" : when(x.autoBillAt)}</Badge>;
     return <Badge variant="outline">Saved · office to bill</Badge>;
   };
@@ -196,11 +217,12 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
         <div className="flex-1" />
         {vision && <Button variant="outline" onClick={() => openCamera(null)} disabled={!rows.length} data-testid={`button-scan-${kind}`}><ScanLine className="h-4 w-4 mr-1" />Scan a meter</Button>}
         <Button disabled={!changed.length || blocking || save.isPending} onClick={() => save.mutate()} data-testid={`button-save-${kind}`}><Save className="h-4 w-4 mr-1" />{save.isPending ? "Saving…" : `Save readings${changed.length ? ` (${changed.length})` : ""}`}</Button>
+        {office && <Button variant="outline" disabled={!toBill.length || changed.length > 0 || invoice.isPending} onClick={() => setConfirm(toBill)} data-testid="button-raise-electricity"><Receipt className="h-4 w-4 mr-1" />Raise invoices{toBill.length ? ` (${toBill.length})` : ""}</Button>}
       </Card>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onPhoto(e.target.files?.[0])} data-testid={`input-photo-${kind}`} />
       {error ? <Card className="p-6 text-sm text-destructive">{errMsg(error)}</Card> : isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card> : rows.length === 0 ? (
         <Card className="p-8 text-center text-sm text-muted-foreground" data-testid={`empty-${kind}`}>
-          {kind === "water" ? "No metered water customers yet. They are added in Water Sales → Metered customers." : "No electricity meters yet. A tenant appears here when their lease has an electricity rate per unit (Tenants → Leases)."}
+          {kind === "water" ? "No metered water customers yet. They are added in Water Sales → Metered customers." : "No electricity meters yet. A tenant appears here when their lease has an electricity meter number (Tenants → Leases)."}
         </Card>
       ) : (
         <div className="space-y-2">
@@ -208,7 +230,7 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
             const d = drafts[r.id] ?? { current: "", start: "", replaced: false, oldFinal: "", newStart: "0" };
             const p = preview(r); const lk = locked(r);
             const err = errors[r.id] || p?.error;
-            const showStart = kind === "electricity" && r.needsStart && !lk;
+            const showStart = firstReading(r) && !lk;
             return (
               <Card key={r.id} className={`p-3 ${err ? "border-destructive" : ""}`} data-testid={`row-${kind}-${r.id}`}>
                 <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,0.6fr)_minmax(0,1fr)] md:items-center">
@@ -234,13 +256,14 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
                     </div>
                   </div>
                   <div className="text-sm">
-                    {p?.used != null ? <div className="tabular-nums" data-testid={`text-used-${kind}-${r.id}`}><span className="font-medium">{fmtUnits(p.used, kind)}</span> used</div> : r.reading ? null : <span className="text-muted-foreground text-xs">{r.laterMonth ? null : r.history?.length ? "Enter the next reading when read again" : r.lastReadingDate ? `Last read ${shortDate(r.lastReadingDate)}` : "Not read yet"}</span>}
+                    {p?.used != null ? <div className="tabular-nums" data-testid={`text-used-${kind}-${r.id}`}><span className="font-medium">{fmtUnits(p.used, kind)}</span> used{office && !r.rateMissing && <div className="text-muted-foreground">{formatKES(p.used * (r.rate ?? 0))}</div>}</div> : r.reading ? null : <span className="text-muted-foreground text-xs">{r.laterMonth ? null : r.history?.length ? "Enter the next reading when read again" : r.lastReadingDate ? `Last read ${shortDate(r.lastReadingDate)}` : "Not read yet"}</span>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
                     {statusBadge(r)}
-                    {kind === "water" && !lk && (
+                    {!lk && (
                       <label className="flex items-center gap-1.5 text-xs cursor-pointer"><Checkbox checked={d.replaced} onCheckedChange={(v) => set(r.id, { replaced: !!v })} data-testid={`check-replaced-${r.id}`} />Meter replaced</label>
                     )}
+                    {office && r.reading && !r.laterMonth && <Button size="icon" variant="ghost" title="Remove reading" aria-label={`Remove ${r.name}'s reading`} onClick={() => setRemoving(r)} data-testid={`button-delete-reading-${r.reading.id}`}><Trash2 className="h-4 w-4" /></Button>}
                   </div>
                 </div>
                 {d.replaced && !lk && (
@@ -272,7 +295,7 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
                         <span className="w-14 text-muted-foreground">{shortDate(h.readingDate)}</span>
                         <span>Reading {h.currentReading}</span>
                         <span>{fmtUnits(h.consumption, kind)} used{h.meterReplaced ? " (meter replaced)" : ""}</span>
-                        <span className="text-muted-foreground">{h.invoiced ? `Billed ${h.invoiceNumber}` : h.awaitingStaff ? "Bill cancelled" : h.autoBillAt ? `Bills ${h.autoBillAt <= Date.now() ? "shortly" : when(h.autoBillAt)}` : "Not billed"}</span>
+                        <span className="text-muted-foreground">{h.invoiced ? `Billed ${h.invoiceNumber}` : h.awaitingStaff ? "Bill cancelled" : h.nothingToBill ? "No units used" : h.autoBillAt ? `Bills ${h.autoBillAt <= Date.now() ? "shortly" : when(h.autoBillAt)}` : "Not billed"}</span>
                       </div>
                     ))}
                   </div>
@@ -283,6 +306,22 @@ function ReaderSheet({ kind, settings }: { kind: Kind; settings?: ReaderSettings
           })}
         </div>
       )}
+      <Dialog open={!!confirm} onOpenChange={(o) => { if (!o && !invoice.isPending) setConfirm(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Raise {confirm?.length} electricity invoice{confirm?.length === 1 ? "" : "s"}?</DialogTitle>
+            <DialogDescription>Each tenant gets a PDF invoice by email{settings?.electricitySms ? " and an SMS with the amount and a link to the PDF" : ""}.</DialogDescription></DialogHeader>
+          <div className="space-y-1 text-sm">
+            {confirm?.map((r) => <div key={r.id} className="flex justify-between gap-3"><span className="min-w-0">{r.ref} · {r.name}<span className="text-muted-foreground"> · {fmtUnits(r.reading!.consumption, kind)}</span></span><span className="tabular-nums font-medium">{formatKES(r.reading!.consumption * (r.rate ?? 0))}</span></div>)}
+          </div>
+          <DialogFooter><Button variant="outline" disabled={invoice.isPending} onClick={() => setConfirm(null)}>Cancel</Button><Button disabled={invoice.isPending} onClick={() => invoice.mutate(confirm!)} data-testid="button-confirm-raise-electricity">{invoice.isPending ? "Raising…" : "Raise and send"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!removing} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Remove this reading?</DialogTitle><DialogDescription>{removing?.name}: {removing?.reading?.currentReading}, read {removing?.reading && shortDate(removing.reading.readingDate)}.</DialogDescription></DialogHeader>
+          <DialogFooter><Button variant="outline" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(removing!.reading!.id)} data-testid="button-confirm-delete-reading">Remove</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!scan} onOpenChange={(o) => { if (!o && !scan?.busy) setScan(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{scan?.busy ? "Reading the photo…" : scan?.result?.status === "matched" || scan?.result?.status === "unverified" ? "Check the reading" : "Photo not used"}</DialogTitle>
@@ -317,11 +356,12 @@ function BillingSettingsCard({ settings }: { settings: ReaderSettings }) {
   const [due, setDue] = useState(String(settings.electricityDueDays));
   const [acct, setAcct] = useState<string>(settings.electricityIncomeAccountId ? String(settings.electricityIncomeAccountId) : "lease");
   const [sms, setSms] = useState(settings.electricitySms !== 0);
+  const [rate, setRate] = useState(String(settings.electricityRate ?? 0));
   const { data: accounts = [] } = useQuery<{ id: number; code: string; name: string }[]>({ queryKey: ["/api/meter-reader/income-accounts"] });
-  useEffect(() => { setDelay(String(settings.delayHours)); setDue(String(settings.electricityDueDays)); setAcct(settings.electricityIncomeAccountId ? String(settings.electricityIncomeAccountId) : "lease"); setSms(settings.electricitySms !== 0); }, [settings]);
+  useEffect(() => { setDelay(String(settings.delayHours)); setDue(String(settings.electricityDueDays)); setAcct(settings.electricityIncomeAccountId ? String(settings.electricityIncomeAccountId) : "lease"); setSms(settings.electricitySms !== 0); setRate(String(settings.electricityRate ?? 0)); }, [settings]);
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PATCH", "/api/meter-reader/settings", { delayHours: Number(delay), electricityDueDays: Number(due), electricityIncomeAccountId: acct === "lease" ? null : Number(acct), electricitySms: sms ? 1 : 0 })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/settings"] }); queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/water"] }); queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/electricity"] }); toast({ title: "Meter billing settings saved" }); },
+    mutationFn: async () => (await apiRequest("PATCH", "/api/meter-reader/settings", { delayHours: Number(delay), electricityDueDays: Number(due), electricityIncomeAccountId: acct === "lease" ? null : Number(acct), electricitySms: sms ? 1 : 0, electricityRate: Number(rate) })).json(),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/settings"] }); queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/water"] }); queryClient.invalidateQueries({ queryKey: ["/api/meter-reader/electricity"] }); queryClient.invalidateQueries({ queryKey: ["/api/tenants/electricity-readings"] }); toast({ title: "Meter billing settings saved" }); },
     onError: (e) => toast({ title: "Couldn't save", description: errMsg(e), variant: "destructive" }),
   });
   const run = useMutation({
@@ -332,13 +372,15 @@ function BillingSettingsCard({ settings }: { settings: ReaderSettings }) {
     },
     onError: (e) => toast({ title: "Couldn't run billing", description: errMsg(e), variant: "destructive" }),
   });
-  const delayOk = /^\d+$/.test(delay) && Number(delay) <= 720; const dueOk = /^\d+$/.test(due) && Number(due) <= 90;
+  const delayOk = /^\d+$/.test(delay) && Number(delay) <= 720; const dueOk = /^\d+$/.test(due) && Number(due) <= 90; const rateOk = /^\d+(\.\d+)?$/.test(rate) && Number(rate) <= 10000;
   return (
     <Card className="p-4 space-y-4" data-testid="card-meter-billing-settings">
       <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">Automatic billing settings</h2><Badge variant="outline">Admin only</Badge></div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5"><Label htmlFor="mr-delay">Review window (hours)</Label><Input id="mr-delay" type="number" min="0" max="720" value={delay} onChange={(e) => setDelay(e.target.value)} data-testid="input-review-hours" />
           <p className="text-xs text-muted-foreground">Time after a reading is saved before it bills. 0 = bill at the next run (every 15 minutes).</p></div>
+        <div className="space-y-1.5"><Label htmlFor="mr-rate">Electricity rate (KES per kWh)</Label><Input id="mr-rate" type="number" min="0" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} data-testid="input-electricity-rate" />
+          <p className="text-xs text-muted-foreground">Used for every shop, unless its lease has its own rate.</p></div>
         <div className="space-y-1.5"><Label htmlFor="mr-due">Electricity due (days)</Label><Input id="mr-due" type="number" min="0" max="90" value={due} onChange={(e) => setDue(e.target.value)} data-testid="input-electricity-due-days" />
           <p className="text-xs text-muted-foreground">Water bills use the due days in Water Sales → Tariffs.</p></div>
         <div className="space-y-1.5"><Label>Electricity income account</Label>
@@ -348,10 +390,11 @@ function BillingSettingsCard({ settings }: { settings: ReaderSettings }) {
           <p className="text-xs text-muted-foreground">The PDF invoice is always emailed when the tenant has an email address.</p></div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={!delayOk || !dueOk || save.isPending} onClick={() => save.mutate()} data-testid="button-save-meter-settings">{save.isPending ? "Saving…" : "Save settings"}</Button>
+        <Button disabled={!delayOk || !dueOk || !rateOk || save.isPending} onClick={() => save.mutate()} data-testid="button-save-meter-settings">{save.isPending ? "Saving…" : "Save settings"}</Button>
         <Button variant="outline" disabled={run.isPending} onClick={() => run.mutate()} data-testid="button-run-auto-billing">{run.isPending ? "Billing…" : "Bill due readings now"}</Button>
       </div>
       {(!delayOk || !dueOk) && <p className="text-xs text-destructive">Use whole numbers: review window 0–720 hours, due days 0–90.</p>}
+      {!rateOk && <p className="text-xs text-destructive">Enter the electricity rate as a number, e.g. 32.</p>}
     </Card>
   );
 }

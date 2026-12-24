@@ -24,7 +24,8 @@ import { formatKES, todayISO, titleCase } from "@/lib/format";
 import { fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { ShpmsTab } from "./shpms-link";
 import type { JSX } from "react";
-import type { Shop, Tenant, TenancyLease, MeterReading, RentInvoice, ChartOfAccount, BankAccount } from "@shared/schema";
+import { ReaderSheet } from "@/pages/meter-readings";
+import type { Shop, Tenant, TenancyLease, RentInvoice, ChartOfAccount, BankAccount } from "@shared/schema";
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -407,12 +408,12 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
                 <FormItem><FormLabel>Monthly rent (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} disabled={linked} data-testid="input-lease-rent" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="electricityRatePerUnit" render={({ field }) => (
-                <FormItem><FormLabel>Electricity rate (KES/unit)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-lease-electricity-rate" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Electricity rate (KES/unit)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-lease-electricity-rate" /></FormControl><FormDescription>Leave 0 to use the standard rate (Meter Readings → Automatic billing settings).</FormDescription><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="meterNumber" render={({ field }) => (
               <FormItem><FormLabel>Electricity meter number (optional)</FormLabel><FormControl><Input placeholder="e.g. 14251234567" {...field} value={field.value ?? ""} data-testid="input-lease-meter-number" /></FormControl>
-                <FormDescription>Shown to meter readers, and used to match meter photos to this shop. Leases with an electricity rate appear in Meter Readings.</FormDescription><FormMessage /></FormItem>
+                <FormDescription>Shown to meter readers, and used to match meter photos to this shop. Leases with a meter number appear in Meter Readings.</FormDescription><FormMessage /></FormItem>
             )} />
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
               <FormField control={form.control} name="leaseStart" render={({ field }) => (
@@ -519,7 +520,7 @@ function LeasesTab() {
                     <TableCell className="font-medium whitespace-nowrap">{shopName(l.shopId)}{l.shpmsLeaseId ? <Badge variant="outline" className="ml-2" data-testid={`badge-lease-shpms-${l.id}`}>SHPMS</Badge> : null}</TableCell>
                     <TableCell>{tenantName(l.tenantId)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.monthlyRent)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatKES(l.electricityRatePerUnit)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.electricityRatePerUnit > 0 ? formatKES(l.electricityRatePerUnit) : l.meterNumber ? "Standard" : "—"}</TableCell>
                     <TableCell>{l.leaseStart}</TableCell>
                     <TableCell>{l.dueDayOfMonth}</TableCell>
                     <TableCell><Badge variant={l.status === "active" ? "secondary" : "outline"}>{titleCase(l.status)}</Badge></TableCell>
@@ -548,165 +549,14 @@ function LeasesTab() {
   );
 }
 
-// ================= Meter Readings =================
-const meterReadingFormSchema = z.object({
-  leaseId: z.coerce.number().min(1, "Lease is required"),
-  periodMonth: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM"),
-  startReading: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
-  endReading: z.coerce.number().min(0),
-  readingDate: z.string().min(1, "Reading date is required"),
-});
-
-function MeterReadingFormDialog({ trigger }: { trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const { data: leases = [] } = useQuery<TenancyLease[]>({ queryKey: ["/api/tenancy-leases"] });
-  const { data: shops = [] } = useQuery<Shop[]>({ queryKey: ["/api/shops"] });
-  const form = useForm<z.input<typeof meterReadingFormSchema>, any, z.output<typeof meterReadingFormSchema>>({
-    resolver: zodResolver(meterReadingFormSchema),
-    defaultValues: { leaseId: 0, periodMonth: todayISO().slice(0, 7), startReading: "", endReading: 0, readingDate: todayISO() },
-  });
-  const mutation = useMutation({
-    mutationFn: (values: z.infer<typeof meterReadingFormSchema>) => apiRequest("POST", "/api/meter-readings", { ...values, startReading: values.startReading === "" || values.startReading === undefined ? null : values.startReading }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/tenants/electricity-readings"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/meter-readings"] });
-      toast({ title: "Meter reading recorded", description: "It will be invoiced automatically after the review window." });
-      setOpen(false); form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  const shopName = (id: number) => shops.find((s) => s.id === id)?.shopNumber ?? `#${id}`;
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Record meter reading</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <FormField control={form.control} name="leaseId" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Lease</FormLabel>
-                <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
-                  <FormControl><SelectTrigger data-testid="select-reading-lease"><SelectValue placeholder="Select lease" /></SelectTrigger></FormControl>
-                  <SelectContent>{leases.filter((l) => l.status === "active").map((l) => <SelectItem key={l.id} value={String(l.id)}>{shopName(l.shopId)}</SelectItem>)}</SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="periodMonth" render={({ field }) => (
-                <FormItem><FormLabel>Period (YYYY-MM)</FormLabel><FormControl><Input placeholder="2026-09" {...field} data-testid="input-reading-period" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="readingDate" render={({ field }) => (
-                <FormItem><FormLabel>Reading date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-reading-date" /></FormControl><FormMessage /></FormItem>
-              )} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="startReading" render={({ field }) => (
-                <FormItem><FormLabel>Start reading (first reading only)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-reading-start" /></FormControl><FormDescription>Later months carry the previous reading forward.</FormDescription><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="endReading" render={({ field }) => (
-                <FormItem><FormLabel>Current reading</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-reading-end" /></FormControl><FormMessage /></FormItem>
-              )} />
-            </div>
-            <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending} data-testid="button-save-reading">{mutation.isPending ? "Saving..." : "Record reading"}</Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-type ElecRow = { leaseId: number; name: string; ref: string; meterNumber: string | null; previousReading: number | null; laterMonth: string | null;
-  reading: null | { id: number; currentReading: number; startReading: number; consumption: number; readingDate: string; recordedBy: string; autoBillAt: number | null; invoiced: boolean; invoiceNumber: string | null; invoiceStatus: string | null; nothingToBill: boolean; photoUrl: string | null } };
-
+// ================= Electricity readings =================
+/** Same reading sheet as Meter Readings, with amounts and invoicing for the office. */
 function MeterReadingsTab() {
-  const { toast } = useToast();
-  const [month, setMonth] = useState(todayISO().slice(0, 7));
-  const { data: rows = [], isLoading } = useQuery<ElecRow[]>({ queryKey: ["/api/tenants/electricity-readings", month], queryFn: async () => (await apiRequest("GET", `/api/tenants/electricity-readings?month=${month}`)).json(), enabled: /^\d{4}-\d{2}$/.test(month) });
-  const { data: leases = [] } = useQuery<TenancyLease[]>({ queryKey: ["/api/tenancy-leases"] });
-  const lease = (id: number) => leases.find((l) => l.id === id);
-  const refresh = () => { for (const k of ["/api/tenants/electricity-readings", "/api/rent-invoices", "/api/meter-readings", "/api/meter-reader/electricity"]) queryClient.invalidateQueries({ queryKey: [k] }); };
-  const invoiceNow = useMutation({
-    mutationFn: async (id: number) => (await apiRequest("POST", `/api/tenants/electricity-readings/${id}/invoice`, {})).json(),
-    onSuccess: (r: any) => { refresh(); toast({ title: `Electricity invoice ${r.invoiceNumber} raised`, description: `${formatKES(r.amount)} — emailed${r.sms === "sent" ? " and sent by SMS" : ""}.` }); },
-    onError: (e: Error) => toast({ title: "Couldn't invoice", description: extractErrorMessage(e.message), variant: "destructive" }),
-  });
-  const remove = useMutation({
-    mutationFn: async (id: number) => apiRequest("DELETE", `/api/tenants/electricity-readings/${id}`),
-    onSuccess: () => { refresh(); toast({ title: "Reading removed" }); },
-    onError: (e: Error) => toast({ title: "Couldn't remove", description: extractErrorMessage(e.message), variant: "destructive" }),
-  });
-  const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const { data: settings } = useQuery<any>({ queryKey: ["/api/meter-reader/settings"] });
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="space-y-1">
-          <label htmlFor="er-month" className="text-sm font-medium">Month</label>
-          <Input id="er-month" type="month" className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="input-electricity-month" />
-        </div>
-        <p className="text-sm text-muted-foreground max-w-xl">Electricity readings (also recorded by meter readers in Meter Readings). Each reading is invoiced separately from rent, automatically after the review window — or press Invoice now.</p>
-        <MeterReadingFormDialog trigger={<Button size="sm" data-testid="button-new-reading"><Plus className="h-4 w-4 mr-1" /> Record reading</Button>} />
-      </div>
-      <Card>
-        {isLoading ? (
-          <div className="p-6 text-sm text-muted-foreground">Loading readings…</div>
-        ) : rows.length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">No leases with an electricity rate. Set a rate per unit on a lease to read its meter.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Shop / Tenant</TableHead>
-                  <TableHead>Meter</TableHead>
-                  <TableHead className="text-right">Previous</TableHead>
-                  <TableHead className="text-right">Current</TableHead>
-                  <TableHead className="text-right">Units</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => {
-                  const x = r.reading; const rate = lease(r.leaseId)?.electricityRatePerUnit ?? 0;
-                  const open = x && !x.invoiced && !x.nothingToBill;
-                  return (
-                    <TableRow key={r.leaseId} data-testid={`row-reading-${r.leaseId}`}>
-                      <TableCell className="font-medium">{r.ref} — {r.name}</TableCell>
-                      <TableCell className="text-muted-foreground whitespace-nowrap">{r.meterNumber ?? "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{x ? x.startReading : r.previousReading ?? "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{x ? x.currentReading : "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{x ? x.consumption : "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{x ? formatKES(x.consumption * rate) : "—"}</TableCell>
-                      <TableCell data-testid={`status-reading-${r.leaseId}`}>
-                        {!x ? <span className="text-xs text-muted-foreground">Not read</span>
-                          : x.invoiced ? <Badge variant="secondary">Invoiced {x.invoiceNumber}</Badge>
-                          : x.nothingToBill ? <Badge variant="outline">No units</Badge>
-                          : x.autoBillAt ? <Badge variant="outline">Auto-invoices {x.autoBillAt <= Date.now() ? "shortly" : when(x.autoBillAt)}</Badge>
-                          : <Badge variant="outline">Not invoiced</Badge>}
-                        {x && <div className="text-xs text-muted-foreground mt-0.5">by {x.recordedBy}</div>}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {open && (
-                          <div className="flex justify-end gap-1">
-                            <Button size="sm" variant="outline" disabled={invoiceNow.isPending} onClick={() => invoiceNow.mutate(x!.id)} data-testid={`button-invoice-reading-${x!.id}`}>Invoice now</Button>
-                            {!r.laterMonth && <Button size="icon" variant="ghost" title="Remove reading" disabled={remove.isPending} onClick={() => remove.mutate(x!.id)} data-testid={`button-delete-reading-${x!.id}`}><Trash2 className="h-4 w-4" /></Button>}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </Card>
+      <p className="text-sm text-muted-foreground max-w-2xl">Read meters any time, even more than once a month. Each saved reading is invoiced on its own, separately from rent{settings ? (settings.delayHours ? `, automatically ${settings.delayHours} hour${settings.delayHours === 1 ? "" : "s"} after saving` : ", shortly after saving") : ""}, or when you press Raise invoices.</p>
+      <ReaderSheet kind="electricity" settings={settings} office />
     </div>
   );
 }

@@ -775,8 +775,7 @@ CREATE TABLE IF NOT EXISTS meter_readings (
   amount REAL NOT NULL,
   reading_date TEXT NOT NULL,
   recorded_by TEXT NOT NULL,
-  created_at BIGINT NOT NULL,
-  UNIQUE(lease_id, period_month)
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rent_invoices (
   id SERIAL PRIMARY KEY,
@@ -792,8 +791,7 @@ CREATE TABLE IF NOT EXISTS rent_invoices (
   reminder_sent_at BIGINT,
   journal_entry_id INTEGER,
   cancel_reason TEXT,
-  created_at BIGINT NOT NULL,
-  UNIQUE(lease_id, period_month)
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rent_invoice_payments (
   id SERIAL PRIMARY KEY,
@@ -1463,13 +1461,25 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("meter_readings", "photo_reading", "REAL");
   await ensureColumn("meter_readings", "photo_meter_verified", "INTEGER");
   await ensureColumn("meter_readings", "photo_confidence", "TEXT");
+  // Electricity meters follow the water rules: read any time, more than once a month, and a meter can be replaced.
+  await ensureColumn("meter_readings", "meter_replaced", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("meter_readings", "old_meter_final", "REAL");
+  await ensureColumn("meter_readings", "new_meter_start", "REAL");
+  await sql`DO $$ DECLARE c text; BEGIN
+    FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'meter_readings'::regclass AND contype = 'u' LOOP
+      EXECUTE format('ALTER TABLE meter_readings DROP CONSTRAINT %I', c);
+    END LOOP; END $$`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_meter_readings_lease ON meter_readings(lease_id, reading_date, id)`;
   await ensureColumn("rent_invoices", "invoice_kind", "TEXT NOT NULL DEFAULT 'rent'");
   await ensureColumn("rent_invoices", "meter_reading_id", "INTEGER");
+  // A month can hold the rent invoice plus several electricity invoices (duplicate rent is refused when it is raised).
+  await sql`ALTER TABLE rent_invoices DROP CONSTRAINT IF EXISTS rent_invoices_lease_id_period_month_key`;
   await ensureColumn("settings", "meter_bill_delay_hours", "INTEGER NOT NULL DEFAULT 24");
   await ensureColumn("settings", "meter_auto_billing_from", "BIGINT");
   await ensureColumn("settings", "electricity_due_days", "INTEGER NOT NULL DEFAULT 14");
   await ensureColumn("settings", "electricity_income_account_id", "INTEGER");
   await ensureColumn("settings", "electricity_sms", "INTEGER NOT NULL DEFAULT 1");
+  await ensureColumn("settings", "electricity_rate", "REAL NOT NULL DEFAULT 0");
   // SHPMS link — Seanes Homes PMS is the master for linked tenancies (see server/shpms.ts).
   await ensureColumn("tenants", "shpms_tenant_id", "INTEGER");
   await ensureColumn("shops", "shpms_unit_id", "INTEGER");
@@ -2266,7 +2276,6 @@ export interface IStorage {
   endTenancyLease(id: number): Promise<TenancyLease | undefined>;
 
   listMeterReadings(leaseId?: number): Promise<MeterReading[]>;
-  createMeterReading(data: Omit<InsertMeterReading, "consumption" | "amount" | "createdAt">): Promise<MeterReading>;
 
   listRentInvoices(leaseId?: number): Promise<RentInvoice[]>;
   getRentInvoice(id: number): Promise<RentInvoice | undefined>;
@@ -4237,16 +4246,6 @@ export class DatabaseStorage implements IStorage {
   async listMeterReadings(leaseId?: number) {
     if (leaseId) return db.select().from(meterReadings).where(eq(meterReadings.leaseId, leaseId)).orderBy(desc(meterReadings.id));
     return db.select().from(meterReadings).orderBy(desc(meterReadings.id));
-  }
-  async createMeterReading(data: Omit<InsertMeterReading, "consumption" | "amount" | "createdAt">) {
-    const lease = await this.getTenancyLease(data.leaseId);
-    if (!lease) throw new Error("Tenancy lease not found");
-    if (data.endReading < data.startReading) throw new Error("End reading cannot be less than start reading");
-    const existing = await db.select().from(meterReadings).where(and(eq(meterReadings.leaseId, data.leaseId), eq(meterReadings.periodMonth, data.periodMonth)));
-    if (existing.length > 0) throw new Error(`A meter reading for ${data.periodMonth} already exists for this lease`);
-    const consumption = data.endReading - data.startReading;
-    const amount = consumption * lease.electricityRatePerUnit;
-    return (await db.insert(meterReadings).values({ ...data, consumption, amount, createdAt: Date.now() } as InsertMeterReading).returning())[0];
   }
 
   // ================= Phase 3: Tenants — Rent Invoices =================

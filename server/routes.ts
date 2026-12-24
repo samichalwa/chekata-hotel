@@ -2834,7 +2834,7 @@ export async function registerRoutes(
   app.post("/api/meter-readings", requireModule("tenants"), async (req, res) => {
     try {
       // Same rules as Meter Readings: previous reading carries forward, start only for a meter's first reading,
-      // readings in month order, no edits once invoiced. Electricity is invoiced separately after the review window.
+      // readings in date order, no edits once invoiced. Electricity is invoiced separately after the review window.
       const data = insertMeterReadingSchema.omit({ createdAt: true, consumption: true, amount: true, recordedBy: true }).partial({ startReading: true }).parse(req.body);
       const user = (req as any).user;
       const r = await saveElectricityReadings({ month: data.periodMonth, readings: [{ leaseId: data.leaseId, currentReading: data.endReading, startReading: data.startReading ?? null, readingDate: data.readingDate }] }, user?.fullName ?? user?.username ?? "staff");

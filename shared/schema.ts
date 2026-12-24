@@ -645,6 +645,7 @@ export const settings = pgTable("settings", {
   electricityDueDays: integer("electricity_due_days").notNull().default(14),
   electricityIncomeAccountId: integer("electricity_income_account_id"), // null = the lease's income account
   electricitySms: integer("electricity_sms").notNull().default(1),
+  electricityRate: real("electricity_rate").notNull().default(0), // standard KES per kWh; a lease's own rate (> 0) overrides it
   publicTableDeposit: real("public_table_deposit").notNull().default(1000), // KES per reservation, credited to the bill
   publicTableMaxParty: integer("public_table_max_party").notNull().default(12),
   publicTableOpenTime: text("public_table_open_time").notNull().default("07:00"),
@@ -1506,7 +1507,10 @@ export const meterReadings = pgTable("meter_readings", {
   periodMonth: text("period_month").notNull(), // YYYY-MM
   startReading: real("start_reading").notNull(),
   endReading: real("end_reading").notNull(),
-  consumption: real("consumption").notNull(), // computed = endReading - startReading
+  consumption: real("consumption").notNull(), // computed = endReading - startReading (or across both meters when replaced)
+  meterReplaced: integer("meter_replaced").notNull().default(0),
+  oldMeterFinal: real("old_meter_final"),
+  newMeterStart: real("new_meter_start"),
   amount: real("amount").notNull(), // computed = consumption * lease's electricityRatePerUnit at time of entry
   readingDate: text("reading_date").notNull(), // YYYY-MM-DD
   recordedBy: text("recorded_by").notNull(),
