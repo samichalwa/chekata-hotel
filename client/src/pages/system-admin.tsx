@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -639,6 +640,7 @@ function EnvironmentTab() {
 
 // ================= Page =================
 export default function SystemAdmin() {
+  const [pageTab, setPageTab] = usePageTab("/system-admin", "approval");
   const { data: rules = [] } = useQuery<ApprovalMatrixRule[]>({ queryKey: ["/api/admin/approval-matrix"] });
   const { data: lists = [] } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
 
@@ -652,7 +654,7 @@ export default function SystemAdmin() {
         <StatCard label="Permission tables" value={String(PERMISSION_TABLE_KEYS.length)} icon={Sliders} accent="warning" testId="stat-permission-tables" />
       </div>
 
-      <Tabs defaultValue="approval">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="approval" data-testid="tab-approval-matrix">Approval Matrix</TabsTrigger>
           <TabsTrigger value="permissions" data-testid="tab-table-permissions">Table Permissions</TabsTrigger>

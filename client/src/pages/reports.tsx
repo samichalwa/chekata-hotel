@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { orderRevenue } from "@shared/pos";
 import { useQuery } from "@tanstack/react-query";
@@ -45,6 +46,7 @@ function ExportButton({ sheet, fromDate, toDate, label, variant = "outline" }: {
 }
 
 export default function Reports() {
+  const [pageTab, setPageTab] = usePageTab("/reports", "overview");
   const [fromDate, setFromDate] = useState(firstOfMonthISO());
   const [toDate, setToDate] = useState(todayISO());
 
@@ -214,7 +216,7 @@ export default function Reports() {
         <StatCard label="Net profit" value={formatKES(netProfit)} icon={Wallet} accent={netProfit >= 0 ? "success" : "warning"} testId="stat-net-profit" />
       </div>
 
-      <Tabs defaultValue="overview" className="w-full">
+      <Tabs value={pageTab} onValueChange={setPageTab} className="w-full">
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="overview" data-testid="tab-report-overview">Overview</TabsTrigger>
           <TabsTrigger value="accommodation" data-testid="tab-report-accommodation">Accommodation</TabsTrigger>

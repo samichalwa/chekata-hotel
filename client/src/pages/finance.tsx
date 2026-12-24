@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -979,6 +980,7 @@ function ReportsTab() {
 // ================= Pages =================
 // Finance setup & reports (occasional): chart of accounts, periods, bank accounts, reports.
 export default function Finance() {
+  const [pageTab, setPageTab] = usePageTab("/finance", "accounts");
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const { data: banks = [] } = useQuery<BankAccount[]>({ queryKey: ["/api/finance/bank-accounts"] });
   const { data: pnl } = useQuery<any>({ queryKey: ["/api/finance/reports/profit-loss", "stat"], queryFn: () => fetch(`/api/finance/reports/profit-loss`, { credentials: "include" }).then((r) => r.json()) });
@@ -993,7 +995,7 @@ export default function Finance() {
         <StatCard label="Net profit (all-time)" value={pnl ? formatKES(pnl.netProfit) : "—"} icon={Wallet} accent="success" testId="stat-net-profit" />
       </div>
 
-      <Tabs defaultValue="accounts">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="accounts" data-testid="tab-accounts">Chart of Accounts</TabsTrigger>
           <TabsTrigger value="periods" data-testid="tab-periods">Accounting Periods</TabsTrigger>
@@ -1011,6 +1013,7 @@ export default function Finance() {
 
 // Accounting (everyday work): receipts to post, payment vouchers, journal entries.
 export function FinanceDaily() {
+  const [pageTab, setPageTab] = usePageTab("/finance-daily", "receipts");
   const { data: vouchers = [] } = useQuery<PaymentVoucher[]>({ queryKey: ["/api/finance/payment-vouchers"] });
   const { data: waiting } = useQuery<{ count: number; total: number }>({ queryKey: [`/api/finance/receipt-posting/pending?from=${new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }).slice(0, 8)}01`] });
   const draftVouchers = vouchers.filter((v) => v.status === "draft" || v.status === "pending_approval").length;
@@ -1024,7 +1027,7 @@ export function FinanceDaily() {
         <StatCard label="Pending vouchers" value={String(draftVouchers)} icon={Wallet} accent="warning" testId="stat-pending-vouchers" />
       </div>
 
-      <Tabs defaultValue="receipts">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="receipts" data-testid="tab-receipts-to-post">Receipts to post</TabsTrigger>
           <TabsTrigger value="vouchers" data-testid="tab-vouchers">Payment Vouchers</TabsTrigger>

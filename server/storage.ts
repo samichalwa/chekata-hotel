@@ -1396,6 +1396,12 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_automation_log ON automation_log (rule, ref)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_cleanings (
     id SERIAL PRIMARY KEY, room_id INTEGER NOT NULL, booking_id INTEGER, marked_at BIGINT NOT NULL, ready_at BIGINT, ready_by TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS laundry_batches (
+    id SERIAL PRIMARY KEY, items TEXT NOT NULL, sent_qty INTEGER NOT NULL, sent_on TEXT NOT NULL, sent_to TEXT, returned_qty INTEGER, returned_on TEXT, note TEXT,
+    status TEXT NOT NULL DEFAULT 'out', created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS lost_items (
+    id SERIAL PRIMARY KEY, item TEXT NOT NULL, place TEXT NOT NULL, found_on TEXT NOT NULL, found_by TEXT, kept_at TEXT, guest TEXT, note TEXT,
+    status TEXT NOT NULL DEFAULT 'kept', closed_on TEXT, given_to TEXT, created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS maintenance_plans (
     id SERIAL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, asset_id INTEGER, location TEXT, instructions TEXT, assigned_to TEXT,
     priority TEXT NOT NULL DEFAULT 'normal', every INTEGER NOT NULL, unit TEXT NOT NULL, first_due TEXT NOT NULL, next_due TEXT NOT NULL,

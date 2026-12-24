@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -679,11 +680,19 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
               <FormField control={form.control} name="permissions" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Module access</FormLabel>
-                  <FormDescription>Choose exactly which pages this user can open and use.</FormDescription>
+                  <FormDescription>Tick a whole menu, or only the parts this user needs. They see nothing else.</FormDescription>
                   <div className="space-y-3 pt-1">
                     {MODULE_CATEGORY_GROUPS.map((group) => (
                       <div key={group.label} className="rounded-md border border-border/60 p-3">
-                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</p>
+                        {group.keys.length === 1 ? <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</p> : (
+                          <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            <Checkbox
+                              checked={group.keys.every((k) => (field.value as string[]).includes(k))}
+                              onCheckedChange={(c) => { const rest = (field.value as string[]).filter((k) => !(group.keys as string[]).includes(k)); field.onChange(c === true ? [...rest, ...group.keys] : rest); }}
+                              data-testid={`checkbox-menu-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+                            />
+                            {group.label} (whole menu)
+                          </label>)}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {group.keys.map((key) => {
                             const checked = (field.value as string[]).includes(key);
@@ -951,7 +960,7 @@ function UsersTab() {
 
 export default function SettingsPage() {
   const { data: currentUser } = useCurrentUser();
-  const [tab, setTab] = useState("hotel");
+  const [tab, setTab] = usePageTab("/settings", "hotel");
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">

@@ -1,5 +1,9 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePageTab } from "@/lib/page-tab";
+import { CleaningHistory, Laundry, LostFound } from "@/components/housekeeping-tabs";
+import { ReportIssueDialog } from "@/pages/maintenance";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { BedDouble, Check } from "lucide-react";
+import { BedDouble, Check, Wrench } from "lucide-react";
 import { PageHeader } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,6 +17,7 @@ const LABEL: Record<string, string> = { available: "Ready", occupied: "Occupied"
 const at = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export default function HousekeepingPage() {
+  const [tab, setTab] = usePageTab("/housekeeping", "rooms");
   const { toast } = useToast();
   const { data, isLoading, error } = useQuery<{ on: boolean; rooms: Room[] }>({ queryKey: ["/api/housekeeping"], refetchInterval: 60_000 });
   const ready = useMutation({
@@ -27,7 +32,18 @@ export default function HousekeepingPage() {
   const others = rooms.filter((r) => r.status !== "to_clean");
   return (
     <div className="p-4 sm:p-6 space-y-4 w-full">
-      <PageHeader title="Housekeeping" description="Rooms waiting to be cleaned. Tap Ready when a room is done." />
+      <PageHeader title="Housekeeping" description="Tap Ready when a room is done." action={<ReportIssueDialog trigger={<Button size="sm" variant="outline" data-testid="button-hk-fault"><Wrench className="mr-1 h-4 w-4" />Report a fault</Button>} />} />
+      <Tabs value={tab} onValueChange={setTab}>
+        <div className="overflow-x-auto"><TabsList>
+          <TabsTrigger value="rooms">Rooms</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+          <TabsTrigger value="laundry">Laundry</TabsTrigger>
+          <TabsTrigger value="lost">Lost &amp; found</TabsTrigger>
+        </TabsList></div>
+        <TabsContent value="history" className="mt-4"><CleaningHistory /></TabsContent>
+        <TabsContent value="laundry" className="mt-4"><Laundry /></TabsContent>
+        <TabsContent value="lost" className="mt-4"><LostFound /></TabsContent>
+        <TabsContent value="rooms" className="mt-4 space-y-4">
       {data && !data.on && <Card className="p-3 text-sm text-muted-foreground" data-testid="text-housekeeping-off">Housekeeping is switched off, so check-outs don't mark rooms To clean. It is switched on in Automations.</Card>}
       {isLoading ? <p className="text-sm text-muted-foreground">Loading rooms…</p> : error ? <p className="text-sm text-destructive">{errText(error)}</p> : (
         <>
@@ -62,6 +78,8 @@ export default function HousekeepingPage() {
           )}
         </>
       )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

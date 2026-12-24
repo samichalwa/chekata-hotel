@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Wifi, Plus, Ban, Printer, RefreshCw, Ticket, PowerOff, MessageCircle } from "lucide-react";
@@ -40,6 +41,7 @@ type Voucher = { id: number; code: string; data_mb: number; used_mb: number; pri
 type WifiTable = { id: number; name: string; outlet: string | null; wifiCode: string };
 
 export default function WifiPage() {
+  const [pageTab, setPageTab] = usePageTab("/wifi", "sessions");
   const sessions = useQuery<Session[]>({ queryKey: ["/api/wifi/sessions"], refetchInterval: 60_000 });
   const vouchers = useQuery<Voucher[]>({ queryKey: ["/api/wifi/vouchers"] });
   const live = sessions.data ?? [];
@@ -54,7 +56,7 @@ export default function WifiPage() {
         <StatCard label="Vouchers sold today" value={String(soldToday.length)} icon={Ticket} />
         <StatCard label="Voucher sales today" value={kes(soldToday.reduce((a, v) => a + Number(v.amount || 0), 0))} icon={Ticket} />
       </div>
-      <Tabs defaultValue="sessions">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="sessions" data-testid="tab-wifi-sessions">Connected devices</TabsTrigger>
           <TabsTrigger value="vouchers" data-testid="tab-wifi-vouchers">Vouchers</TabsTrigger>

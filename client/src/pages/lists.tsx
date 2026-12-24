@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -368,6 +369,7 @@ function MenuItemsTab({ canManage }: { canManage: boolean }) {
 }
 
 export default function Lists() {
+  const [pageTab, setPageTab] = usePageTab("/lists", "tables");
   const { data: currentUser } = useCurrentUser();
   const canManageTables = Boolean(currentUser?.isAdmin || currentUser?.canManageTablesList);
   const canManageMenuItems = Boolean(currentUser?.isAdmin || currentUser?.canManageMenuItemsList);
@@ -376,7 +378,7 @@ export default function Lists() {
   <div className="p-4 sm:p-6 space-y-6 w-full">
       <PageHeader title="Lists" description="Manage the shared reference lists used across Bar & Restaurant — tables and menu items." />
 
-      <Tabs defaultValue="tables">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="tables" data-testid="tab-lists-tables"><LayoutGrid className="h-4 w-4 mr-1.5" /> Tables</TabsTrigger>
           <TabsTrigger value="menu-items" data-testid="tab-lists-menu-items"><UtensilsCrossed className="h-4 w-4 mr-1.5" /> Menu Items</TabsTrigger>

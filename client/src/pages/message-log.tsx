@@ -1,4 +1,5 @@
 // Message Log: every text the system tried to send and every invoice, receipt or credit note it emailed.
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Mail, RefreshCw, FileText } from "lucide-react";
@@ -83,10 +84,11 @@ function EmailLogTab() {
 }
 
 export default function MessageLogPage() {
+  const [pageTab, setPageTab] = usePageTab("/message-log", "sms");
   return (
     <div className="p-4 sm:p-6 space-y-4 w-full">
       <PageHeader title="Message Log" description="Every text and email the system has sent, kept for reference. Choose dates and search by name, phone or type." />
-      <Tabs defaultValue="sms">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="sms" data-testid="tab-log-sms">Texts (SMS)</TabsTrigger>
           <TabsTrigger value="email" data-testid="tab-log-email">Emails</TabsTrigger>

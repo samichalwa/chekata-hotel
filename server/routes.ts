@@ -3,6 +3,7 @@ import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automat
 import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
+import { registerHousekeepingRoutes } from "./housekeeping";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -1524,7 +1525,7 @@ export async function registerRoutes(
     return null;
   };
   // Asset picker for maintenance staff (they may not have the Assets module).
-  app.get("/api/maintenance/asset-options", requireAnyModule(["maintenance", "assets"]), async (_req, res) => {
+  app.get("/api/maintenance/asset-options", requireAnyModule(["maintenance", "assets", "housekeeping"]), async (_req, res) => {
     const rows = await sql`SELECT id, asset_number, name, location, status FROM assets ORDER BY asset_number` as any[];
     res.json(rows.map((a) => ({ id: Number(a.id), assetNumber: a.asset_number, name: a.name, location: a.location ?? null, status: a.status })));
   });
@@ -1540,7 +1541,8 @@ export async function registerRoutes(
   app.get("/api/maintenance-issues", requireModule("maintenance"), async (_req, res) => {
     res.json(await storage.listMaintenanceIssues());
   });
-  app.post("/api/maintenance-issues", requireModule("maintenance"), async (req, res) => {
+  // Housekeeping can report a fault without seeing the job cards.
+  app.post("/api/maintenance-issues", requireAnyModule(["maintenance", "housekeeping"]), async (req, res) => {
     try {
       const data = insertMaintenanceIssueSchema.parse({
         ...req.body,
@@ -3627,6 +3629,7 @@ export async function registerRoutes(
   registerWifiRoutes(app);
   registerAutomationRoutes(app);
   registerReviewStaffRoutes(app);
+  registerHousekeepingRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);

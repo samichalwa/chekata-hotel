@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -498,6 +499,7 @@ function LeaveBalancesTab() {
 }
 
 export default function Leave() {
+  const [pageTab, setPageTab] = usePageTab("/leave", "requests");
   const { data: requests = [] } = useQuery<LeaveRequest[]>({ queryKey: ["/api/leave-requests"] });
   const pending = requests.filter((r) => r.status === "pending").length;
   const approved = requests.filter((r) => r.status === "approved").length;
@@ -512,7 +514,7 @@ export default function Leave() {
         <StatCard label="Total requests" value={String(requests.length)} icon={CalendarDays} testId="stat-leave-total" />
       </div>
 
-      <Tabs defaultValue="requests">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="requests" data-testid="tab-leave-requests">Leave requests</TabsTrigger>
           <TabsTrigger value="types" data-testid="tab-leave-types">Leave types</TabsTrigger>

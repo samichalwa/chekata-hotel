@@ -304,6 +304,8 @@ export function requireTablePermission(tableKey: string) {
 // Table Permissions for the newer modules, matched by address so each write route is covered in one place.
 // First match wins. Paths are relative to /api.
 const TABLE_WRITE_ROUTES: [RegExp, PermissionTableKey][] = [
+  [/^\/housekeeping\/laundry(\/|$)/, "housekeeping.laundry"],
+  [/^\/housekeeping\/lost(\/|$)/, "housekeeping.lost_found"],
   [/^\/housekeeping\//, "housekeeping.rooms"],
   [/^\/maintenance-plans(\/|$)/, "maintenance.plans"],
   [/^\/expiry(\/|$)/, "expiry.items"],

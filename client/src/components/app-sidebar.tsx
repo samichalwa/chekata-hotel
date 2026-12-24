@@ -1,42 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useFocusedRoute } from "@/lib/desk";
-import { useState } from "react";
-import { Star,
-  LayoutDashboard,
-  CalendarCheck,
-  CalendarRange,
-  Globe,
-  Plus,
-  Minus,
-  BedDouble,
-  PartyPopper,
-  Clapperboard,
-  UtensilsCrossed,
-  Users,
-  Receipt,
-  FileBarChart,
-  FileText,
-  Settings as SettingsIcon,
-  LogOut,
-  Wrench,
-  ClipboardList,
-  Wallet,
-  ShieldCheck, ListChecks,
-  Package,
-  ShoppingCart,
-  ClipboardCheck,
-  Building2,
-  ChefHat,
-  CalendarClock,
-  CalendarDays,
-  Landmark,
-  PiggyBank,
-  Boxes,
-  Droplets,
-  Wifi,
-  Gauge,
-  UserCog,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -54,76 +19,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useQuery } from "@tanstack/react-query";
 import chekataLogo from "@/assets/chekata-logo.jpg";
 import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
-import type { ModuleKey, Settings } from "@shared/schema";
-import { MODULE_CATEGORY_GROUPS } from "@shared/schema";
-import { CheckSquare, FlaskConical, CookingPot, NotebookPen, MessagesSquare, Sparkles, CalendarX2, Workflow } from "lucide-react";
-import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
+import type { Settings } from "@shared/schema";
+import { NAV_GROUPS, activeUrl, canOpen } from "@/lib/menu";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
-
-const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
-  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard, key: "dashboard" },
-  { title: "Accommodation", url: "/accommodation", icon: BedDouble, key: "accommodation" },
-  { title: "Conference & Movie Room", url: "/facilities", icon: PartyPopper, key: "facilities" },
-  { title: "Movie Room (Seats)", url: "/movie-room", icon: Clapperboard, key: "movie-room" },
-  { title: "Bar & Restaurant", url: "/bar-restaurant", icon: UtensilsCrossed, key: "bar-restaurant" },
-  { title: "Kitchen", url: "/kitchen", icon: CookingPot, key: "kitchen" },
-  { title: "F&B Costing", url: "/fnb-costing", icon: ChefHat, key: "fnb-costing" },
-  { title: "Tenants", url: "/tenants", icon: Building2, key: "tenants" },
-  { title: "Staff", url: "/staff", icon: Users, key: "staff" },
-  { title: "Attendance", url: "/attendance", icon: CalendarClock, key: "attendance" },
-  { title: "Leave", url: "/leave", icon: CalendarDays, key: "leave" },
-  { title: "Payroll", url: "/payroll", icon: Landmark, key: "payroll" },
-  { title: "Expenses", url: "/expenses", icon: Receipt, key: "expenses" },
-  { title: "Housekeeping", url: "/housekeeping", icon: Sparkles, key: "housekeeping" },
-  { title: "Guest Reviews", url: "/guest-reviews", icon: Star, key: "guest-reviews" },
-  { title: "Maintenance", url: "/maintenance", icon: Wrench, key: "maintenance" },
-  { title: "Meter Readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
-  { title: "Lists", url: "/lists", icon: ClipboardList, key: "lists" },
-  { title: "Reports", url: "/reports", icon: FileBarChart, key: "reports" },
-  { title: "Invoices & Receipts", url: "/documents", icon: FileText, key: "documents" },
-  { title: "Accounting", url: "/finance-daily", icon: NotebookPen, key: "finance-daily" },
-  { title: "Finance setup & reports", url: "/finance", icon: Wallet, key: "finance" },
-  { title: "Budgeting", url: "/budgeting", icon: PiggyBank, key: "budgeting" },
-  { title: "Assets", url: "/assets", icon: Boxes, key: "assets" },
-  { title: "Water Sales", url: "/water-sales", icon: Droplets, key: "water-sales" },
-  { title: "Wi-Fi Hotspot", url: "/wifi", icon: Wifi, key: "wifi" },
-  { title: "Inventory", url: "/inventory", icon: Package, key: "inventory" },
-  { title: "Purchasing", url: "/purchasing", icon: ShoppingCart, key: "purchasing" },
-  { title: "Internal Requisitions", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions" },
-  { title: "Temporary Labor Requisitions", url: "/temporary-labor-requisitions", icon: UserCog, key: "hr" },
-  { title: "System Administration", url: "/system-admin", icon: ShieldCheck, key: "system-admin" },
-  { title: "Integrity Checks", url: "/integrity", icon: ListChecks, key: "integrity" },
-  { title: "Message Log", url: "/message-log", icon: MessagesSquare, key: "message-log" },
-  { title: "Expiry Reminders", url: "/expiry", icon: CalendarX2, key: "expiry" },
-  { title: "Automations", url: "/automations", icon: Workflow, key: "automations" },
-  { title: "Settings", url: "/settings", icon: SettingsIcon, key: "settings" },
-];
-
-// "Settings" is intentionally not part of any MODULE_CATEGORY_GROUPS category
-// (it's never permission-assignable), so it always renders in its own
-// trailing, unlabeled group at the bottom of the menu.
-const itemsByKey = new Map(items.map((item) => [item.key, item]));
-// Tenants is a menu of its own: one access right, several pages.
-type NavItem = { title: string; url: string; icon: any };
-const tenancyItems: NavItem[] = TENANCY_SECTIONS.map((s) => ({ title: s.title, url: tenancyUrl(s.slug), icon: s.icon }));
-/** Names of pages, used to label screens on the taskbar. */
-export function pageTitleFor(route: string): string {
-  const path = "/" + route.replace(/^#?\/?/, "").split("?")[0];
-  if (path === "/" || path.startsWith("/daily-close")) return "Daily close";
-  const extra: Record<string, string> = { "/approvals": "Approvals", "/bookings": "All bookings", "/online-bookings": "Online bookings", "/order-pad": "Order pad" };
-  const tenancy = tenancyItems.find((i) => i.url === path);
-  if (tenancy) return path === "/tenants" ? "Tenants" : `Tenants: ${tenancy.title}`;
-  return extra[path] ?? items.find((i) => i.url === path)?.title ?? "Screen";
-}
-/** First page this user can open — used as the landing page when they have no Dashboard access. */
-export function firstAllowedUrl(user: Parameters<typeof canAccess>[0]): string | null {
-  return items.find((i) => i.key !== "settings" && canAccess(user, i.key))?.url ?? null;
-}
 
 export function AppSidebar() {
   const [mainLocation] = useLocation();
   // With several screens open, the menu shows the page in the screen in focus.
-  const location = useFocusedRoute(mainLocation);
+  const location = activeUrl(useFocusedRoute(mainLocation));
   // On phones the sidebar is a slide-out drawer; close it after a menu tap so
   // the chosen page is visible straight away.
   const { isMobile, setOpenMobile } = useSidebar();
@@ -149,37 +52,29 @@ export function AppSidebar() {
   // "Daily close report" is a shortcut view (same gate as the Today briefing it
   // comes from), not a module — figures inside are filtered per module access.
   const showDailyClose = canAccess(user, "dashboard");
-  // Top-of-sidebar Dashboard shortcut (the same page as Operations → Dashboard).
+  // Top-of-sidebar Dashboard shortcut.
   const showDashboardShortcut = canAccess(user, "dashboard");
   const { data: onlinePending } = useQuery<{ count: number }>({ queryKey: ["/api/online-payments/pending-count"], enabled: showOnlineBookings, refetchInterval: 60000 });
   const onlineCount = onlinePending?.count ?? 0;
   const { data: summary } = useDirectorSummary();
   const approvalsCount = summary?.approvals.total ?? 0;
 
-  const visibleItems = items.filter((item) => canAccess(user, item.key));
-  const visibleKeys = new Set(visibleItems.map((item) => item.key));
-  // Same category grouping as Settings > Users, applied to the actual
-  // navigation menu. A category header is only shown if at least one of its
-  // items is visible to this user; "Settings" always renders in its own
-  // trailing group since it sits outside every category.
-  const groupedMenu = MODULE_CATEGORY_GROUPS
-    .map((group) => ({ label: group.label, items: group.keys.filter((k) => visibleKeys.has(k)).flatMap((k): NavItem[] => (k === "tenants" ? tenancyItems : [itemsByKey.get(k)!])) }))
-    .filter((group) => group.items.length > 0);
-  const settingsItem = visibleItems.find((item) => item.key === "settings");
+  // One menu per area of work; a person sees only the pages they have rights to, and no empty menus.
+  const groupedMenu = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(user, i)) })).filter((g) => g.items.length > 0);
   const hotelName = settings?.hotelName || "The Chekata";
   const copyrightYear = new Date().getFullYear();
 
-  // Each nav group is independently collapsible, collapsed by default so only
-  // the group heading shows. A group that contains the page currently being
-  // viewed starts expanded, so a refresh/deep link never hides the active item.
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    for (const group of groupedMenu) {
-      initial[group.label] = group.items.some((item) => item.url === location);
-    }
-    return initial;
-  });
-  const toggleGroup = (label: string) => setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
+  // One menu open at a time, so the list stays short. The menu of the page in view opens by itself.
+  const here = (label: string | null) => groupedMenu.find((g) => g.label === label && g.items.some((i) => i.url === location))?.label
+    ?? groupedMenu.find((g) => g.items.some((i) => i.url === location))?.label ?? null;
+  const [openGroup, setOpenGroup] = useState<string | null>(() => (groupedMenu.length === 1 ? groupedMenu[0].label : here(null)));
+  useEffect(() => { setOpenGroup((g) => here(g) ?? g); }, [location, groupedMenu.length]);
+  const { state, setOpen } = useSidebar();
+  const toggleGroup = (label: string) => {
+    // With the menu narrowed to icons, tapping an area widens it and opens that area.
+    if (state === "collapsed" && !isMobile) { setOpen(true); setOpenGroup(label); return; }
+    setOpenGroup((g) => (g === label ? null : label));
+  };
 
   return (
     <Sidebar collapsible="icon">
@@ -267,25 +162,23 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
         {groupedMenu.map((group) => {
-          const isOpen = openGroups[group.label] ?? false;
+          const isOpen = openGroup === group.label;
           return (
             <SidebarGroup key={group.label} className="p-0 px-2 py-0.5">
               <Collapsible open={isOpen} onOpenChange={() => toggleGroup(group.label)}>
                 <CollapsibleTrigger asChild>
-                  <SidebarGroupLabel
-                    className="flex w-full cursor-pointer items-center justify-between hover-elevate active-elevate-2 rounded-md"
-                    data-testid={`button-group-toggle-${group.label.toLowerCase().replace(/\s+/g, "-")}`}
-                  >
+                  <SidebarMenuButton title={group.label} className={isOpen ? "font-semibold" : ""} data-testid={`button-group-toggle-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
+                    <group.icon />
                     <span>{group.label}</span>
-                    {isOpen ? <Minus className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
-                  </SidebarGroupLabel>
+                    {isOpen ? <Minus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" /> : <Plus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" />}
+                  </SidebarMenuButton>
                 </CollapsibleTrigger>
-                <CollapsibleContent>
+                <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
                   <SidebarGroupContent>
-                    <SidebarMenu>
+                    <SidebarMenu className="ml-4 w-auto gap-0 border-l border-sidebar-border pl-2">
                       {group.items.map((item) => (
                         <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
+                          <SidebarMenuButton size="sm" className="text-[13px]" asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
                             <Link href={item.url} onClick={closeMobileNav}>
                               <item.icon />
                               <span>{item.title}</span>
@@ -300,22 +193,6 @@ export function AppSidebar() {
             </SidebarGroup>
           );
         })}
-        {settingsItem && (
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem key={settingsItem.title}>
-                  <SidebarMenuButton asChild isActive={location === settingsItem.url} data-testid={`link-${settingsItem.title.toLowerCase().replace(/\s+/g, "-")}`}>
-                    <Link href={settingsItem.url} onClick={closeMobileNav}>
-                      <settingsItem.icon />
-                      <span>{settingsItem.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
       </SidebarContent>
       <SidebarFooter>
         {user && (

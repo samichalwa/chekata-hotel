@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -230,9 +231,7 @@ function AttachAssetDialog({ issue, assets }: { issue: MaintenanceIssue; assets:
 }
 
 export default function Maintenance() {
-  // Honour ?tab=planned from the Automations link once, then drop it so the next visit opens on Job cards.
-  const [firstTab] = useState(() => (window.location.search.includes("tab=planned") ? "planned" : "issues"));
-  useEffect(() => { if (window.location.search.includes("tab=")) history.replaceState(history.state, "", window.location.pathname + window.location.hash); }, []);
+  const [pageTab, setPageTab] = usePageTab("/maintenance", "issues");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const canClose = Boolean(currentUser?.isAdmin || currentUser?.canCloseMaintenanceIssues);
@@ -289,7 +288,7 @@ export default function Maintenance() {
         description="Track every reported maintenance issue from report through to resolution and closure."
         action={<ReportIssueDialog />}
       />
-      <Tabs defaultValue={firstTab} className="space-y-4">
+      <Tabs value={pageTab} onValueChange={setPageTab} className="space-y-4">
       <TabsList>
         <TabsTrigger value="issues" data-testid="tab-issues">Job cards</TabsTrigger>
         <TabsTrigger value="planned" data-testid="tab-planned">Planned maintenance</TabsTrigger>

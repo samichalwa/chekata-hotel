@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -501,6 +502,7 @@ function AssetMaintenanceDialog({ asset, counts }: { asset: Asset; counts?: { to
 }
 
 export default function Assets() {
+  const [pageTab, setPageTab] = usePageTab("/assets", "register");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const isAdmin = Boolean(currentUser?.isAdmin);
@@ -541,7 +543,7 @@ export default function Assets() {
         <StatCard label="Categories" value={String(categories.length)} icon={Tags} testId="stat-assets-categories" />
       </div>
 
-      <Tabs defaultValue="register" className="w-full">
+      <Tabs value={pageTab} onValueChange={setPageTab} className="w-full">
         <TabsList>
           <TabsTrigger value="register" data-testid="tab-asset-register">Asset Register</TabsTrigger>
           <TabsTrigger value="categories" data-testid="tab-asset-categories">Categories</TabsTrigger>

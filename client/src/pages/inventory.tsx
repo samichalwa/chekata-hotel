@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -578,6 +579,7 @@ function StockAdjustmentTab({ canAdjust }: { canAdjust: boolean }) {
 
 // ================= Page =================
 export default function Inventory() {
+  const [pageTab, setPageTab] = usePageTab("/inventory", "balances");
   const { data: currentUser } = useCurrentUser();
   const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
@@ -598,7 +600,7 @@ export default function Inventory() {
         <StatCard label="Items at/below reorder level" value={String(lowStockCount)} icon={ClipboardList} accent="warning" testId="stat-low-stock-count" />
       </div>
 
-      <Tabs defaultValue="balances">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="balances" data-testid="tab-stock-balances">Stock Balances</TabsTrigger>
           <TabsTrigger value="items" data-testid="tab-items">Items</TabsTrigger>

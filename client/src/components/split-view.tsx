@@ -4,7 +4,7 @@ import {
   IN_PANE, MAX_SCREENS, useDesk, openScreen, closeScreen, minimiseScreen, focusScreen, maximiseScreen, tileScreens,
   rememberRoute, resizePair, moveScreen, evenScreens, closeAllScreens, type Screen,
 } from "@/lib/desk";
-import { pageTitleFor } from "@/components/app-sidebar";
+import { pageTitleFor } from "@/lib/menu";
 import watermarkUrl from "@/assets/chekata-watermark.png";
 
 // Faint Chekata logo over each screen (doesn't block clicks, hidden when printing).

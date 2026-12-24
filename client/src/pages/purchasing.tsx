@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { Fragment, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -996,6 +997,7 @@ function GoodsReceiptsTab() {
 
 // ================= Page =================
 export default function Purchasing() {
+  const [pageTab, setPageTab] = usePageTab("/purchasing", "requisitions");
   const { data: currentUser } = useCurrentUser();
   const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
@@ -1016,7 +1018,7 @@ export default function Purchasing() {
         <StatCard label="Total purchase orders" value={String(orders.length)} icon={PackageCheck} accent="muted" testId="stat-total-pos" />
       </div>
 
-      <Tabs defaultValue="requisitions">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="requisitions" data-testid="tab-purchase-requisitions">Purchase Requisitions</TabsTrigger>
           <TabsTrigger value="orders" data-testid="tab-purchase-orders">Purchase Orders</TabsTrigger>

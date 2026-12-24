@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, Download, CheckCircle2, Ban, Wallet, Users, FileSpreadsheet, Landmark } from "lucide-react";
@@ -476,6 +477,7 @@ function PayRunsTab() {
 }
 
 export default function Payroll() {
+  const [pageTab, setPageTab] = usePageTab("/payroll", "runs");
   const { data: runs = [] } = useQuery<PayrollRun[]>({ queryKey: ["/api/payroll/runs"] });
   const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
   const activeStaff = staff.filter((s) => s.status === "active").length;
@@ -491,7 +493,7 @@ export default function Payroll() {
         <StatCard label="Last approved net pay" value={lastApproved ? formatKES(lastApproved.totalNet) : "—"} icon={Landmark} testId="stat-payroll-lastnet" />
       </div>
 
-      <Tabs defaultValue="runs">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="runs" data-testid="tab-payroll-runs">Pay runs</TabsTrigger>
           <TabsTrigger value="rates" data-testid="tab-payroll-rates">Statutory rates</TabsTrigger>

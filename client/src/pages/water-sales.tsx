@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -392,6 +393,7 @@ const statusVariant: Record<string, "default" | "secondary" | "outline" | "destr
 };
 
 export default function WaterSales() {
+  const [pageTab, setPageTab] = usePageTab("/water-sales", "history");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const isAdmin = Boolean(currentUser?.isAdmin);
@@ -426,7 +428,7 @@ export default function WaterSales() {
         <StatCard label="Bulk sales" value={String(bulkSalesCount)} icon={Receipt} accent="muted" testId="stat-water-bulk-count" />
       </div>
 
-      <Tabs defaultValue="history" className="w-full">
+      <Tabs value={pageTab} onValueChange={setPageTab} className="w-full">
         <div className="overflow-x-auto -mx-1 px-1"><TabsList>
           <TabsTrigger value="history" data-testid="tab-water-history">Sales History</TabsTrigger>
           <TabsTrigger value="pricing" data-testid="tab-water-pricing">Bucket Pricing</TabsTrigger>

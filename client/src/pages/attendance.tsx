@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { CalendarCheck, Save, Trash2, Users, Download, Upload, CheckCircle2, AlertTriangle, FileSpreadsheet } from "lucide-react";
@@ -392,6 +393,7 @@ function RegisterTab() {
 }
 
 export default function Attendance() {
+  const [pageTab, setPageTab] = usePageTab("/attendance", "entry");
   const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
   const activeCount = staff.filter((s) => s.status === "active").length;
 
@@ -404,7 +406,7 @@ export default function Attendance() {
         <StatCard label="Today" value={formatDate(todayISO())} icon={CalendarCheck} testId="stat-attendance-today" />
       </div>
 
-      <Tabs defaultValue="entry">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="entry" data-testid="tab-attendance-entry">Daily entry</TabsTrigger>
           <TabsTrigger value="register" data-testid="tab-attendance-register">Register</TabsTrigger>

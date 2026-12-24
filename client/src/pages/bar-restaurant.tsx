@@ -1,6 +1,7 @@
 // Bar & Restaurant — customer per visit (C-000001) with separate bar (B-…) and restaurant (R-…)
 // orders, one bill, payments against the customer number (oldest order first), automatic close on
 // full payment, manual close with a reason, and posting to an accommodation guest's room bill.
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, UtensilsCrossed, Wine, Receipt, X, MessageCircle, Undo2, Users, Printer, BedDouble, Lock, QrCode as QrIcon, Clock, ExternalLink, Copy, Tablet } from "lucide-react";
@@ -467,6 +468,7 @@ function CustomerCard({ c, onOpen }: { c: CustomerView; onOpen: () => void }) {
 }
 
 export default function BarRestaurant() {
+  const [pageTab, setPageTab] = usePageTab("/bar-restaurant", "open");
   const { data: orders = [] } = useQuery<Order[]>({ queryKey: ["/api/orders"] });
   const { data: open = [], isLoading: openLoading } = useQuery<CustomerView[]>({ queryKey: ["/api/pos/customers"], refetchInterval: 30000 });
   const [closedDays, setClosedDays] = useState("7");
@@ -497,7 +499,7 @@ export default function BarRestaurant() {
         <StatCard label="Open bills due" value={formatKES(openDue)} icon={Receipt} accent="muted" testId="stat-open-due" />
       </div>
 
-      <Tabs defaultValue="open">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="open" data-testid="tab-open-customers">Open ({open.length})</TabsTrigger>

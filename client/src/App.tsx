@@ -7,7 +7,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { AppSidebar, firstAllowedUrl } from "@/components/app-sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { firstAllowedUrl } from "@/lib/menu";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-bell";
@@ -121,43 +122,43 @@ function AppRouter() {
       <Route path="/daily-close/:date?" component={() => <Guarded moduleKey="dashboard" component={DailyClosePage} />} />
       <Route path="/bookings" component={AllBookingsPage} />
       {/* Online bookings & payments: shortcut view (not a module) for movie-room / bar-restaurant holders. */}
-      <Route path="/online-bookings" component={OnlineBookingsGate} />
-      <Route path="/accommodation" component={() => <Guarded moduleKey="accommodation" component={Accommodation} />} />
-      <Route path="/facilities" component={() => <Guarded moduleKey="facilities" component={Facilities} />} />
+      <Route path="/online-bookings/:tab?" component={OnlineBookingsGate} />
+      <Route path="/accommodation/:tab?" component={() => <Guarded moduleKey="accommodation" component={Accommodation} />} />
+      <Route path="/facilities/:tab?" component={() => <Guarded moduleKey="facilities" component={Facilities} />} />
       <Route path="/movie-room" component={() => <Guarded moduleKey="movie-room" component={MovieRoom} />} />
-      <Route path="/bar-restaurant" component={() => <Guarded moduleKey="bar-restaurant" component={BarRestaurant} />} />
+      <Route path="/bar-restaurant/:tab?" component={() => <Guarded moduleKey="bar-restaurant" component={BarRestaurant} />} />
       <Route path="/order-pad" component={() => <Guarded moduleKey="bar-restaurant" component={OrderPadPage} />} />
       <Route path="/kitchen" component={() => <Guarded moduleKey="kitchen" component={KitchenPage} />} />
       <Route path="/fnb-costing" component={() => <Guarded moduleKey="fnb-costing" component={FnbCosting} />} />
       <Route path="/tenants/:section?" component={() => <Guarded moduleKey="tenants" component={Tenants} />} />
       <Route path="/staff" component={() => <Guarded moduleKey="staff" component={Staff} />} />
-      <Route path="/attendance" component={() => <Guarded moduleKey="attendance" component={AttendancePage} />} />
-      <Route path="/leave" component={() => <Guarded moduleKey="leave" component={LeavePage} />} />
-      <Route path="/payroll" component={() => <Guarded moduleKey="payroll" component={PayrollPage} />} />
+      <Route path="/attendance/:tab?" component={() => <Guarded moduleKey="attendance" component={AttendancePage} />} />
+      <Route path="/leave/:tab?" component={() => <Guarded moduleKey="leave" component={LeavePage} />} />
+      <Route path="/payroll/:tab?" component={() => <Guarded moduleKey="payroll" component={PayrollPage} />} />
       <Route path="/expenses" component={() => <Guarded moduleKey="expenses" component={Expenses} />} />
-      <Route path="/maintenance" component={() => <Guarded moduleKey="maintenance" component={Maintenance} />} />
-      <Route path="/lists" component={() => <Guarded moduleKey="lists" component={ListsPage} />} />
-      <Route path="/reports" component={() => <Guarded moduleKey="reports" component={Reports} />} />
-      <Route path="/documents" component={() => <Guarded moduleKey="documents" component={Documents} />} />
-      <Route path="/finance" component={() => <Guarded moduleKey="finance" component={Finance} />} />
-      <Route path="/finance-daily" component={() => <Guarded moduleKey="finance-daily" component={FinanceDaily} />} />
-      <Route path="/inventory" component={() => <Guarded moduleKey="inventory" component={Inventory} />} />
-      <Route path="/purchasing" component={() => <Guarded moduleKey="purchasing" component={Purchasing} />} />
+      <Route path="/maintenance/:tab?" component={() => <Guarded moduleKey="maintenance" component={Maintenance} />} />
+      <Route path="/lists/:tab?" component={() => <Guarded moduleKey="lists" component={ListsPage} />} />
+      <Route path="/reports/:tab?" component={() => <Guarded moduleKey="reports" component={Reports} />} />
+      <Route path="/documents/:tab?" component={() => <Guarded moduleKey="documents" component={Documents} />} />
+      <Route path="/finance/:tab?" component={() => <Guarded moduleKey="finance" component={Finance} />} />
+      <Route path="/finance-daily/:tab?" component={() => <Guarded moduleKey="finance-daily" component={FinanceDaily} />} />
+      <Route path="/inventory/:tab?" component={() => <Guarded moduleKey="inventory" component={Inventory} />} />
+      <Route path="/purchasing/:tab?" component={() => <Guarded moduleKey="purchasing" component={Purchasing} />} />
       <Route path="/internal-requisitions" component={() => <Guarded moduleKey="internal-requisitions" component={InternalRequisitions} />} />
       <Route path="/temporary-labor-requisitions" component={() => <Guarded moduleKey="hr" component={TemporaryLaborRequisitions} />} />
       <Route path="/budgeting" component={() => <Guarded moduleKey="budgeting" component={Budgeting} />} />
-      <Route path="/assets" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
-      <Route path="/water-sales" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
-      <Route path="/wifi" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
-      <Route path="/housekeeping" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
+      <Route path="/assets/:tab?" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
+      <Route path="/water-sales/:tab?" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
+      <Route path="/wifi/:tab?" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
+      <Route path="/housekeeping/:tab?" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
       <Route path="/guest-reviews" component={() => <Guarded moduleKey="guest-reviews" component={GuestReviewsPage} />} />
       <Route path="/expiry" component={() => <Guarded moduleKey="expiry" component={ExpiryPage} />} />
       <Route path="/automations" component={() => <Guarded moduleKey="automations" component={AutomationsPage} />} />
       <Route path="/meter-readings" component={() => <Guarded moduleKey="meter-readings" component={MeterReadingsPage} />} />
-      <Route path="/system-admin" component={() => <Guarded moduleKey="system-admin" component={SystemAdmin} />} />
-      <Route path="/integrity" component={() => <Guarded moduleKey="integrity" component={Integrity} />} />
-      <Route path="/message-log" component={() => <Guarded moduleKey="message-log" component={MessageLogPage} />} />
-      <Route path="/settings" component={() => <Guarded moduleKey="settings" component={SettingsPage} requireAdminUsername />} />
+      <Route path="/system-admin/:tab?" component={() => <Guarded moduleKey="system-admin" component={SystemAdmin} />} />
+      <Route path="/integrity/:tab?" component={() => <Guarded moduleKey="integrity" component={Integrity} />} />
+      <Route path="/message-log/:tab?" component={() => <Guarded moduleKey="message-log" component={MessageLogPage} />} />
+      <Route path="/settings/:tab?" component={() => <Guarded moduleKey="settings" component={SettingsPage} requireAdminUsername />} />
       <Route component={NotFound} />
     </Switch>
   );

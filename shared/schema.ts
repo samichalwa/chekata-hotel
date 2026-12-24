@@ -790,20 +790,22 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "guest-reviews": "Guest Reviews",
 };
 
-// Cosmetic grouping used both by the Settings > Users module-access checkboxes
-// and by the main sidebar navigation, so the two stay in sync automatically.
-// Every module key except "settings" (which is never permission-assignable
-// and always sits outside these categories) must appear in exactly one
-// group here — all 25 operational modules, covered exactly once.
+// Groups for the Settings > Users & Access checkboxes, named after the menus in client/src/lib/menu.ts.
+// Every module key except "settings" must appear in exactly one group.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
-  { label: "Operations", keys: ["dashboard", "accommodation", "housekeeping", "guest-reviews", "maintenance", "meter-readings"] },
-  { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing", "wifi"] },
-  { label: "Water", keys: ["water-sales"] },
-  { label: "Tenants", keys: ["tenants"] },
-  { label: "Finance & Accounting", keys: ["finance-daily", "finance", "budgeting", "documents", "expenses"] },
+  { label: "Dashboard & daily close", keys: ["dashboard"] },
+  { label: "Front Office", keys: ["accommodation", "facilities", "movie-room", "guest-reviews"] },
+  { label: "Housekeeping", keys: ["housekeeping"] },
+  { label: "Kitchen & Restaurant", keys: ["bar-restaurant", "kitchen", "fnb-costing"] },
+  { label: "Internet Hotspot", keys: ["wifi"] },
+  { label: "Supply Chain", keys: ["internal-requisitions", "purchasing", "inventory"] },
+  { label: "Finance", keys: ["finance-daily", "documents", "expenses", "budgeting", "finance"] },
   { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },
-  { label: "Supply", keys: ["purchasing", "internal-requisitions", "inventory", "assets"] },
-  { label: "Administration", keys: ["lists", "reports", "system-admin", "integrity", "message-log", "expiry", "automations"] },
+  { label: "Tenants", keys: ["tenants"] },
+  { label: "Water Trade", keys: ["water-sales", "meter-readings"] },
+  { label: "Maintenance & Assets", keys: ["maintenance", "assets", "expiry"] },
+  { label: "Reports", keys: ["reports"] },
+  { label: "Administration", keys: ["automations", "lists", "message-log", "integrity", "system-admin"] },
 ];
 
 // Tables that can be individually write-restricted per user via the System
@@ -817,6 +819,8 @@ export const PERMISSION_TABLE_KEYS = [
   "finance.accounting_periods",
   "finance.bank_accounts",
   "housekeeping.rooms",
+  "housekeeping.laundry",
+  "housekeeping.lost_found",
   "maintenance.plans",
   "guest-reviews.reviews",
   "wifi.vouchers",
@@ -837,6 +841,8 @@ export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
   "finance.accounting_periods": "Finance — Accounting Periods (open/close)",
   "finance.bank_accounts": "Finance — Bank Accounts",
   "housekeeping.rooms": "Housekeeping — Mark rooms Ready",
+  "housekeeping.laundry": "Housekeeping — Laundry",
+  "housekeeping.lost_found": "Housekeeping — Lost & found",
   "maintenance.plans": "Maintenance — Planned maintenance",
   "guest-reviews.reviews": "Guest Reviews — Handle reviews and settings",
   "wifi.vouchers": "Wi-Fi — Vouchers (sell/cancel)",
@@ -857,6 +863,8 @@ export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> =
   "finance.accounting_periods": ["finance"],
   "finance.bank_accounts": ["finance"],
   "housekeeping.rooms": ["housekeeping", "accommodation"],
+  "housekeeping.laundry": ["housekeeping"],
+  "housekeeping.lost_found": ["housekeeping"],
   "maintenance.plans": ["maintenance"],
   "guest-reviews.reviews": ["guest-reviews"],
   "wifi.vouchers": ["wifi"],

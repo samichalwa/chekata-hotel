@@ -105,7 +105,7 @@ export default function AutomationsPage() {
           <div className="flex items-center gap-2"><Switch id="rs" checked={f.reorderSubmit} onCheckedChange={(reorderSubmit) => set({ reorderSubmit })} /><Label htmlFor="rs">Send straight to Approvals</Label></div>
           <p className="text-xs text-muted-foreground">{f.reorderSubmit ? (data.approvalRule ? "Nothing is ordered until it is approved." : "There is no approval rule for purchase requests yet, so they will stay as drafts in Purchasing.") : "Requests stay as drafts in Purchasing so quantities can be changed first."}</p></>)}
         {section("maintenance", "Planned maintenance", "Opens a job card when a planned item falls due and alerts maintenance.", "maintenanceOn", [],
-          <p className="text-xs text-muted-foreground">{data.plans} active plan{data.plans === 1 ? "" : "s"}. <Link href="/maintenance?tab=planned" className={link}>Set up plans</Link></p>)}
+          <p className="text-xs text-muted-foreground">{data.plans} active plan{data.plans === 1 ? "" : "s"}. <Link href="/maintenance/planned" className={link}>Set up plans</Link></p>)}
         {section("expiry", "Expiry reminders", "Alerts the office before shop leases, permits or licences expire.", "expiryOn", ["expiryDays"], <>
           <div className="space-y-1"><Label htmlFor="ed">Days before</Label><Input id="ed" className="w-36" value={f.expiryDays} onChange={(e) => set({ expiryDays: e.target.value })} /></div>
           <p className="text-xs text-muted-foreground">{data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/expiry" className={link}>Open Expiry Reminders</Link></p></>)}

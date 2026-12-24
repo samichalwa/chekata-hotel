@@ -1,3 +1,4 @@
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -562,6 +563,7 @@ const statusVariant: Record<string, "default" | "secondary" | "outline" | "destr
 };
 
 export default function Accommodation() {
+  const [pageTab, setPageTab] = usePageTab("/accommodation", "bookings");
   const { toast } = useToast();
   const { data: rooms = [], isLoading: roomsLoading } = useQuery<Room[]>({ queryKey: ["/api/rooms"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<AccommodationBooking[]>({ queryKey: ["/api/accommodation-bookings"] });
@@ -708,7 +710,7 @@ export default function Accommodation() {
         <StatCard label="Outstanding balance" value={formatKES(outstanding)} icon={LogOut} accent="warning" testId="stat-outstanding-balance" />
       </div>
 
-      <Tabs defaultValue="bookings">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>

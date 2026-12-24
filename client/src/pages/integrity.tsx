@@ -1,5 +1,6 @@
 // Integrity checks: read-only reports that confirm the books, bookings, stock and payroll agree.
 // Daily checks run nightly and on demand; the tax check runs once a month (previous month) and on demand.
+import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -221,11 +222,12 @@ function TaxTab() {
 }
 
 export default function Integrity() {
+  const [pageTab, setPageTab] = usePageTab("/integrity", "daily");
   const { data: user } = useCurrentUser();
   return (
   <div className="p-4 sm:p-6 space-y-5 w-full">
       <PageHeader title="Integrity checks" description="Read-only checks that the money, bookings, stock, payroll and tax all agree. Nothing is changed — each problem links to the record to fix." />
-      <Tabs defaultValue="daily">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="daily" data-testid="tab-integrity-daily">Daily checks</TabsTrigger>
           <TabsTrigger value="tax" data-testid="tab-integrity-tax">Monthly tax check</TabsTrigger>

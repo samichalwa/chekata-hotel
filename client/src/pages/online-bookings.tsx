@@ -2,6 +2,7 @@
 // pasted on the public page (#/book) and manage table reservations. Movie payments need the
 // movie-room module, table payments / reservations need bar-restaurant, room payments need accommodation
 // (enforced server-side).
+import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { BedDouble, Check, X, Clapperboard, UtensilsCrossed, Receipt, ExternalLink, Copy, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -187,6 +188,7 @@ function ReservationsList({ pendingByRef, onReview }: { pendingByRef: Map<string
 }
 
 export default function OnlineBookingsPage() {
+  const [pageTab, setPageTab] = usePageTab("/online-bookings", "verify");
   const { toast } = useToast();
   const { data: user } = useCurrentUser();
   const canTables = canAccess(user, "bar-restaurant");
@@ -204,7 +206,7 @@ export default function OnlineBookingsPage() {
           <Button size="sm" variant="outline" asChild><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" /> Open</a></Button>
         </div>
       </Card>
-      <Tabs defaultValue="verify">
+      <Tabs value={pageTab} onValueChange={setPageTab}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="verify" data-testid="tab-verify">To verify{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
           {canTables && <TabsTrigger value="reservations" data-testid="tab-reservations">Table reservations</TabsTrigger>}
