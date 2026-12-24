@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useFocusedRoute } from "@/lib/desk";
 import { useState } from "react";
-import {
+import { Star,
   LayoutDashboard,
   CalendarCheck,
   CalendarRange,
@@ -75,6 +75,7 @@ const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
   { title: "Payroll", url: "/payroll", icon: Landmark, key: "payroll" },
   { title: "Expenses", url: "/expenses", icon: Receipt, key: "expenses" },
   { title: "Housekeeping", url: "/housekeeping", icon: Sparkles, key: "housekeeping" },
+  { title: "Guest Reviews", url: "/guest-reviews", icon: Star, key: "guest-reviews" },
   { title: "Maintenance", url: "/maintenance", icon: Wrench, key: "maintenance" },
   { title: "Meter Readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
   { title: "Lists", url: "/lists", icon: ClipboardList, key: "lists" },

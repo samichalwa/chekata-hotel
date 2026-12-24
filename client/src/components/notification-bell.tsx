@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, CheckCheck, AlertOctagon, AlertTriangle, Info, CheckSquare, BedDouble, Wrench, CalendarDays, FileCheck2, BellRing, BellOff, FileBarChart, X } from "lucide-react";
+import { Bell, CheckCheck, AlertOctagon, AlertTriangle, Info, CheckSquare, BedDouble, Wrench, CalendarDays, FileCheck2, BellRing, BellOff, FileBarChart, Star, X } from "lucide-react";
 import { usePush } from "@/lib/push";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,7 +9,7 @@ import {
 } from "@/lib/director";
 
 const CATEGORY_ICON: Record<string, typeof Info> = {
-  approval: CheckSquare, decision: FileCheck2, report: FileBarChart, booking: BedDouble, maintenance: Wrench, leave: CalendarDays,
+  approval: CheckSquare, decision: FileCheck2, report: FileBarChart, booking: BedDouble, maintenance: Wrench, leave: CalendarDays, review: Star,
 };
 const SEVERITY_ICON: Record<DirectorAlert["severity"], { icon: typeof Info; cls: string }> = {
   critical: { icon: AlertOctagon, cls: "text-destructive" },

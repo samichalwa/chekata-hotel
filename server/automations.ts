@@ -10,6 +10,7 @@ import { runWithEnvironment, getCurrentEnvironment } from "./db-context";
 import { hotelToday, kesText, notifyModuleUsers, officeAlert } from "./director";
 import { notifyApproversOfSubmission } from "./approvals";
 import { normalizeKenyanPhone, sendSms } from "./sms";
+import { guestReviewLink } from "./reviews";
 import { firstName, tidyGreeting } from "@shared/names";
 import { MAINTENANCE_CATEGORIES, type AccommodationBooking } from "@shared/schema";
 import {
@@ -77,7 +78,7 @@ async function guestMessages(rule: GuestRule, a: AutomationSettings, today: stri
       name: firstName(list[0].guest_name), date: niceDate(day),
       time: rule === "arrival" ? s.publicRoomCheckInTime : s.publicRoomCheckOutTime,
       balance: due > 0.5 && !checking ? `Balance due: ${kesText(due)}.` : "",
-      link: a.reviewLink,
+      link: rule === "thanks" ? guestReviewLink(a.reviewLink, list[0].id) : a.reviewLink,
     }));
     out.push({ rule, ref: `${phone}:${day}`, phone, name: list[0].guest_name, message });
   }

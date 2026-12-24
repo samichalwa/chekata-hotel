@@ -3,6 +3,7 @@ import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automat
 import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
+import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
 import { registerWaterDepositRoutes } from "./water-deposits";
@@ -69,7 +70,7 @@ import { parseAttendanceWorkbook } from "./attendance-import";
 import {
   requireAuth, requireModule, requireAdmin, requireCanEditMovieBookings,
   requireAnyModule, requireCanManageTablesList, requireCanManageMenuItemsList, requireCanCloseMaintenanceIssues,
-  requireAdminUsername, requireTablePermission, requireCanAdjustInventory, requireCanConfirmBookingWithoutPayment, requireCanCheckInWithoutId,
+  requireAdminUsername, requireTablePermission, tableWriteGuard, requireCanAdjustInventory, requireCanConfirmBookingWithoutPayment, requireCanCheckInWithoutId,
   hashPassword, verifyPassword, toSafeUser, parsePermissions, resolveUserIdFromHeaderToken,
 } from "./auth";
 import { isTestDbConfigured } from "./storage";
@@ -313,9 +314,11 @@ export async function registerRoutes(
   registerPublicBookingRoutes(app);
   registerShpmsPublicRoutes(app);
   registerWifiRadiusRoutes(app);
+  registerReviewAlertRoute(app);
 
   // ---------- Everything below requires a signed-in, active user ----------
   app.use("/api", requireAuth);
+  app.use("/api", tableWriteGuard);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.
   app.use("/api", paymentReferenceGuard);
   // SHPMS is the master for linked tenants/leases/invoices (server/shpms.ts).
@@ -3623,6 +3626,7 @@ export async function registerRoutes(
   registerWaterBillingRoutes(app);
   registerWifiRoutes(app);
   registerAutomationRoutes(app);
+  registerReviewStaffRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);

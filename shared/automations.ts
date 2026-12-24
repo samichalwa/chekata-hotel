@@ -15,6 +15,8 @@ export const automationSettingsSchema = z.object({
   thanksHours: z.number().min(0).max(24).default(2),
   thanksText: text.default("Hi {name}, thank you for staying at The Chekata. Please tell us how it went: {link}"),
   reviewLink: z.string().trim().max(200).default(""),
+  reviewAlertsOn: z.boolean().default(true),
+  reviewAlertPhones: z.string().trim().max(200).default(""),
   housekeepingOn: z.boolean().default(false),
   housekeepingPhones: z.string().trim().max(200).default(""),
   reorderOn: z.boolean().default(false),
@@ -26,6 +28,10 @@ export const automationSettingsSchema = z.object({
   dailyTime: time.default("08:00"), // stock, maintenance and expiry checks
 });
 export type AutomationSettings = z.infer<typeof automationSettingsSchema>;
+
+// The hotel's own review site. Guests get a personal link there; any other review link is sent as typed.
+export const REVIEWS_STAFF_URL = "https://reviews.thechekata.com/staff";
+export const isReviewSite = (link: string) => /^https:\/\/reviews\.thechekata\.com(\/|$)/i.test(link);
 
 // Guest texts only ever go out between these Nairobi times.
 export const GUEST_SMS_FROM = "08:00";

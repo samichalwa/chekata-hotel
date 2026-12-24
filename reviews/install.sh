@@ -8,6 +8,13 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 [ "$(hostname)" = chekata-billing ] || { echo "This is $(hostname), not chekata-billing. Nothing changed."; exit 1; }
 if ! systemctl is-active -q chekata-reviews && ss -ltn | grep -q ":$PORT "; then echo "Port $PORT is in use. Nothing changed."; exit 1; fi
+need=""; for x in qrencode fail2ban; do dpkg -s $x >/dev/null 2>&1 || need="$need $x"; done
+[ -z "$need" ] || { apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -yq $need >/dev/null; }
+# The alert and guest-link key comes from the token this server already uses to reach the hotel app for guest Wi-Fi.
+TOKEN=$(grep -rhoiP 'x-wifi-token["'"'"' :=]+\K[A-Za-z0-9_-]{24,}' /etc/freeradius/3.0 2>/dev/null | sort -u || true)
+[ "$(printf '%s\n' "$TOKEN" | grep -c .)" = 1 ] || { echo "The hotel app token was not found. Nothing changed."; exit 1; }
+KEY=$(printf '%s' "$TOKEN" | python3 -c 'import sys,hmac,hashlib; print(hmac.new(sys.stdin.read().encode(), b"chekata-reviews", hashlib.sha256).hexdigest())'); unset TOKEN
+(umask 077; printf 'REVIEWS_KEY=%s\nREVIEWS_ALERT_URL=%s\n' "$KEY" "${ALERT_URL:-http://10.122.0.2:5000/api/internal/review-alert}" > /etc/chekata-reviews.env); unset KEY
 id chekata-reviews >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin chekata-reviews
 install -d -m 755 "$APP"; install -d -m 700 -o chekata-reviews -g chekata-reviews "$DATA"
 install -m 644 "$SRC/app.py" "$SRC/logo.jpg" "$APP/"
@@ -23,6 +30,7 @@ Description=The Chekata guest reviews
 After=network.target
 [Service]
 User=chekata-reviews
+EnvironmentFile=/etc/chekata-reviews.env
 ExecStart=/usr/bin/python3 $APP/app.py
 Restart=always
 RestartSec=3
@@ -31,6 +39,14 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ReadWritePaths=$DATA
 [Install]
 WantedBy=multi-user.target
@@ -69,5 +85,14 @@ NGX
   nginx -t || { rm -f "$SITE" /etc/nginx/sites-enabled/zz-chekata-reviews; echo "Nginx check failed; site removed."; exit 1; }
   systemctl reload nginx
 fi
+# Slows floods from one address and hides the server version.
+cp "$SRC/protect/nginx.conf" /etc/nginx/conf.d/chekata-protect.conf
+nginx -t 2>/dev/null || { rm -f /etc/nginx/conf.d/chekata-protect.conf; echo "Nginx check failed; limits not added."; nginx -t; }
+systemctl reload nginx
 certbot --nginx -n --agree-tos -m "$EMAIL" --redirect -d "$DOMAIN" --keep-until-expiring
+# Blocks addresses that probe the site for weaknesses. Web ports only; private and VPN addresses are never blocked.
+install -m 644 "$SRC/protect/probe.conf" /etc/fail2ban/filter.d/chekata-probe.conf
+install -m 644 "$SRC/protect/errors.conf" /etc/fail2ban/filter.d/chekata-errors.conf
+install -m 644 "$SRC/protect/jail.conf" /etc/fail2ban/jail.d/chekata.conf
+fail2ban-client -t >/dev/null && systemctl enable -q fail2ban && systemctl restart fail2ban
 echo "LIVE: https://$DOMAIN  Staff: https://$DOMAIN/staff"

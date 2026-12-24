@@ -13,13 +13,13 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { errText } from "@/lib/api-error";
 import { titleCase } from "@/lib/format";
-import { fillMessage, GUEST_SMS_FROM, GUEST_SMS_TO, type AutomationSettings } from "@shared/automations";
+import { fillMessage, isReviewSite, GUEST_SMS_FROM, GUEST_SMS_TO, type AutomationSettings } from "@shared/automations";
 
 type S = AutomationSettings;
 type Info = { settings: S; smsOn: boolean; checkIn: string; checkOut: string; approvalRule: boolean; plans: number; officeEmails: string };
 type Preview = Record<"arrival" | "checkout", { name: string; phone: string; message: string }[]>;
 type LogRow = { id: number; rule: string; status: string; detail: string | null; createdAt: number };
-const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert" };
+const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert", review: "Review alert" };
 const link = "underline underline-offset-2";
 
 export default function AutomationsPage() {
@@ -60,7 +60,7 @@ export default function AutomationsPage() {
     <div className="space-y-1"><Label htmlFor={k}>{label}</Label><Input id={k} type="time" className="w-36" value={f[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<S>)} /></div>
   );
   const message = (k: "arrivalText" | "checkoutText" | "thanksText", sample: Record<string, string>, words: string) => {
-    const shown = fillMessage(f[k], { name: "Mary", date: "Fri 25 Dec", balance: "Balance due: KES 4,000.", link: f.reviewLink || "(review link)", ...sample });
+    const shown = fillMessage(f[k], { name: "Mary", date: "Fri 25 Dec", balance: "Balance due: KES 4,000.", link: isReviewSite(f.reviewLink) ? "https://reviews.thechekata.com/?g=120-4f9c2a71be03" : f.reviewLink || "(review link)", ...sample });
     return (
       <div className="space-y-1">
         <Label htmlFor={k}>Message</Label>
@@ -97,6 +97,9 @@ export default function AutomationsPage() {
         {section("housekeeping", "Housekeeping", "Check-out marks the room To clean and alerts housekeeping. It can't be sold for today until someone taps Ready.", "housekeepingOn", ["housekeepingPhones"], <>
           <div className="space-y-1"><Label htmlFor="hk">Also send an SMS to (optional)</Label><Input id="hk" placeholder="07…, separate with commas" value={f.housekeepingPhones} onChange={(e) => set({ housekeepingPhones: e.target.value })} /></div>
           <p className="text-xs text-muted-foreground">Staff with the Housekeeping right are alerted in the app. <Link href="/housekeeping" className={link}>Open Housekeeping</Link></p></>)}
+        {section("reviews", "Review alerts", "Alerts the office as soon as a guest sends a review.", "reviewAlertsOn", ["reviewAlertPhones"], <>
+          <div className="space-y-1"><Label htmlFor="rp">Also send an SMS to (optional)</Label><Input id="rp" placeholder="07…, separate with commas" value={f.reviewAlertPhones} onChange={(e) => set({ reviewAlertPhones: e.target.value })} /></div>
+          <p className="text-xs text-muted-foreground">Staff with the Guest Reviews right are alerted in the app. {data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/guest-reviews" className={link}>Open Guest Reviews</Link></p></>)}
         {section("reorder", "Stock reordering", "Drafts a purchase request for items at or below their reorder level, one per supplier.", "reorderOn", ["reorderFactor", "reorderSubmit"], <>
           <div className="space-y-1"><Label htmlFor="rf">Top up to this many times the reorder level</Label><Input id="rf" type="number" min={1.1} max={10} step={0.1} className="w-36" value={f.reorderFactor} onChange={(e) => set({ reorderFactor: Number(e.target.value) })} /></div>
           <div className="flex items-center gap-2"><Switch id="rs" checked={f.reorderSubmit} onCheckedChange={(reorderSubmit) => set({ reorderSubmit })} /><Label htmlFor="rs">Send straight to Approvals</Label></div>

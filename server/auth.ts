@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { PgSessionStore } from "./session-store";
 import { runWithEnvironment, type DbEnvironment } from "./db-context";
-import type { ModuleKey, SafeUser } from "@shared/schema";
+import { PERMISSION_TABLE_LABELS, type ModuleKey, type PermissionTableKey, type SafeUser } from "@shared/schema";
 
 declare module "express-session" {
   interface SessionData {
@@ -299,4 +299,42 @@ export function requireTablePermission(tableKey: string) {
     }
     return next();
   };
+}
+
+// Table Permissions for the newer modules, matched by address so each write route is covered in one place.
+// First match wins. Paths are relative to /api.
+const TABLE_WRITE_ROUTES: [RegExp, PermissionTableKey][] = [
+  [/^\/housekeeping\//, "housekeeping.rooms"],
+  [/^\/maintenance-plans(\/|$)/, "maintenance.plans"],
+  [/^\/expiry(\/|$)/, "expiry.items"],
+  [/^\/automations(\/|$)/, "automations.settings"],
+  [/^\/wifi\/vouchers(\/|$)/, "wifi.vouchers"],
+  [/^\/wifi\/(sessions|tables)\//, "wifi.devices"],
+  [/^\/water-billing\/(tariffs(\/|$)|settings$|deposit-accounts$)/, "utilities.rates"],
+  [/^\/meter-reader\/settings$/, "utilities.rates"],
+  [/^\/water-billing\/(payment-claims\/|payment-message\/post|payments\/|deposits\/|customers\/[^/]+\/(record-payment|deposits)$)/, "utilities.payments"],
+  [/^\/meter-reader\/payment-claims$/, "utilities.payments"],
+  [/^\/water-billing\/(bills|reminders)\//, "utilities.bills"],
+  [/^\/meter-reader\/run-auto-billing$/, "utilities.bills"],
+  [/^\/tenants\/electricity-readings\/[^/]+\/invoice$/, "utilities.bills"],
+  [/^\/water-billing\/readings(\/|$)/, "utilities.readings"],
+  [/^\/meter-reader\/(water|electricity)$/, "utilities.readings"],
+  [/^\/tenants\/electricity-readings(\/(?!scan$)|$)/, "utilities.readings"],
+  [/^\/water-billing\/customers(\/|$)/, "utilities.customers"],
+];
+export const tableKeyForWrite = (path: string) => TABLE_WRITE_ROUTES.find(([re]) => re.test(path.toLowerCase().replace(/\/+$/, "")))?.[1] ?? null;
+
+export async function canWriteTable(user: any, key: PermissionTableKey): Promise<boolean> {
+  if (user?.isAdmin) return true;
+  const rule = (await storage.listPermissionTableRulesForUser(user.id)).find((r) => r.tableKey === key);
+  return !rule || !!rule.canWrite;
+}
+
+export async function tableWriteGuard(req: Request, res: Response, next: NextFunction) {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  const key = tableKeyForWrite(req.path);
+  try {
+    if (!key || await canWriteTable((req as any).user, key)) return next();
+    return res.status(403).json({ error: `You can view this but not change it. The right needed is "${PERMISSION_TABLE_LABELS[key]}" in Table Permissions.` });
+  } catch (e) { return next(e); }
 }

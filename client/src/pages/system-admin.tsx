@@ -23,7 +23,7 @@ import { useCurrentUser, useSetupStatus } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import {
   APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS,
-  PERMISSION_TABLE_KEYS, PERMISSION_TABLE_LABELS, type PermissionTableKey,
+  PERMISSION_TABLE_KEYS, PERMISSION_TABLE_LABELS, PERMISSION_TABLE_MODULES, type PermissionTableKey,
   type ApprovalMatrixRule, type PermissionTableRule, type DefinitionList, type DefinitionListItem,
   type SafeUser,
 } from "@shared/schema";
@@ -228,6 +228,7 @@ function TablePermissionsTab() {
   });
   const nonAdminUsers = users.filter((u) => !u.isAdmin);
   const tableKeys = perms?.tableKeys ?? PERMISSION_TABLE_KEYS;
+  const hasModule = (u: SafeUser, k: PermissionTableKey) => { const mine: string[] = JSON.parse(u.permissions || "[]"); return PERMISSION_TABLE_MODULES[k].some((m) => mine.includes(m)); };
   const canWrite = (userId: number, tableKey: PermissionTableKey) => {
     const rule = perms?.rules.find((r) => r.userId === userId && r.tableKey === tableKey);
     return rule ? !!rule.canWrite : true; // no row = no restriction configured, defaults to allowed
@@ -235,7 +236,7 @@ function TablePermissionsTab() {
   return (
     <Card className="p-4 space-y-4">
       <p className="text-sm text-muted-foreground">
-        Fine-grained write control within a module a user already has access to. Admins always bypass. A user with no row here for a table has full write access to it — untick to restrict.
+        Switch off to let a user view but not change. A dash means the user has no access to that module. Administrators can always change everything.
       </p>
       {nonAdminUsers.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No non-administrator users yet.</div>
@@ -244,21 +245,22 @@ function TablePermissionsTab() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>User</TableHead>
-                {tableKeys.map((k) => <TableHead key={k} className="text-center">{PERMISSION_TABLE_LABELS[k]}</TableHead>)}
+                <TableHead>Table</TableHead>
+                {nonAdminUsers.map((u) => <TableHead key={u.id} className="text-center">{u.fullName}</TableHead>)}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {nonAdminUsers.map((u) => (
-                <TableRow key={u.id} data-testid={`row-user-permissions-${u.id}`}>
-                  <TableCell className="font-medium">{u.fullName}</TableCell>
-                  {tableKeys.map((k) => (
-                    <TableCell key={k} className="text-center">
-                      <Switch
+              {tableKeys.map((k) => (
+                <TableRow key={k} data-testid={`row-table-permissions-${k}`}>
+                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none">{PERMISSION_TABLE_LABELS[k]}</TableCell>
+                  {nonAdminUsers.map((u) => (
+                    <TableCell key={u.id} className="py-1.5 sm:py-1.5 text-center">
+                      {hasModule(u, k) ? <Switch
+                        aria-label={`${u.fullName}: ${PERMISSION_TABLE_LABELS[k]}`}
                         checked={canWrite(u.id, k)}
                         onCheckedChange={(checked) => setRule.mutate({ userId: u.id, tableKey: k, canWrite: checked })}
                         data-testid={`switch-permission-${u.id}-${k}`}
-                      />
+                      /> : <span className="text-muted-foreground">–</span>}
                     </TableCell>
                   ))}
                 </TableRow>

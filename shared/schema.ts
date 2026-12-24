@@ -747,6 +747,7 @@ export const MODULE_KEYS = [
   "housekeeping",
   "expiry",
   "automations",
+  "guest-reviews",
 ] as const;
 export type ModuleKey = typeof MODULE_KEYS[number];
 
@@ -786,6 +787,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   housekeeping: "Housekeeping",
   expiry: "Expiry Reminders",
   automations: "Automations",
+  "guest-reviews": "Guest Reviews",
 };
 
 // Cosmetic grouping used both by the Settings > Users module-access checkboxes
@@ -794,7 +796,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 // and always sits outside these categories) must appear in exactly one
 // group here — all 25 operational modules, covered exactly once.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
-  { label: "Operations", keys: ["dashboard", "accommodation", "housekeeping", "maintenance", "meter-readings"] },
+  { label: "Operations", keys: ["dashboard", "accommodation", "housekeeping", "guest-reviews", "maintenance", "meter-readings"] },
   { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing", "wifi"] },
   { label: "Water", keys: ["water-sales"] },
   { label: "Tenants", keys: ["tenants"] },
@@ -814,6 +816,18 @@ export const PERMISSION_TABLE_KEYS = [
   "finance.payment_vouchers",
   "finance.accounting_periods",
   "finance.bank_accounts",
+  "housekeeping.rooms",
+  "maintenance.plans",
+  "guest-reviews.reviews",
+  "wifi.vouchers",
+  "wifi.devices",
+  "utilities.rates",
+  "utilities.readings",
+  "utilities.bills",
+  "utilities.payments",
+  "utilities.customers",
+  "expiry.items",
+  "automations.settings",
 ] as const;
 export type PermissionTableKey = typeof PERMISSION_TABLE_KEYS[number];
 export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
@@ -822,6 +836,38 @@ export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
   "finance.payment_vouchers": "Finance — Payment Vouchers",
   "finance.accounting_periods": "Finance — Accounting Periods (open/close)",
   "finance.bank_accounts": "Finance — Bank Accounts",
+  "housekeeping.rooms": "Housekeeping — Mark rooms Ready",
+  "maintenance.plans": "Maintenance — Planned maintenance",
+  "guest-reviews.reviews": "Guest Reviews — Handle reviews and settings",
+  "wifi.vouchers": "Wi-Fi — Vouchers (sell/cancel)",
+  "wifi.devices": "Wi-Fi — Disconnect devices, table codes",
+  "utilities.rates": "Water & Electricity — Rates and billing settings",
+  "utilities.readings": "Water & Electricity — Meter readings",
+  "utilities.bills": "Water & Electricity — Bills",
+  "utilities.payments": "Water & Electricity — Payments and deposits",
+  "utilities.customers": "Water & Electricity — Water customers",
+  "expiry.items": "Expiry Reminders — Permits and licences",
+  "automations.settings": "Automations — Settings",
+};
+// The module rights that reach each table. A user with none of them can't write to it anyway.
+export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> = {
+  "finance.chart_of_accounts": ["finance"],
+  "finance.journal_entries": ["finance-daily"],
+  "finance.payment_vouchers": ["finance-daily"],
+  "finance.accounting_periods": ["finance"],
+  "finance.bank_accounts": ["finance"],
+  "housekeeping.rooms": ["housekeeping", "accommodation"],
+  "maintenance.plans": ["maintenance"],
+  "guest-reviews.reviews": ["guest-reviews"],
+  "wifi.vouchers": ["wifi"],
+  "wifi.devices": ["wifi"],
+  "utilities.rates": ["water-sales", "meter-readings", "tenants"],
+  "utilities.readings": ["water-sales", "meter-readings", "tenants"],
+  "utilities.bills": ["water-sales", "meter-readings", "tenants"],
+  "utilities.payments": ["water-sales", "meter-readings"],
+  "utilities.customers": ["water-sales"],
+  "expiry.items": ["expiry"],
+  "automations.settings": ["automations"],
 };
 
 // Document types the Approval Matrix can route. Grows in later phases
