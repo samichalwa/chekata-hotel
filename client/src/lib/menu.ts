@@ -3,7 +3,7 @@ import {
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
-  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing,
+  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert,
 } from "lucide-react";
 import type { ModuleKey, SafeUser } from "@shared/schema";
 import { canAccess, permissionsOf } from "@/hooks/use-auth";
@@ -30,6 +30,11 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Laundry", url: "/housekeeping/laundry", icon: Shirt, key: "housekeeping" },
     { title: "Lost & found", url: "/housekeeping/lost", icon: PackageSearch, key: "housekeeping" },
     { title: "Request supplies", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions", needs: "housekeeping", page: "Internal requisitions" },
+  ] },
+  { label: "Inspections", block: "Operations", icon: ClipboardPen, items: [
+    { title: "New inspection", url: "/inspections", icon: ClipboardPen, key: "inspections", page: "Inspections" },
+    { title: "Inspection records", url: "/inspections/records", icon: ScrollText, key: "inspections" },
+    { title: "Issues to fix", url: "/inspections/issues", icon: TriangleAlert, key: "inspections" },
   ] },
   { label: "Food & Beverage", block: "Operations", icon: ChefHat, items: [
     { title: "Orders & bills", url: "/bar-restaurant", icon: UtensilsCrossed, key: "bar-restaurant", page: "Bar & Restaurant" },
@@ -106,6 +111,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Maintenance", url: "/reports/maintenance", icon: Wrench, key: "reports" },
     { title: "Budgeting", url: "/reports/budgeting", icon: PiggyBank, key: "reports" },
     { title: "Assets", url: "/reports/assets", icon: Boxes, key: "reports" },
+    { title: "Inspection reports", url: "/inspections/reports", icon: ClipboardPen, key: "inspections" },
     { title: "Internet hotspot", url: "/wifi/reports", icon: Wifi, key: "wifi" },
     { title: "Financial reports", url: "/finance/reports", icon: LineChart, key: "finance" },
   ] },

@@ -47,6 +47,7 @@ import Budgeting from "@/pages/budgeting";
 import AssetsPage from "@/pages/assets";
 import WaterSalesPage from "@/pages/water-sales";
 import WifiPage from "@/pages/wifi";
+import InspectionsPage from "@/pages/inspections";
 import HousekeepingPage from "@/pages/housekeeping";
 import ExpiryPage from "@/pages/expiry";
 import AutomationsPage from "@/pages/automations";
@@ -157,6 +158,7 @@ function AppRouter() {
       <Route path="/assets/:tab?" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
       <Route path="/water-sales/:tab?" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
       <Route path="/wifi/:tab?" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
+      <Route path="/inspections/:tab?" component={() => <Guarded moduleKey="inspections" component={InspectionsPage} />} />
       <Route path="/housekeeping/:tab?" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
       <Route path="/guest-reviews/:tab?" component={() => <Guarded moduleKey="guest-reviews" component={GuestReviewsPage} />} />
       <Route path="/expiry" component={() => <Guarded moduleKey="expiry" component={ExpiryPage} />} />

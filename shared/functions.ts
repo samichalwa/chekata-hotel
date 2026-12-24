@@ -44,6 +44,12 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "download", title: "Download reviews", url: "/guest-reviews/download", tabs: ["download"], read: ["/api/guest-reviews/export"] },
     { id: "alerts", title: "Review alerts", url: "/guest-reviews/alerts", tabs: ["alerts"], read: ["/api/guest-reviews/alerts"], write: ["/api/guest-reviews/alerts"] },
   ],
+  inspections: [
+    { id: "new", title: "New inspection", url: "/inspections", tabs: ["new"], read: ["/api/inspections/options"], write: ["/api/inspections/new"] },
+    { id: "records", title: "Inspection records", url: "/inspections/records", tabs: ["records"], read: ["/api/inspections/records/**"], write: ["/api/inspections/records/*/remove"] },
+    { id: "issues", title: "Issues to fix", url: "/inspections/issues", tabs: ["issues"], read: ["/api/inspections/issues"], write: ["/api/inspections/issues/*/fixed"] },
+    { id: "reports", title: "Inspection reports", url: "/inspections/reports", tabs: ["reports"], read: ["/api/inspections/report/**"] },
+  ],
   wifi: [
     { id: "sessions", title: "Connected devices", url: "/wifi", tabs: ["sessions"], read: ["/api/wifi/sessions"], write: ["/api/wifi/sessions/*/end"] },
     { id: "vouchers", title: "Vouchers", url: "/wifi/vouchers", tabs: ["vouchers"], read: ["/api/wifi/vouchers", "/api/wifi/options"], write: ["/api/wifi/vouchers/**"] },

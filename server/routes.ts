@@ -5,6 +5,7 @@ import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
+import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -3639,6 +3640,7 @@ export async function registerRoutes(
   registerAutomationRoutes(app);
   registerReviewStaffRoutes(app);
   registerHousekeepingRoutes(app);
+  registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);

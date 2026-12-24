@@ -2,6 +2,7 @@
 import ExcelJS from "exceljs";
 import type { Response } from "express";
 import { sql } from "./storage";
+import { INSPECTION_AREAS, INSPECTION_RESULTS, type InspectionResult } from "@shared/inspections";
 import { addTitleBlock, styleHeaderRow, styleTotalsRow } from "./reports-excel";
 
 const TZ = 3 * 3600_000, DAY = 86400_000;
@@ -115,5 +116,47 @@ export function buildWifiWorkbook(r: WifiReport, p: Period): ExcelJS.Workbook {
   sheet(wb, "Vouchers sold", "Internet Vouchers Sold", p, ["Sold", "Code", "Customer", "Phone", "Data (MB)", "Amount (KES)", "Paid by", "Reference", "Sold by", "Status"],
     r.vouchers.map((v) => [cellTime(v.soldAt), v.code, v.name, v.phone, v.mb, v.amount, v.method, v.reference, v.soldBy, v.status]),
     { fmt: { 1: TIME, 5: "#,##0", 6: "#,##0.00" }, total: ["Total, cancelled left out", "", "", "", sum(r.vouchers.filter((v) => v.status === "Sold").map((v) => v.mb)), r.totals.sales, "", "", "", ""] });
+  return wb;
+}
+
+// ---------- Inspections ----------
+export type InspectionReport = Awaited<ReturnType<typeof inspectionReport>>;
+
+export async function inspectionReport(p: Period, kindAsked: unknown) {
+  const kind = typeof kindAsked === "string" && kindAsked in INSPECTION_AREAS ? kindAsked : "";
+  const heads = await sql`SELECT * FROM inspections WHERE removed_at IS NULL AND inspected_at >= ${p.start} AND inspected_at < ${p.end} AND (${kind} = '' OR area_kind = ${kind}) ORDER BY inspected_at DESC, id DESC` as any[];
+  const items = await sql`SELECT t.* FROM inspection_items t JOIN inspections i ON i.id = t.inspection_id
+    WHERE i.removed_at IS NULL AND i.inspected_at >= ${p.start} AND i.inspected_at < ${p.end} AND (${kind} = '' OR i.area_kind = ${kind}) ORDER BY t.id` as any[];
+  const of = new Map<number, any[]>();
+  for (const t of items) of.set(t.inspection_id, [...(of.get(t.inspection_id) ?? []), t]);
+  const inspections = heads.map((h) => {
+    const list = of.get(h.id) ?? [], ok = list.filter((x) => x.result === "ok").length, bad = list.filter((x) => x.result === "fix");
+    return { id: h.id as number, area: String(h.area), kind: String(h.area_kind), at: n(h.inspected_at), inspector: String(h.inspector), role: h.inspector_role ?? "", note: h.note ?? "", recordedBy: h.created_by ?? "",
+      ok, issues: bad.length, open: bad.filter((x) => !x.fixed_at).length, na: list.filter((x) => x.result === "na").length, score: ok + bad.length ? ok / (ok + bad.length) : null,
+      items: list.map((x) => ({ section: String(x.section), item: String(x.item), result: String(x.result), note: x.note ?? "", fixedAt: x.fixed_at ? n(x.fixed_at) : null, fixedBy: x.fixed_by ?? "", fixNote: x.fix_note ?? "" })) };
+  });
+  // Every area of the hotel is listed, so one that was not inspected stands out.
+  const rooms = (await sql`SELECT name FROM rooms ORDER BY name` as any[]).map((r) => ({ kind: "room", area: String(r.name) }));
+  const places = [...rooms, ...Object.entries(INSPECTION_AREAS).filter(([k]) => k !== "room" && k !== "other").map(([k, area]) => ({ kind: k, area: area as string }))].filter((a) => !kind || a.kind === kind);
+  const key = (kd: string, a: string) => `${kd}|${a}`, known = new Set(places.map((a) => key(a.kind, a.area)));
+  for (const i of inspections) if (!known.has(key(i.kind, i.area))) { known.add(key(i.kind, i.area)); places.push({ kind: i.kind, area: i.area }); }
+  const areas = places.map((a) => {
+    const x = inspections.filter((i) => i.kind === a.kind && i.area === a.area), sum = (f: "ok" | "issues" | "open") => x.reduce((s, i) => s + i[f], 0);
+    return { area: a.area, inspections: x.length, last: x[0]?.at ?? null, issues: sum("issues"), open: sum("open"), score: sum("ok") + sum("issues") ? sum("ok") / (sum("ok") + sum("issues")) : null };
+  });
+  const total = (f: "ok" | "issues" | "open") => inspections.reduce((s, i) => s + i[f], 0);
+  return { areas, inspections, totals: { inspections: inspections.length, missed: areas.filter((a) => !a.inspections).length, issues: total("issues"), open: total("open"), score: total("ok") + total("issues") ? total("ok") / (total("ok") + total("issues")) : null } };
+}
+
+export function buildInspectionWorkbook(r: InspectionReport, p: Period): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook(), PC = "0.0%", T = "Health and Safety Inspections";
+  sheet(wb, "Areas", T, p, ["Area", "Inspections", "Last inspected", "Passed", "Issues found", "Still open"], r.areas.map((a) => [a.area, a.inspections, a.last ? cellTime(a.last) : "Not inspected", a.score, a.issues, a.open]),
+    { fmt: { 3: TIME, 4: PC }, total: ["Total", r.totals.inspections, "", r.totals.score, r.totals.issues, r.totals.open] });
+  sheet(wb, "Inspections", T, p, ["No.", "Date and time", "Area", "Inspected by", "Job title", "Checks OK", "Issues", "Still open", "Not applicable", "Passed", "Recorded by", "Note"],
+    r.inspections.map((i) => [i.id, cellTime(i.at), i.area, i.inspector, i.role, i.ok, i.issues, i.open, i.na, i.score, i.recordedBy, i.note]), { fmt: { 2: TIME, 10: PC }, wide: [12] });
+  sheet(wb, "Issues", "Inspection Issues", p, ["No.", "Found", "Area", "Section", "Check", "Problem", "Found by", "Status", "Fixed", "Marked fixed by", "What was done"],
+    r.inspections.flatMap((i) => i.items.filter((x) => x.result === "fix").map((x) => [i.id, cellTime(i.at), i.area, x.section, x.item, x.note, i.inspector, x.fixedAt ? "Fixed" : "Open", cellTime(x.fixedAt), x.fixedBy, x.fixNote])), { fmt: { 2: TIME, 9: TIME }, wide: [5, 6, 11] });
+  sheet(wb, "All checks", "Inspection Checklists", p, ["No.", "Date and time", "Area", "Inspected by", "Section", "Check", "Result", "Note"],
+    r.inspections.flatMap((i) => i.items.map((x) => [i.id, cellTime(i.at), i.area, i.inspector, x.section, x.item, INSPECTION_RESULTS[x.result as InspectionResult] ?? x.result, x.note])), { fmt: { 2: TIME }, wide: [6, 8] });
   return wb;
 }

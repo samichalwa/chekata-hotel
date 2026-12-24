@@ -1406,6 +1406,12 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS lost_items (
     id SERIAL PRIMARY KEY, item TEXT NOT NULL, place TEXT NOT NULL, found_on TEXT NOT NULL, found_by TEXT, kept_at TEXT, guest TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'kept', closed_on TEXT, given_to TEXT, created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS inspections (
+    id SERIAL PRIMARY KEY, area_kind TEXT NOT NULL, area TEXT NOT NULL, inspected_at BIGINT NOT NULL, inspector_id INTEGER, inspector TEXT NOT NULL, inspector_role TEXT, note TEXT,
+    created_by TEXT, created_at BIGINT NOT NULL, removed_by TEXT, removed_at BIGINT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS inspection_items (
+    id SERIAL PRIMARY KEY, inspection_id INTEGER NOT NULL, section TEXT NOT NULL, item TEXT NOT NULL, result TEXT NOT NULL, note TEXT, fixed_at BIGINT, fixed_by TEXT, fix_note TEXT)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_inspection_items ON inspection_items (inspection_id)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS maintenance_plans (
     id SERIAL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, asset_id INTEGER, location TEXT, instructions TEXT, assigned_to TEXT,
     priority TEXT NOT NULL DEFAULT 'normal', every INTEGER NOT NULL, unit TEXT NOT NULL, first_due TEXT NOT NULL, next_due TEXT NOT NULL,

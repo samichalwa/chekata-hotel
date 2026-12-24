@@ -41,6 +41,8 @@ export const COPY_TABLES = [
   "goods_receipt_lines",
   "goods_receipts",
   "guest_identity_documents",
+  "inspection_items",
+  "inspections",
   "internal_requisition_lines",
   "internal_requisitions",
   "inventory_items",

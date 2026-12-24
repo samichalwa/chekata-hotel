@@ -748,6 +748,7 @@ export const MODULE_KEYS = [
   "expiry",
   "automations",
   "guest-reviews",
+  "inspections",
 ] as const;
 export type ModuleKey = typeof MODULE_KEYS[number];
 
@@ -788,6 +789,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   expiry: "Expiry Reminders",
   automations: "Automations",
   "guest-reviews": "Guest Reviews",
+  inspections: "Inspections",
 };
 
 // Groups for the Settings > Users & Access checkboxes, named after the menus in client/src/lib/menu.ts.
@@ -796,6 +798,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Dashboard & daily close", keys: ["dashboard"] },
   { label: "Front Office", keys: ["accommodation", "facilities", "movie-room"] },
   { label: "Housekeeping", keys: ["housekeeping"] },
+  { label: "Inspections", keys: ["inspections"] },
   { label: "Food & Beverage", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
   { label: "Internet Hotspot", keys: ["wifi"] },
   { label: "Utilities Trade", keys: ["water-sales", "meter-readings"] },
@@ -823,6 +826,7 @@ export const PERMISSION_TABLE_KEYS = [
   "housekeeping.rooms",
   "housekeeping.laundry",
   "housekeeping.lost_found",
+  "inspections.records",
   "maintenance.plans",
   "guest-reviews.reviews",
   "wifi.vouchers",
@@ -845,6 +849,7 @@ export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
   "housekeeping.rooms": "Housekeeping — Mark rooms Ready",
   "housekeeping.laundry": "Housekeeping — Laundry",
   "housekeeping.lost_found": "Housekeeping — Lost & found",
+  "inspections.records": "Inspections — Record inspections, close issues",
   "maintenance.plans": "Maintenance — Planned maintenance",
   "guest-reviews.reviews": "Guest Reviews — Handle reviews and settings",
   "wifi.vouchers": "Wi-Fi — Vouchers (sell/cancel)",
@@ -867,6 +872,7 @@ export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> =
   "housekeeping.rooms": ["housekeeping", "accommodation"],
   "housekeeping.laundry": ["housekeeping"],
   "housekeeping.lost_found": ["housekeeping"],
+  "inspections.records": ["inspections"],
   "maintenance.plans": ["maintenance"],
   "guest-reviews.reviews": ["guest-reviews"],
   "wifi.vouchers": ["wifi"],

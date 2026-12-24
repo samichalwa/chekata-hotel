@@ -313,6 +313,7 @@ const TABLE_WRITE_ROUTES: [RegExp, PermissionTableKey][] = [
   [/^\/housekeeping\/laundry(\/|$)/, "housekeeping.laundry"],
   [/^\/housekeeping\/lost(\/|$)/, "housekeeping.lost_found"],
   [/^\/housekeeping\//, "housekeeping.rooms"],
+  [/^\/inspections(\/|$)/, "inspections.records"],
   [/^\/maintenance-plans(\/|$)/, "maintenance.plans"],
   [/^\/expiry(\/|$)/, "expiry.items"],
   [/^\/automations(\/|$)/, "automations.settings"],
