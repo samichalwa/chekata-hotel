@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -19,6 +19,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { titleCase } from "@/lib/format";
 import { buildWhatsAppLink, buildMaintenancePdfUrl } from "@/lib/whatsapp";
+import { PlannedMaintenance } from "@/components/planned-maintenance";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { MAINTENANCE_CATEGORIES, MAINTENANCE_CATEGORY_LABELS, MAINTENANCE_STATUSES } from "@shared/schema";
 import type { MaintenanceIssue, MaintenanceCategory, MaintenanceStatus } from "@shared/schema";
@@ -228,6 +230,9 @@ function AttachAssetDialog({ issue, assets }: { issue: MaintenanceIssue; assets:
 }
 
 export default function Maintenance() {
+  // Honour ?tab=planned from the Automations link once, then drop it so the next visit opens on Job cards.
+  const [firstTab] = useState(() => (window.location.search.includes("tab=planned") ? "planned" : "issues"));
+  useEffect(() => { if (window.location.search.includes("tab=")) history.replaceState(history.state, "", window.location.pathname + window.location.hash); }, []);
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const canClose = Boolean(currentUser?.isAdmin || currentUser?.canCloseMaintenanceIssues);
@@ -284,6 +289,13 @@ export default function Maintenance() {
         description="Track every reported maintenance issue from report through to resolution and closure."
         action={<ReportIssueDialog />}
       />
+      <Tabs defaultValue={firstTab} className="space-y-4">
+      <TabsList>
+        <TabsTrigger value="issues" data-testid="tab-issues">Job cards</TabsTrigger>
+        <TabsTrigger value="planned" data-testid="tab-planned">Planned maintenance</TabsTrigger>
+      </TabsList>
+      <TabsContent value="planned"><PlannedMaintenance /></TabsContent>
+      <TabsContent value="issues" className="space-y-6">
 
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Open" value={String(openCount)} icon={AlertTriangle} accent="warning" testId="stat-issues-open" />
@@ -410,6 +422,8 @@ export default function Maintenance() {
           </div>
         )}
       </Card>
+      </TabsContent>
+      </Tabs>
     </div>
   );
 }

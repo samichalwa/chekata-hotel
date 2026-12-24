@@ -8,7 +8,7 @@ export const rooms = pgTable("rooms", {
   name: text("name").notNull(),
   type: text("type").notNull(), // 'standard' | 'executive' | custom
   rate: real("rate").notNull(), // KES per night
-  status: text("status").notNull().default("available"), // available | occupied | maintenance
+  status: text("status").notNull().default("available"), // available | occupied | to_clean | maintenance
   notes: text("notes"),
 });
 
@@ -744,6 +744,9 @@ export const MODULE_KEYS = [
   "kitchen",
   "message-log",
   "wifi",
+  "housekeeping",
+  "expiry",
+  "automations",
 ] as const;
 export type ModuleKey = typeof MODULE_KEYS[number];
 
@@ -780,6 +783,9 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   kitchen: "Kitchen Screen",
   "message-log": "Message Log",
   wifi: "Wi-Fi Hotspot",
+  housekeeping: "Housekeeping",
+  expiry: "Expiry Reminders",
+  automations: "Automations",
 };
 
 // Cosmetic grouping used both by the Settings > Users module-access checkboxes
@@ -788,14 +794,14 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 // and always sits outside these categories) must appear in exactly one
 // group here — all 25 operational modules, covered exactly once.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
-  { label: "Operations", keys: ["dashboard", "accommodation", "maintenance", "meter-readings"] },
+  { label: "Operations", keys: ["dashboard", "accommodation", "housekeeping", "maintenance", "meter-readings"] },
   { label: "Facilities", keys: ["facilities", "movie-room", "bar-restaurant", "kitchen", "fnb-costing", "wifi"] },
   { label: "Water", keys: ["water-sales"] },
   { label: "Tenants", keys: ["tenants"] },
   { label: "Finance & Accounting", keys: ["finance-daily", "finance", "budgeting", "documents", "expenses"] },
   { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },
   { label: "Supply", keys: ["purchasing", "internal-requisitions", "inventory", "assets"] },
-  { label: "Administration", keys: ["lists", "reports", "system-admin", "integrity", "message-log"] },
+  { label: "Administration", keys: ["lists", "reports", "system-admin", "integrity", "message-log", "expiry", "automations"] },
 ];
 
 // Tables that can be individually write-restricted per user via the System

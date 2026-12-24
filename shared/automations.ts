@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+// Settings for the Automations screen. Everything is off until switched on there.
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time as HH:MM");
+const text = z.string().trim().min(10, "The message is too short").max(480, "The message is too long");
+
+export const automationSettingsSchema = z.object({
+  arrivalOn: z.boolean().default(false),
+  arrivalTime: time.default("10:00"),
+  arrivalText: text.default("Hi {name}, your stay at The Chekata starts tomorrow, {date}. Check-in is from {time}. {balance}"),
+  checkoutOn: z.boolean().default(false),
+  checkoutTime: time.default("08:00"),
+  checkoutText: text.default("Hi {name}, check-out at The Chekata is today by {time}. {balance} Please leave your key at reception."),
+  thanksOn: z.boolean().default(false),
+  thanksHours: z.number().min(0).max(24).default(2),
+  thanksText: text.default("Hi {name}, thank you for staying at The Chekata. Please tell us how it went: {link}"),
+  reviewLink: z.string().trim().max(200).default(""),
+  housekeepingOn: z.boolean().default(false),
+  housekeepingPhones: z.string().trim().max(200).default(""),
+  reorderOn: z.boolean().default(false),
+  reorderFactor: z.number().min(1.1, "Top-up must be above the reorder level").max(10).default(2),
+  reorderSubmit: z.boolean().default(true),
+  maintenanceOn: z.boolean().default(false),
+  expiryOn: z.boolean().default(false),
+  expiryDays: z.string().regex(/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/, "Enter days separated by commas, e.g. 60, 30, 7").default("60, 30, 7"),
+  dailyTime: time.default("08:00"), // stock, maintenance and expiry checks
+});
+export type AutomationSettings = z.infer<typeof automationSettingsSchema>;
+
+// Guest texts only ever go out between these Nairobi times.
+export const GUEST_SMS_FROM = "08:00";
+export const GUEST_SMS_TO = "20:00";
+
+export function fillMessage(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m).replace(/[ \t]{2,}/g, " ").trim();
+}
+
+export const PLAN_UNITS = ["day", "week", "month", "year"] as const;
+export type PlanUnit = typeof PLAN_UNITS[number];
+
+/** The k-th due date of a series. Counted from the first date, so the 31st doesn't drift after February. */
+export function planDate(first: string, every: number, unit: PlanUnit, k: number): string {
+  const [y, m, d] = first.split("-").map(Number);
+  if (unit === "day" || unit === "week") return new Date(Date.UTC(y, m - 1, d + k * every * (unit === "week" ? 7 : 1))).toISOString().slice(0, 10);
+  const months = m - 1 + k * every * (unit === "year" ? 12 : 1);
+  const last = new Date(Date.UTC(y, months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+/** First due date in the series after `after`. */
+export function nextPlanDate(first: string, every: number, unit: PlanUnit, after: string): string {
+  let k = 0;
+  while (planDate(first, every, unit, k) <= after) k++;
+  return planDate(first, every, unit, k);
+}
+
+export const EXPIRY_KINDS: Record<string, string> = { permit: "Business permit", licence: "Licence", certificate: "Certificate", insurance: "Insurance", other: "Other" };

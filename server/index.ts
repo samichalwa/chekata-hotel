@@ -13,6 +13,7 @@ import { startTestMessageLogPurgeSchedule } from "./test-environment";
 import { startDailyReportSchedule } from "./daily-report";
 import { startIntegritySchedule } from "./integrity";
 import { startBookingHoldSchedule } from "./public-booking";
+import { startAutomationSchedule } from "./automations";
 
 const app = express();
 const httpServer = createServer(app);
@@ -141,6 +142,8 @@ app.use((req, res, next) => {
   startIntegritySchedule(log);
   // Unverified online bookings stop holding rooms/seats after the time set in Settings.
   startBookingHoldSchedule(log);
+  // Guest messages, stock reordering, planned maintenance and expiry reminders (each off until switched on).
+  startAutomationSchedule(log);
 
   // ALWAYS serve the app on the port specified in the environment variable PORT
   // Other ports are firewalled. Default to 5000 if not specified.

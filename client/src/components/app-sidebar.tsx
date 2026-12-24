@@ -56,7 +56,7 @@ import chekataLogo from "@/assets/chekata-logo.jpg";
 import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
 import type { ModuleKey, Settings } from "@shared/schema";
 import { MODULE_CATEGORY_GROUPS } from "@shared/schema";
-import { CheckSquare, FlaskConical, CookingPot, NotebookPen, MessagesSquare } from "lucide-react";
+import { CheckSquare, FlaskConical, CookingPot, NotebookPen, MessagesSquare, Sparkles, CalendarX2, Workflow } from "lucide-react";
 import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
 
@@ -74,6 +74,7 @@ const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
   { title: "Leave", url: "/leave", icon: CalendarDays, key: "leave" },
   { title: "Payroll", url: "/payroll", icon: Landmark, key: "payroll" },
   { title: "Expenses", url: "/expenses", icon: Receipt, key: "expenses" },
+  { title: "Housekeeping", url: "/housekeeping", icon: Sparkles, key: "housekeeping" },
   { title: "Maintenance", url: "/maintenance", icon: Wrench, key: "maintenance" },
   { title: "Meter Readings", url: "/meter-readings", icon: Gauge, key: "meter-readings" },
   { title: "Lists", url: "/lists", icon: ClipboardList, key: "lists" },
@@ -92,6 +93,8 @@ const items: { title: string; url: string; icon: any; key: ModuleKey }[] = [
   { title: "System Administration", url: "/system-admin", icon: ShieldCheck, key: "system-admin" },
   { title: "Integrity Checks", url: "/integrity", icon: ListChecks, key: "integrity" },
   { title: "Message Log", url: "/message-log", icon: MessagesSquare, key: "message-log" },
+  { title: "Expiry Reminders", url: "/expiry", icon: CalendarX2, key: "expiry" },
+  { title: "Automations", url: "/automations", icon: Workflow, key: "automations" },
   { title: "Settings", url: "/settings", icon: SettingsIcon, key: "settings" },
 ];
 

@@ -46,6 +46,9 @@ import Budgeting from "@/pages/budgeting";
 import AssetsPage from "@/pages/assets";
 import WaterSalesPage from "@/pages/water-sales";
 import WifiPage from "@/pages/wifi";
+import HousekeepingPage from "@/pages/housekeeping";
+import ExpiryPage from "@/pages/expiry";
+import AutomationsPage from "@/pages/automations";
 import MeterReadingsPage from "@/pages/meter-readings";
 import Inventory from "@/pages/inventory";
 import Purchasing from "@/pages/purchasing";
@@ -145,6 +148,9 @@ function AppRouter() {
       <Route path="/assets" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
       <Route path="/water-sales" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
       <Route path="/wifi" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
+      <Route path="/housekeeping" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
+      <Route path="/expiry" component={() => <Guarded moduleKey="expiry" component={ExpiryPage} />} />
+      <Route path="/automations" component={() => <Guarded moduleKey="automations" component={AutomationsPage} />} />
       <Route path="/meter-readings" component={() => <Guarded moduleKey="meter-readings" component={MeterReadingsPage} />} />
       <Route path="/system-admin" component={() => <Guarded moduleKey="system-admin" component={SystemAdmin} />} />
       <Route path="/integrity" component={() => <Guarded moduleKey="integrity" component={Integrity} />} />

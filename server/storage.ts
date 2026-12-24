@@ -1389,6 +1389,19 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("settings", "wifi_portal_url", "TEXT");
   await ensureColumn("tables", "wifi_code", "TEXT");
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_tables_wifi_code ON tables (wifi_code)`);
+  // Automations: guest messages, housekeeping, stock reordering, planned maintenance, expiry reminders.
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_log (
+    id SERIAL PRIMARY KEY, rule TEXT NOT NULL, ref TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'done', detail TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_automation_log ON automation_log (rule, ref)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_cleanings (
+    id SERIAL PRIMARY KEY, room_id INTEGER NOT NULL, booking_id INTEGER, marked_at BIGINT NOT NULL, ready_at BIGINT, ready_by TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS maintenance_plans (
+    id SERIAL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, asset_id INTEGER, location TEXT, instructions TEXT, assigned_to TEXT,
+    priority TEXT NOT NULL DEFAULT 'normal', every INTEGER NOT NULL, unit TEXT NOT NULL, first_due TEXT NOT NULL, next_due TEXT NOT NULL,
+    lead_days INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, last_issue_id INTEGER, last_opened_at BIGINT, created_by TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS expiry_items (
+    id SERIAL PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, reference TEXT, expires_on TEXT NOT NULL, notes TEXT, created_by TEXT, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS wifi_vouchers (
     id SERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, data_mb REAL NOT NULL, price_per_mb REAL NOT NULL, hours REAL NOT NULL, devices INTEGER NOT NULL DEFAULT 1,
     customer_name TEXT, phone TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, payment_method TEXT, payment_reference TEXT,

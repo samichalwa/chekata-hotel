@@ -1,4 +1,5 @@
 import { parseReceiptPosting } from "@shared/receipt-posting";
+import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
 import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
@@ -527,6 +528,10 @@ export async function registerRoutes(
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
+      if (data.status !== "cancelled" && data.status !== "checked_out" && data.checkIn <= hotelToday() && data.checkOut > hotelToday()) {
+        const notReady = await roomNotReady(data.roomId);
+        if (notReady) return res.status(409).json({ error: notReady });
+      }
       // Payment-gated confirmation: a booking only starts "confirmed" when a
       // payment has already been recorded (amountPaid > 0). Otherwise it
       // starts "pending_payment" — the director can override via the
@@ -596,8 +601,14 @@ export async function registerRoutes(
           }
         }
       }
+      // A room waiting for housekeeping can't take a guest until it is marked Ready (undoing a check-out is fine).
+      if (data.status === "checked_in" && before.status !== "checked_in" && before.status !== "checked_out") {
+        const notReady = await roomNotReady(data.roomId ?? before.roomId);
+        if (notReady) return res.status(409).json({ error: notReady });
+      }
       let updated = await storage.updateAccommodationBooking(id, data);
       if (!updated) return res.status(404).json({ error: "Booking not found" });
+      const roomStatus = data.status === "checked_out" && before.status !== "checked_out" ? await afterCheckOut(updated) : null;
       // An online booking cancelled here releases its pending M-Pesa submission too.
       if (data.status === "cancelled" && before.status !== "cancelled" && before.bookingRef) {
         const who = (req as any).user?.fullName ?? "staff";
@@ -629,7 +640,7 @@ export async function registerRoutes(
         });
         docResult = { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken };
       }
-      res.json({ ...updated, _document: docResult });
+      res.json({ ...updated, _document: docResult, _roomStatus: roomStatus });
     } catch (err) { handleZodError(res, err); }
   });
   app.delete("/api/accommodation-bookings/:id", requireModule("accommodation"), async (req, res) => {
@@ -674,6 +685,8 @@ export async function registerRoutes(
       if (before.status !== "confirmed") {
         return res.status(400).json({ error: "Only a confirmed booking can be checked in by override." });
       }
+      const notReady = await roomNotReady(before.roomId);
+      if (notReady) return res.status(409).json({ error: notReady });
       const { reason } = z.object({ reason: z.string().min(1, "A reason is required for this override") }).parse(req.body);
       const currentUser = (req as any).user;
       const updated = await storage.updateAccommodationBooking(id, {
@@ -3609,6 +3622,7 @@ export async function registerRoutes(
   // ---------- Owner / Director briefing + in-app notifications ----------
   registerWaterBillingRoutes(app);
   registerWifiRoutes(app);
+  registerAutomationRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
   registerMenuRoutes(app);

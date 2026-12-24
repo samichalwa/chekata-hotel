@@ -153,7 +153,9 @@ export const typeLabel = (t: string) => t.replace(/[_-]+/g, " ").replace(/\b\w/g
 
 async function freeRooms(checkIn: string, checkOut: string): Promise<Room[]> {
   const [rooms, bookings] = await Promise.all([storage.listRooms(), storage.listAccommodationBookings()]);
-  return rooms.filter((r) => r.status !== "maintenance" && !bookings.some((b) => b.roomId === r.id && blocks(b) && overlaps(b, checkIn, checkOut)));
+  // A room waiting for housekeeping can't be sold for today; later dates are fine.
+  const today = nairobiNow().date;
+  return rooms.filter((r) => r.status !== "maintenance" && !(r.status === "to_clean" && checkIn <= today) && !bookings.some((b) => b.roomId === r.id && blocks(b) && overlaps(b, checkIn, checkOut)));
 }
 
 // Guests choose a room category (type + nightly rate); the office sees the exact room assigned.

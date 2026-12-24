@@ -138,6 +138,7 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
                   <SelectContent>
                     <SelectItem value="available">Available</SelectItem>
                     <SelectItem value="occupied">Occupied</SelectItem>
+                    <SelectItem value="to_clean">To clean</SelectItem>
                     <SelectItem value="maintenance">Under maintenance</SelectItem>
                   </SelectContent>
                 </Select>
@@ -556,6 +557,7 @@ const statusVariant: Record<string, "default" | "secondary" | "outline" | "destr
   cancelled: "destructive",
   available: "secondary",
   occupied: "default",
+  to_clean: "outline",
   maintenance: "destructive",
 };
 
@@ -576,10 +578,11 @@ export default function Accommodation() {
   });
   const setBookingStatus = useMutation({
     mutationFn: async ({ id, status, roomId }: { id: number; status: string; roomId: number }) => {
-      await apiRequest("PATCH", `/api/accommodation-bookings/${id}`, { status });
+      const saved = await (await apiRequest("PATCH", `/api/accommodation-bookings/${id}`, { status })).json();
       if (status === "checked_in") {
         await apiRequest("PATCH", `/api/rooms/${roomId}`, { status: "occupied" });
-      } else if (status === "checked_out") {
+      } else if (status === "checked_out" && !saved?._roomStatus) {
+        // With housekeeping on, the server has already marked the room To clean.
         await apiRequest("PATCH", `/api/rooms/${roomId}`, { status: "available" });
       }
     },
@@ -588,6 +591,13 @@ export default function Accommodation() {
       queryClient.invalidateQueries({ queryKey: ["/api/rooms"] });
     },
     onError: (err: Error) => toast({ title: "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
+  });
+
+  const markReady = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/housekeeping/${id}/ready`, {}),
+    onSuccess: () => toast({ title: "Room is ready", description: "It can be sold again." }),
+    onError: (err: Error) => toast({ title: "Couldn't mark the room ready", description: extractErrorMessage(err.message), variant: "destructive" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["/api/rooms"] }),
   });
 
   const occupied = rooms.filter((r) => r.status === "occupied").length;
@@ -818,6 +828,7 @@ export default function Accommodation() {
                         <TableCell><Badge variant={statusVariant[r.status]}>{titleCase(r.status)}</Badge></TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
+                            {r.status === "to_clean" && <Button size="sm" disabled={markReady.isPending} onClick={() => markReady.mutate(r.id)} data-testid={`button-room-ready-${r.id}`}>Ready</Button>}
                             <RoomFormDialog room={r} rooms={rooms} trigger={
                               <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-room-${r.id}`}><Pencil className="h-4 w-4" /></Button>
                             } />
