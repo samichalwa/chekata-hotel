@@ -25,7 +25,7 @@ type Bill = { id: number; number: string; supplierId: number; supplier: string; 
 type Line = BillLineInput & { id: number; amount: number; account: string | null; order: { ordered: number; received: number; billed: number; price: number; unit: string | null } | null };
 type Full = Bill & { journal: string | null; mayDecide: boolean; lines: Line[]; payments: { id: number; number: string; date: string; status: string; reference: string | null; amount: number }[] };
 type Summary = { owed: number; openCount: number; overdue: number; overdueCount: number; held: number };
-type Options = { suppliers: { id: number; name: string; paymentTerms: string | null }[]; accounts: { id: number; code: string; name: string }[]; orders: { id: number; number: string; supplierId: number; supplier: string; total: number }[]; settings: BillSettings };
+type Options = { suppliers: { id: number; name: string; paymentTerms: string | null; expenseAccountId: number | null }[]; accounts: { id: number; code: string; name: string }[]; orders: { id: number; number: string; supplierId: number; supplier: string; total: number }[]; settings: BillSettings };
 type Order = { id: number; number: string; supplier: string; terms: string | null; account: string | null; lines: (PoLine & { account: string | null })[] };
 type Choice = { id: number; code: string; name: string; type: string; on: boolean };
 
@@ -202,7 +202,10 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
   });
   const chosen = Number(poId) > 0 ? !!po && filled === po.id : poId === "none" && !!supplierId;
   const missing = po?.lines.filter((l) => !lines.some((x) => x.poLineId === l.id)) ?? [];
-  const pickOrder = (v: string) => { setPoId(v); setFilled(0); if (v === "none") setLines([blankLine()]); };
+  const pickOrder = (v: string) => { setPoId(v); setFilled(0); if (v === "none") setLines([{ ...blankLine(), accountId: usual(supplierId) }]); };
+  // The supplier's usual account fills the lines not charged yet, or still on the last supplier's usual account.
+  const usual = (id: string) => { const a = o?.suppliers.find((x) => String(x.id) === id)?.expenseAccountId; return a && o?.accounts.some((x) => x.id === a) ? String(a) : ""; };
+  const pickSupplier = (v: string) => { const was = usual(supplierId); setSupplierId(v); setLines((x) => x.map((l) => (!l.accountId || l.accountId === was ? { ...l, accountId: usual(v) } : l))); };
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-3xl" onInteractOutside={(e) => e.preventDefault()} data-testid="dialog-bill-form">
@@ -212,7 +215,7 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
             <div className="min-w-0 space-y-1"><Label htmlFor="b-po">Purchase order</Label><select id="b-po" className={box} value={poId} onChange={(e) => pickOrder(e.target.value)} data-testid="select-bill-order"><option value="" disabled>Choose the order</option><option value="none">No purchase order</option>
               {old?.poId && !o.orders.some((x) => x.id === old.poId) && <option value={old.poId}>{old.poNumber} · {old.supplier}</option>}{start.poId && !o.orders.some((x) => x.id === start.poId) && <option value={start.poId}>{po?.number ?? "This order"}</option>}
               {o.orders.map((x) => <option key={x.id} value={x.id}>{x.number} · {x.supplier} · {kes(x.total)}</option>)}</select></div>
-            <div className="min-w-0 space-y-1"><Label htmlFor="b-sup">Supplier</Label>{poId === "none" ? <select id="b-sup" className={box} value={supplierId} onChange={(e) => setSupplierId(e.target.value)} data-testid="select-bill-supplier"><option value="" disabled>Choose the supplier</option>{o.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : <Input id="b-sup" className="h-9" readOnly value={po?.supplier ?? ""} placeholder="From the order" />}</div>
+            <div className="min-w-0 space-y-1"><Label htmlFor="b-sup">Supplier</Label>{poId === "none" ? <select id="b-sup" className={box} value={supplierId} onChange={(e) => pickSupplier(e.target.value)} data-testid="select-bill-supplier"><option value="" disabled>Choose the supplier</option>{o.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : <Input id="b-sup" className="h-9" readOnly value={po?.supplier ?? ""} placeholder="From the order" />}</div>
           </div>
           {order.error && Number(poId) > 0 && <p className="text-sm text-destructive">{errText(order.error)}</p>}
           {chosen && <>
@@ -238,7 +241,7 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
                 </div>); })}
               <div className="flex flex-wrap gap-2">
                 {missing.map((l) => <Button key={l.id} type="button" size="sm" variant="outline" className="max-w-full" onClick={() => setLines((x) => [...x, { ...blankLine(), poLineId: l.id, description: l.description, quantity: String(Math.max(0, l.received - l.billed)), unitPrice: String(l.price) }])}><Plus className="mr-1 h-4 w-4 shrink-0" /><span className="truncate">{l.description}</span></Button>)}
-                <Button type="button" size="sm" variant="outline" onClick={() => setLines((x) => [...x, blankLine()])} data-testid="button-add-bill-line"><Plus className="mr-1 h-4 w-4" />{po ? "Line not on the order" : "Add line"}</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setLines((x) => [...x, { ...blankLine(), accountId: po ? "" : usual(supplierId) }])} data-testid="button-add-bill-line"><Plus className="mr-1 h-4 w-4" />{po ? "Line not on the order" : "Add line"}</Button>
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">

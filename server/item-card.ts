@@ -13,7 +13,7 @@ import { canUseStore, storeRefusal } from "./store-access";
 
 const userOf = (req: Request) => (req as any).user;
 /** Could this user open the page these records come from? */
-export const mayRead = (req: Request, module: "inventory" | "purchasing" | "internal-requisitions" | "shop", path: string) => {
+export const mayRead = (req: Request, module: "inventory" | "purchasing" | "internal-requisitions" | "shop" | "finance-daily", path: string) => {
   const p = parsePermissions(userOf(req)?.permissions ?? "[]") as string[];
   return !!userOf(req)?.isAdmin || p.includes(module) || functionsAllow(p, { method: "GET", path });
 };

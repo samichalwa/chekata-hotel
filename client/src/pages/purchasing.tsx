@@ -1,9 +1,6 @@
 import { usePageTab } from "@/lib/page-tab";
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { z } from "zod";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Pencil, Trash2, ShoppingCart, Truck, FileText, PackageCheck, Ban, CheckCircle2, Send, Lock } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
@@ -12,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +17,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
+import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
+import { supplierStatus, supplies } from "@shared/supplier-card";
 import type {
   Supplier, InventoryItem, Store, ChartOfAccount,
   PurchaseRequisition, PurchaseRequisitionLine,
@@ -52,89 +50,15 @@ function titleCase(s: string): string {
 }
 
 // ================= Suppliers =================
-const supplierFormSchema = z.object({
-  name: z.string().min(1, "Supplier name is required"),
-  contactPerson: z.string().optional().nullable(),
-  phone: z.string().optional().nullable(),
-  email: z.string().optional().nullable(),
-  paymentTerms: z.string().optional().nullable(),
-  active: z.number(),
-  notes: z.string().optional().nullable(),
-});
-
-function SupplierFormDialog({ supplier, trigger }: { supplier?: Supplier; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const form = useForm<z.input<typeof supplierFormSchema>, any, z.output<typeof supplierFormSchema>>({
-    resolver: zodResolver(supplierFormSchema),
-    defaultValues: supplier
-      ? { name: supplier.name, contactPerson: supplier.contactPerson ?? "", phone: supplier.phone ?? "", email: supplier.email ?? "", paymentTerms: supplier.paymentTerms ?? "", active: supplier.active, notes: supplier.notes ?? "" }
-      : { name: "", contactPerson: "", phone: "", email: "", paymentTerms: "", active: 1, notes: "" },
-  });
-  const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof supplierFormSchema>) => {
-      if (supplier) return apiRequest("PATCH", `/api/purchasing/suppliers/${supplier.id}`, values);
-      return apiRequest("POST", "/api/purchasing/suppliers", values);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/purchasing/suppliers"] });
-      toast({ title: supplier ? "Supplier updated" : "Supplier created" });
-      setOpen(false); form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{supplier ? "Edit supplier" : "New supplier"}</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Supplier name</FormLabel><FormControl><Input {...field} data-testid="input-supplier-name" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="contactPerson" render={({ field }) => (
-                <FormItem><FormLabel>Contact person (optional)</FormLabel><FormControl><Input {...field} value={field.value ?? ""} data-testid="input-supplier-contact" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="phone" render={({ field }) => (
-                <FormItem><FormLabel>Phone (optional)</FormLabel><FormControl><Input {...field} value={field.value ?? ""} data-testid="input-supplier-phone" /></FormControl><FormMessage /></FormItem>
-              )} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="email" render={({ field }) => (
-                <FormItem><FormLabel>Email (optional)</FormLabel><FormControl><Input {...field} value={field.value ?? ""} data-testid="input-supplier-email" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="paymentTerms" render={({ field }) => (
-                <FormItem><FormLabel>Payment terms (optional)</FormLabel><FormControl><Input placeholder="e.g. Net 30" {...field} value={field.value ?? ""} data-testid="input-supplier-terms" /></FormControl><FormMessage /></FormItem>
-              )} />
-            </div>
-            <FormField control={form.control} name="notes" render={({ field }) => (
-              <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-supplier-notes" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="active" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status</FormLabel>
-                <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                  <FormControl><SelectTrigger data-testid="select-supplier-active"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending} data-testid="button-save-supplier">{mutation.isPending ? "Saving..." : "Save supplier"}</Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
   const { toast } = useToast();
   const { data: suppliers = [], isLoading } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
+  const { data: options } = useSupplierOptions();
+  const [cardId, setCardId] = useState<number | null>(null);
+  const [text, setText] = useState("");
+  const category = (v: string | null) => options?.categories.find((x) => x.code === v)?.label ?? v ?? "—";
+  const asked = text.trim().toLowerCase();
+  const shown = [...suppliers].sort((a, b) => a.name.localeCompare(b.name)).filter((s) => !asked || [s.code, s.name, s.contactPerson, s.phone, s.kraPin, supplierStatus(s.status), s.category && category(s.category)].join(" ").toLowerCase().includes(asked));
   const deleteSupplier = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/purchasing/suppliers/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/suppliers"] }); toast({ title: "Supplier deleted" }); },
@@ -143,33 +67,39 @@ function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{suppliers.length} supplier{suppliers.length === 1 ? "" : "s"}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="shrink-0 text-sm text-muted-foreground">{suppliers.length} supplier{suppliers.length === 1 ? "" : "s"}</div>
+          {suppliers.length > 8 && <Input type="search" className="h-9 min-w-0 max-w-xs" placeholder="Search" aria-label="Search suppliers" value={text} onChange={(e) => setText(e.target.value)} data-testid="input-search-suppliers" />}
+        </div>
         <SupplierFormDialog trigger={<Button size="sm" data-testid="button-new-supplier"><Plus className="h-4 w-4 mr-1" /> Add supplier</Button>} />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading suppliers…</div>
-      ) : suppliers.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No suppliers yet. Add the first one.</div>
+      ) : shown.length === 0 ? (
+        <div className="p-8 text-center text-sm text-muted-foreground">{suppliers.length ? "Nothing found." : "No suppliers yet. Add the first one."}</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead>
+                <TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Category</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead>
                 <TableHead>Terms</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {suppliers.map((s) => (
+              {shown.map((s) => (
                 <TableRow key={s.id} data-testid={`row-supplier-${s.id}`}>
-                  <TableCell className="font-medium">{s.name}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono">{s.code}</TableCell>
+                  <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(s.id)} data-testid={`button-supplier-card-${s.id}`}>{s.name}</button></TableCell>
+                  <TableCell>{category(s.category)}</TableCell>
                   <TableCell>{s.contactPerson || "—"}</TableCell>
-                  <TableCell>{s.phone || "—"}</TableCell>
-                  <TableCell>{s.paymentTerms || "—"}</TableCell>
-                  <TableCell><Badge variant={s.active ? "secondary" : "outline"}>{s.active ? "Active" : "Inactive"}</Badge></TableCell>
+                  <TableCell className="whitespace-nowrap">{s.phone || "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap">{s.paymentTerms || "—"}</TableCell>
+                  <TableCell><StatusBadge status={s.status} /></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <SupplierFormDialog supplier={s} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-supplier-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
+                      <Button size="sm" variant="outline" onClick={() => setCardId(s.id)} data-testid={`button-open-supplier-${s.id}`}>Card</Button>
+                      <SupplierFormDialog supplierId={s.id} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-supplier-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       {canAdjust ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild><Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-supplier-${s.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>
@@ -189,6 +119,7 @@ function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
           </Table>
         </div>
       )}
+      <SupplierCardDialog supplierId={cardId} onClose={() => setCardId(null)} canEdit />
     </Card>
   );
 }
@@ -319,6 +250,17 @@ function useOrderAccounts(open: boolean, payable: string, setPayable: (v: string
   useEffect(() => { if (open && !payable && data?.payable.length) setPayable(String(data.payable[0].id)); }, [open, payable, data]);
   return { expense: [...(data?.expense ?? [])].sort((a, b) => a.code.localeCompare(b.code)), payable: data?.payable ?? [] };
 }
+/** Choosing a supplier fills in its usual accounts, if they are still offered. */
+const usualAccounts = (s: Supplier | undefined, offered: { expense: ChartOfAccount[]; payable: ChartOfAccount[] }, setPayable: (v: string) => void, setExpense: (v: string) => void) => {
+  if (offered.payable.length) setPayable(String((offered.payable.find((a) => a.id === s?.payableAccountId) ?? offered.payable[0]).id));
+  const e = offered.expense.find((a) => a.id === s?.expenseAccountId);
+  setExpense(e ? String(e.id) : "");
+};
+/** When to expect the goods, from the supplier's usual lead time. */
+function LeadTime({ supplier }: { supplier?: Supplier }) {
+  if (supplier?.leadDays == null) return null;
+  return <p className="mt-1 text-xs text-muted-foreground" data-testid="text-lead-time">Usually delivers in {supplier.leadDays} day{supplier.leadDays === 1 ? "" : "s"}, about {new Date(Date.now() + supplier.leadDays * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" })}.</p>;
+}
 /** Under each order line: the account it will be charged to, or why it can't be ordered yet. */
 function LineAccount({ item, itemId, accounts, idx }: { item?: InventoryItem; itemId: string; accounts: ChartOfAccount[]; idx: number }) {
   if (!itemId || itemId === "none") return null;
@@ -357,10 +299,11 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
         <div className="space-y-4">
           <div>
             <label className="text-sm font-medium">Supplier</label>
-            <Select value={supplierId} onValueChange={setSupplierId}>
+            <Select value={supplierId} onValueChange={(v) => { setSupplierId(v); usualAccounts(suppliers.find((s) => String(s.id) === v), offered, setPayableAccountId, setExpenseAccountId); }}>
               <SelectTrigger data-testid="select-approve-pr-supplier"><SelectValue placeholder="Select supplier" /></SelectTrigger>
-              <SelectContent>{suppliers.filter((s) => s.active).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
+              <SelectContent>{suppliers.filter((s) => s.active && supplies(s.supplierType, pr.type)).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
             </Select>
+              <LeadTime supplier={suppliers.find((s) => String(s.id) === supplierId)} />
           </div>
           <div>
             <label className="text-sm font-medium">Payable account</label>
@@ -599,14 +542,15 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-sm font-medium">Supplier</label>
-              <Select value={supplierId} onValueChange={setSupplierId}>
+              <Select value={supplierId} onValueChange={(v) => { setSupplierId(v); usualAccounts(suppliers.find((s) => String(s.id) === v), offered, setPayableAccountId, setExpenseAccountId); }}>
                 <SelectTrigger data-testid="select-po-supplier"><SelectValue placeholder="Select supplier" /></SelectTrigger>
-                <SelectContent>{suppliers.filter((s) => s.active).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{suppliers.filter((s) => s.active && supplies(s.supplierType, type)).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
               </Select>
+              <LeadTime supplier={suppliers.find((s) => String(s.id) === supplierId)} />
             </div>
             <div>
               <label className="text-sm font-medium">Type</label>
-              <Select value={type} onValueChange={(v) => setType(v as "stock" | "direct")}>
+              <Select value={type} onValueChange={(v) => { setType(v as "stock" | "direct"); if (!supplies(suppliers.find((s) => String(s.id) === supplierId)?.supplierType, v)) setSupplierId(""); }}>
                 <SelectTrigger data-testid="select-po-type"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="stock">Stock</SelectItem><SelectItem value="direct">Direct expense</SelectItem></SelectContent>
               </Select>

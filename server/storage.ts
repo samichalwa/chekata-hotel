@@ -59,7 +59,7 @@ import type {
   Store, InsertStore,
   InventoryItem, InsertInventoryItem,
   StockLedgerEntry, InsertStockLedger,
-  Supplier, InsertSupplier,
+  Supplier,
   PurchaseRequisition, InsertPurchaseRequisition,
   PurchaseRequisitionLine, InsertPurchaseRequisitionLine,
   PurchaseOrder, InsertPurchaseOrder,
@@ -89,6 +89,7 @@ import type {
 } from '@shared/schema';
 import { drizzle } from "drizzle-orm/postgres-js";
 import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
+import { supplierStatus, supplierType, supplies } from "@shared/supplier-card";
 import postgres from "postgres";
 import { getCurrentEnvironment } from "./db-context";
 import { eq, and, ne, desc, gte, lte, inArray } from "drizzle-orm";
@@ -1067,6 +1068,13 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS bill_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_bills_invoice ON supplier_bills (supplier_id, invoice_key) WHERE status NOT IN ('rejected', 'cancelled')`);
   for (const [t, c] of [["supplier_bills", "po_id"], ["supplier_bill_lines", "bill_id"], ["supplier_bill_lines", "po_line_id"], ["supplier_bill_payments", "bill_id"]]) await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c} ON ${t} (${c})`);
+  // Supplier card (supplier-card.ts)
+  for (const [c, t] of [["code", "TEXT"], ["supplier_type", "TEXT NOT NULL DEFAULT 'both'"], ["category", "TEXT"], ["status", "TEXT"], ["registration_number", "TEXT"], ["address", "TEXT"], ["kra_pin", "TEXT"], ["bank_name", "TEXT"], ["bank_branch", "TEXT"], ["bank_account_name", "TEXT"], ["bank_account_number", "TEXT"],
+    ["expense_account_id", "INTEGER"], ["payable_account_id", "INTEGER"], ["lead_days", "INTEGER"]]) await ensureColumn("suppliers", c, t);
+  await sql`UPDATE suppliers SET code = 'SUP-' || LPAD(id::text, GREATEST(3, LENGTH(id::text)), '0') WHERE code IS NULL`;
+  await sql`UPDATE suppliers SET status = CASE WHEN active = 1 THEN 'active' ELSE 'inactive' END WHERE status IS NULL`;
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_suppliers_code ON suppliers (UPPER(code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, supplier_id INTEGER NOT NULL, item_id INTEGER NOT NULL, sku TEXT, UNIQUE (supplier_id, item_id))`);
   for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
   await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
@@ -1814,6 +1822,19 @@ CREATE TABLE IF NOT EXISTS notifications (
         ],
       },
       {
+        key: "supplier_category",
+        label: "Supplier Category",
+        items: [
+          { code: "food", label: "Food & Beverage" },
+          { code: "housekeeping", label: "Housekeeping & Linen" },
+          { code: "maintenance", label: "Maintenance & Hardware" },
+          { code: "stationery", label: "Stationery & IT" },
+          { code: "utilities", label: "Utilities" },
+          { code: "services", label: "Professional Services" },
+          { code: "transport", label: "Transport" },
+        ],
+      },
+      {
         key: "cost_centre",
         label: "Cost Centre",
         items: [
@@ -2298,9 +2319,6 @@ export interface IStorage {
   // ---------------- Phase 2: Purchasing ----------------
   listSuppliers(): Promise<Supplier[]>;
   getSupplier(id: number): Promise<Supplier | undefined>;
-  createSupplier(data: InsertSupplier): Promise<Supplier>;
-  updateSupplier(id: number, data: Partial<InsertSupplier>): Promise<Supplier | undefined>;
-  deleteSupplier(id: number): Promise<{ changes: number }>;
 
   listPurchaseRequisitions(): Promise<PurchaseRequisition[]>;
   getPurchaseRequisition(id: number): Promise<PurchaseRequisition | undefined>;
@@ -3598,15 +3616,12 @@ export class DatabaseStorage implements IStorage {
   async getSupplier(id: number) {
     return (await db.select().from(suppliers).where(eq(suppliers.id, id)))[0];
   }
-  async createSupplier(data: InsertSupplier) {
-    return (await db.insert(suppliers).values(data).returning())[0];
-  }
-  async updateSupplier(id: number, data: Partial<InsertSupplier>) {
-    return (await db.update(suppliers).set(data).where(eq(suppliers.id, id)).returning())[0];
-  }
-  async deleteSupplier(id: number) {
-    const result = await db.delete(suppliers).where(eq(suppliers.id, id));
-    return { changes: result.count ?? 0 };
+  /** Orders go only to active suppliers of the right type. Checked when an order is raised, submitted and approved. */
+  private async mustSupply(supplierId: number, orderType: string) {
+    const s = await this.getSupplier(supplierId);
+    if (!s) throw new Error("Choose the supplier.");
+    if (s.status !== "active") throw new Error(`${s.name} is ${supplierStatus(s.status).toLowerCase()}, so it can't be given an order. Change the status on the supplier card first.`);
+    if (!supplies(s.supplierType, orderType)) throw new Error(`${s.name} is set up as "${supplierType(s.supplierType)}" only, so it can't take a ${orderType === "stock" ? "stock" : "direct expense"} order. Change the supplier type to Both on the supplier card first.`);
   }
 
   async listPurchaseRequisitions() {
@@ -3678,6 +3693,7 @@ export class DatabaseStorage implements IStorage {
     if (current.type === "direct" && !poDetails.expenseAccountId) {
       throw new Error("A direct-type purchase requisition requires an expense account to raise its purchase order");
     }
+    await this.mustSupply(poDetails.supplierId, current.type);
     const poNumber = await this.getNextSequenceNumber("purchase_order");
     const totalAmount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
     return db.transaction(async (tx) => {
@@ -3767,6 +3783,7 @@ export class DatabaseStorage implements IStorage {
     if (data.type === "direct" && !data.expenseAccountId) {
       throw new Error("A direct-type purchase order requires an expense account");
     }
+    await this.mustSupply(data.supplierId, data.type ?? "stock");
     const poNumber = await this.getNextSequenceNumber("purchase_order");
     const totalAmount = lines.reduce((s, l) => s + l.quantity * (l.unitCost ?? 0), 0);
     return db.transaction(async (tx) => {
@@ -3800,6 +3817,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${current.status.replace("_", " ")})`);
+    await this.mustSupply(current.supplierId, current.type);
     await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
     if (!rule) throw new Error("No approval rule is configured for a purchase order of this amount — ask an administrator to add one in the Approval Matrix before submitting");
@@ -3822,6 +3840,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
+    await this.mustSupply(current.supplierId, current.type);
     return (await db.update(purchaseOrders).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
   async rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string) {

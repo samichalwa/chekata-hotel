@@ -1307,8 +1307,22 @@ export const suppliers = pgTable("suppliers", {
   phone: text("phone"),
   email: text("email"),
   paymentTerms: text("payment_terms"),
-  active: integer("active").notNull().default(1),
+  active: integer("active").notNull().default(1), // 1 only while status is "active"
   notes: text("notes"),
+  code: text("code"),
+  supplierType: text("supplier_type").notNull().default("both"), // inventory | service | both
+  category: text("category"), // definition list supplier_category
+  status: text("status").notNull().default("active"), // active | on_hold | inactive | blacklisted
+  registrationNumber: text("registration_number"),
+  address: text("address"),
+  kraPin: text("kra_pin"),
+  bankName: text("bank_name"),
+  bankBranch: text("bank_branch"),
+  bankAccountName: text("bank_account_name"),
+  bankAccountNumber: text("bank_account_number"),
+  expenseAccountId: integer("expense_account_id"),
+  payableAccountId: integer("payable_account_id"),
+  leadDays: integer("lead_days"),
 });
 export const insertSupplierSchema = createInsertSchema(suppliers).omit({ id: true });
 export type InsertSupplier = z.infer<typeof insertSupplierSchema>;

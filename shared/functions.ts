@@ -67,10 +67,10 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "reports", title: "Internet reports", url: "/wifi/reports", tabs: ["reports"], read: ["/api/wifi/report/**"] },
   ],
   purchasing: [
-    { id: "requisitions", title: "Purchase requisitions", url: "/purchasing", tabs: ["requisitions"], read: ["/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/requisitions/**"] },
-    { id: "orders", title: "Purchase orders", url: "/purchasing/orders", tabs: ["orders"], read: ["/api/purchasing/orders/**", "/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/orders/**"] },
+    { id: "requisitions", title: "Purchase requisitions", url: "/purchasing", tabs: ["requisitions"], read: ["/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/requisitions/**"] },
+    { id: "orders", title: "Purchase orders", url: "/purchasing/orders", tabs: ["orders"], read: ["/api/purchasing/orders/**", "/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/orders/**"] },
     { id: "receipts", title: "Goods receipts", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/orders", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"] },
-    { id: "suppliers", title: "Suppliers", url: "/purchasing/suppliers", tabs: ["suppliers"], read: ["/api/purchasing/suppliers"], write: ["/api/purchasing/suppliers/**"] },
+    { id: "suppliers", title: "Suppliers", url: "/purchasing/suppliers", tabs: ["suppliers"], read: ["/api/purchasing/suppliers/**"], write: ["/api/purchasing/suppliers/**"] },
   ],
   inventory: [
     { id: "balances", title: "Stock balances", url: "/inventory", tabs: ["balances"], read: ["/api/inventory/stock-balances", "/api/inventory/items", "/api/inventory/items/*/card", "/api/inventory/stores"] },

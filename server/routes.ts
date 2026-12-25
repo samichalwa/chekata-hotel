@@ -7,6 +7,7 @@ import { registerShopPublicRoutes } from "./shop-public";
 import { registerShopRoutes } from "./shop-routes";
 import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
+import { registerSupplierRoutes } from "./supplier-card";
 import { registerLoanRoutes } from "./loans";
 import { billOwning, billSettings, recheckBills, registerBillRoutes } from "./bills";
 import { billable, supplierPayable } from "@shared/bills";
@@ -47,7 +48,7 @@ import {
   insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
   insertDefinitionListSchema, insertDefinitionListItemSchema,
   PERMISSION_TABLE_KEYS, type PermissionTableKey,
-  insertInventoryItemSchema, insertSupplierSchema,
+  insertInventoryItemSchema,
   insertPurchaseRequisitionSchema, insertPurchaseRequisitionLineSchema,
   insertPurchaseOrderSchema, insertPurchaseOrderLineSchema,
   insertInternalRequisitionSchema, insertInternalRequisitionLineSchema,
@@ -2285,27 +2286,7 @@ export async function registerRoutes(
   });
 
   // ---------- Purchasing: Suppliers (master data) ----------
-  app.get("/api/purchasing/suppliers", requireModule("purchasing"), async (_req, res) => {
-    res.json(await storage.listSuppliers());
-  });
-  app.post("/api/purchasing/suppliers", requireModule("purchasing"), async (req, res) => {
-    try {
-      const data = insertSupplierSchema.parse(req.body);
-      res.status(201).json(await storage.createSupplier(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/purchasing/suppliers/:id", requireModule("purchasing"), async (req, res) => {
-    try {
-      const data = insertSupplierSchema.partial().parse(req.body);
-      const updated = await storage.updateSupplier(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Supplier not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.delete("/api/purchasing/suppliers/:id", requireModule("purchasing"), requireCanAdjustInventory, async (req, res) => {
-    await storage.deleteSupplier(Number(req.params.id));
-    res.status(204).end();
-  });
+  registerSupplierRoutes(app); // list, add, change, delete and the supplier card
 
   // ---------- Purchasing: Purchase Requisitions ----------
   app.get("/api/purchasing/requisitions", requireModule("purchasing"), async (_req, res) => {

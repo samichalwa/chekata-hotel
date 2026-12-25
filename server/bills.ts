@@ -10,7 +10,8 @@ import { hotelToday, notifyModuleUsers, officeAlert } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { ShopError, kes, n, r2, str, who, wrap as shopWrap } from "./shop";
 import { accountByCode, actor, askApprovers, idOf, isDate, may, mustDecide, nextNumber, plain, postJournal, routeTo, signed, tellRequester, type JLine } from "./payables";
-import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, billable, invoiceKey, lineAmounts, matchBill, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
+import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, billable, invoiceKey, lineAmounts, matchBill, supplierPayable, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
+import { supplierStatus } from "@shared/supplier-card";
 import type { AutomationSettings } from "@shared/automations";
 
 const PAGE = "/finance-daily/bills", B = "/api/finance/supplier-bills";
@@ -129,6 +130,8 @@ async function loadBills(where: any, limit = 200, order?: any): Promise<any[]> {
   });
 }
 export const openBills = () => loadBills(sql`b.status = 'approved' AND b.balance >= 0.01`, 5000, sql`b.due_date, b.id`);
+/** One supplier's bills for its card: everything unpaid, and the latest 200. */
+export const supplierBills = async (id: number) => ({ open: await loadBills(sql`b.supplier_id = ${id} AND b.status = 'approved' AND b.balance >= 0.01`, 5000), all: await loadBills(sql`b.supplier_id = ${id}`) });
 const oneBill = async (id: number) => { const [b] = await loadBills(sql`b.id = ${id}`, 1); if (!b) throw new ShopError("Bill not found.", 404); return b; };
 /** A bill's own posting is undone by cancelling the bill, so the two never disagree. */
 export async function billOwning(journalId: number): Promise<string | null> {
@@ -184,8 +187,12 @@ async function saveBill(req: Request, id: number | null) {
       if (poId && !po) throw new ShopError("Purchase order not found.", 404);
       if (po && !["approved", "partially_received", "received"].includes(po.status)) throw new ShopError(`${po.po_number} is ${plain(po.status)}. Only an approved order can be billed.`, 409);
       const supplierId = po ? po.supplier_id : Number(raw.supplierId) || 0;
-      if (!(await tx`SELECT 1 FROM suppliers WHERE id = ${supplierId}`).length) throw new ShopError("Choose the supplier.");
-      const payable = po ? po.payable_account_id : await accountByCode(tx, "2000", "Accounts Payable");
+      const [sup] = await tx`SELECT name, status, payable_account_id FROM suppliers WHERE id = ${supplierId}` as any[];
+      if (!sup) throw new ShopError("Choose the supplier.");
+      // Goods already ordered can still be billed. A new bill with no order needs an active supplier.
+      if (!po && sup.status !== "active" && old?.supplier_id !== supplierId) throw new ShopError(`${sup.name} is ${supplierStatus(sup.status).toLowerCase()}. A bill with no order needs an active supplier.`, 409);
+      const [ownPayable] = !po && sup.payable_account_id ? await tx`SELECT id, code, name, type, active, is_system FROM chart_of_accounts WHERE id = ${sup.payable_account_id}` as any[] : [];
+      const payable = po ? po.payable_account_id : ownPayable && supplierPayable(ownPayable) ? ownPayable.id : await accountByCode(tx, "2000", "Accounts Payable");
       const orderIds = new Set(po ? (await tx`SELECT id FROM purchase_order_lines WHERE po_id = ${po.id}` as any[]).map((x) => x.id) : []);
       const s = await billSettings(tx), accounts = new Map((await tx`SELECT id, code, name, type, active FROM chart_of_accounts` as any[]).map((a) => [a.id, a]));
       for (const l of b.lines) {
@@ -275,7 +282,7 @@ export function registerBillRoutes(app: Express) {
   }));
   app.get(`${B}/options`, can, wrap(async (_req, res) => {
     const [suppliers, accounts, orders, settings] = await Promise.all([
-      sql`SELECT id, name, payment_terms AS "paymentTerms" FROM suppliers WHERE active = 1 ORDER BY LOWER(name)`,
+      sql`SELECT id, name, payment_terms AS "paymentTerms", expense_account_id AS "expenseAccountId" FROM suppliers WHERE active = 1 ORDER BY LOWER(name)`,
       sql`SELECT id, code, name, type, active, is_system AS "isSystem" FROM chart_of_accounts WHERE active = 1 AND type IN ('expense', 'asset') ORDER BY type DESC, code`,
       sql`SELECT p.id, p.po_number AS number, p.supplier_id AS "supplierId", s.name AS supplier, p.status, p.type, p.total_amount AS total FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('approved', 'partially_received', 'received')
         AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = p.id AND l.quantity > 0.0001 + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status IN ('pending_review', 'pending_approval', 'approved')), 0)) ORDER BY p.id DESC LIMIT 200`,

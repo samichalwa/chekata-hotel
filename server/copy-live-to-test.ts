@@ -108,6 +108,7 @@ export const COPY_TABLES = [
   "supplier_bill_lines",
   "supplier_bill_payments",
   "supplier_bills",
+  "supplier_items",
   "suppliers",
   "table_reservations",
   "tables",
