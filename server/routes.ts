@@ -80,7 +80,7 @@ import {
 } from "./auth";
 import { isTestDbConfigured } from "./storage";
 import { runWithEnvironment, getCurrentEnvironment, type DbEnvironment } from "./db-context";
-import { startCopyLiveToTest, getLatestCopyRun } from "./copy-live-to-test";
+import { startCopyLiveToTest, getLatestCopyRun, getLastCopiedAt } from "./copy-live-to-test";
 import { firstName } from "@shared/names";
 
 const STAFF_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@thechekata\.com$/i;
@@ -1657,7 +1657,8 @@ export async function registerRoutes(
   });
   app.get("/api/settings/test-copy-status", requireAuth, requireAdmin, async (_req, res) => {
     try {
-      res.json((await getLatestCopyRun()) ?? { status: "none" });
+      const [run, lastCopiedAt] = await Promise.all([getLatestCopyRun(), getLastCopiedAt()]);
+      res.json({ ...(run ?? { status: "none" }), lastCopiedAt });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load copy status." }); }
   });
 

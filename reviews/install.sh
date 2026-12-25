@@ -17,7 +17,7 @@ KEY=$(printf '%s' "$TOKEN" | python3 -c 'import sys,hmac,hashlib; print(hmac.new
 (umask 077; printf 'REVIEWS_KEY=%s\nREVIEWS_ALERT_URL=%s\n' "$KEY" "${ALERT_URL:-http://10.122.0.2:5000/api/internal/review-alert}" > /etc/chekata-reviews.env); unset KEY
 id chekata-reviews >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin chekata-reviews
 install -d -m 755 "$APP"; install -d -m 700 -o chekata-reviews -g chekata-reviews "$DATA"
-install -m 644 "$SRC/app.py" "$SRC/logo.jpg" "$APP/"
+install -m 644 "$SRC/app.py" "$SRC/logo.jpg" "$SRC/watermark.webp" "$APP/"
 run() { runuser -u chekata-reviews -- python3 "$APP/app.py" "$@"; }
 if ! run has-password; then
   PW=$(python3 -c 'import secrets; print("-".join(secrets.token_hex(2) for _ in range(4)))')

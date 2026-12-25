@@ -187,33 +187,35 @@ export default function AllBookingsPage() {
                 {visible.map((b) => {
                   const M = KIND_META[b.kind];
                   return (
-                    <li key={b.key}>
-                      <Link href={b.href}>
-                        <div className="flex items-center gap-3 px-4 py-3 hover-elevate cursor-pointer" data-testid={`booking-${b.key}`}>
+                    <li key={b.key} className="slim-row sm:flex sm:items-center hover-elevate">
+                      <Link href={b.href} className="block min-w-0 sm:flex-1">
+                        <div className="flex cursor-pointer items-center gap-3 px-4 py-1.5" data-testid={`booking-${b.key}`}>
                           <M.icon className="h-4 w-4 shrink-0 text-primary" aria-label={M.label} />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">{b.name}</p>
-                            <p className="truncate text-xs text-muted-foreground">{b.detail}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {b.date ? formatDate(b.date) : "—"}{b.endDate ? ` → ${formatDate(b.endDate)}` : ""}{b.time ? ` · ${b.time}` : ""}
+                            <p className="text-xs text-muted-foreground sm:truncate">
+                              {b.detail} · {b.date ? formatDate(b.date) : "—"}{b.endDate ? ` → ${formatDate(b.endDate)}` : ""}{b.time ? ` · ${b.time}` : ""}
                             </p>
                           </div>
-                          <div className="shrink-0 text-right">
+                          <div className="hidden w-32 shrink-0 text-right sm:block"><Badge variant={STATUS_VARIANT[b.status] ?? "outline"} className="text-[10px] px-1.5 py-0">{titleCase(b.status)}</Badge></div>
+                          <div className="shrink-0 text-right sm:w-28">
                             <p className="text-sm font-medium tabular-nums">{formatKES(b.amount)}</p>
                             {b.due > 0.5
                               ? <p className="text-xs font-medium tabular-nums text-amber-600 dark:text-amber-400">{formatKES(b.due)} due</p>
                               : <p className="text-xs text-muted-foreground">{b.status === "cancelled" ? "—" : "Paid"}</p>}
-                            <Badge variant={STATUS_VARIANT[b.status] ?? "outline"} className="mt-1 text-[10px] px-1.5 py-0">{titleCase(b.status)}</Badge>
+                            <Badge variant={STATUS_VARIANT[b.status] ?? "outline"} className="mt-0.5 text-[10px] px-1.5 py-0 sm:hidden">{titleCase(b.status)}</Badge>
                           </div>
                           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                         </div>
                       </Link>
+                      <div className="flex justify-end px-4 sm:w-44 sm:shrink-0 sm:pl-0">
                       {b.pay && (b.due > 0.5 || (b.pay.ref && pendingOnline.has(b.pay.ref))) && (
-                        <div className="flex justify-end px-4 pb-3 -mt-1">
+                        <div className="pb-2 sm:pb-0">
                           <RecordPaymentButton endpoint={b.pay.endpoint} due={b.due} guestName={b.name} summary={b.pay.summary} invalidate={b.pay.invalidate}
                             extraBody={b.pay.extraBody} pending={b.pay.ref ? pendingOnline.get(b.pay.ref) : null} testId={b.key} compact />
                         </div>
                       )}
+                      </div>
                     </li>
                   );
                 })}
