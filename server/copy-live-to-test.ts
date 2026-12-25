@@ -16,6 +16,11 @@ import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 //   - password_reset_tokens  Live, time-limited security tokens. Copying
 //                          them into Test would be a needless security
 //                          surface for zero functional benefit.
+//   - app_keys, push_subscriptions, outlet_pay_tokens  Each environment keeps
+//                          its own phone-alert keys and payment QR codes.
+//   - shpms_*              The Seanes Homes link and its messages. Test has its
+//                          own link; copying Live's would let Test act on real leases.
+//   - app_migrations, daily_report_log  Bookkeeping of the database itself.
 export const COPY_TABLES = [
   "accommodation_bookings",
   "accounting_periods",
@@ -43,6 +48,7 @@ export const COPY_TABLES = [
   "guest_identity_documents",
   "inspection_items",
   "inspections",
+  "integrity_runs",
   "internal_requisition_lines",
   "internal_requisitions",
   "inventory_items",
@@ -56,10 +62,15 @@ export const COPY_TABLES = [
   "lost_items",
   "maintenance_issues",
   "maintenance_plans",
+  "menu_components",
   "menu_items",
+  "menu_option_groups",
+  "menu_options",
   "meter_readings",
   "movie_seat_bookings",
   "movie_shows",
+  "notifications",
+  "online_payments",
   "order_items",
   "orders",
   "paye_bands",
@@ -67,6 +78,8 @@ export const COPY_TABLES = [
   "payroll_lines",
   "payroll_runs",
   "permission_table_rules",
+  "pos_customers",
+  "pos_payments",
   "purchase_order_lines",
   "purchase_orders",
   "purchase_requisition_lines",
@@ -79,16 +92,33 @@ export const COPY_TABLES = [
   "rooms",
   "settings",
   "shops",
+  "sms_log",
   "staff",
   "statutory_rate_tables",
   "stock_ledger",
   "stores",
   "suppliers",
+  "table_reservations",
   "tables",
   "taxes",
+  "temporary_labor_requisition_lines",
+  "temporary_labor_requisitions",
   "tenancy_leases",
   "tenants",
   "users",
+  "water_bill_payments",
+  "water_bills",
+  "water_bucket_prices",
+  "water_customers",
+  "water_deposits",
+  "water_disconnect_notices",
+  "water_payment_claims",
+  "water_readings",
+  "water_reminder_log",
+  "water_sales",
+  "water_tariffs",
+  "wifi_grants",
+  "wifi_vouchers",
 ] as const;
 
 // Columns that hold `/uploads/...` URLs pointing at files on local disk.
@@ -99,6 +129,8 @@ const FILE_URL_COLUMNS: { table: string; columns: string[] }[] = [
   { table: "staff", columns: ["photo_url"] },
   { table: "tenancy_leases", columns: ["document_url"] },
   { table: "assets", columns: ["photo_url"] },
+  { table: "meter_readings", columns: ["photo_url"] },
+  { table: "water_readings", columns: ["photo_url"] },
 ];
 
 const ROW_BATCH_SIZE = 300;
@@ -201,6 +233,8 @@ async function copyTable(table: string): Promise<number> {
 }
 
 async function rewriteFileUrls() {
+  // A customer's M-Pesa link belongs to Live; Test makes its own when needed.
+  await testSql!`UPDATE pos_customers SET pay_token = NULL`;
   for (const { table, columns } of FILE_URL_COLUMNS) {
     for (const col of columns) {
       await testSql!.unsafe(
