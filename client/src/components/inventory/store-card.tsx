@@ -44,7 +44,8 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className={`${SHEET} sm:max-w-2xl`}>
         <DialogHeader className={HEAD}><DialogTitle className={`${TITLE} truncate leading-snug`}>{store ? `Edit store: ${store.name}` : "New store"}</DialogTitle><DialogDescription className="sr-only">Store ID, name, type, cost centre and location</DialogDescription></DialogHeader>
-        {store && <><RecordButtons screens={RECORDS} onOpen={setRecord} /><StoreCardDialog storeId={record ? store.id : null} start={record} onClose={() => setRecord(null)} types={types} centres={centres} /></>}
+        <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={store ? undefined : "These open once the store is saved."} />
+        {store && <StoreCardDialog storeId={record ? store.id : null} start={record} onClose={() => setRecord(null)} types={types} centres={centres} />}
         <form className="min-w-0 space-y-4 px-4 py-4 sm:px-6 sm:py-5" noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setProblem(f.name.trim() ? "" : "Enter the store name."); if (f.name.trim()) save.mutate(); }}>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Store ID" id="store-code" hint={store ? undefined : "Empty: numbered for you."}><Input id="store-code" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-store-code" /></Field>

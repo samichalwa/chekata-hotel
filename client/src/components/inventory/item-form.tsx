@@ -40,10 +40,11 @@ export function Field({ label, hint, id, children, className = "" }: { className
 export function ItemFormDialog({ itemId, categories, units, trigger }: Lists & { itemId?: number; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
+  const [saved, setSaved] = useState<number | null>(null);
   const { data: card, isError, error } = useQuery<ItemCard>({ queryKey: ["/api/inventory/items", itemId, "card"], enabled: open && !!itemId, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
   const { data: stores } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"], enabled: open });
   const ready = stores && (!itemId || card);
-  return (
+  return (<>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className={`${SHEET} sm:max-w-2xl`}>
@@ -51,15 +52,18 @@ export function ItemFormDialog({ itemId, categories, units, trigger }: Lists & {
           <DialogTitle className={`${TITLE} truncate leading-snug`}>{itemId ? `Edit item${card ? `: ${card.name}` : ""}` : "New inventory item"}</DialogTitle>
           <DialogDescription className="sr-only">Item details, stock levels, prices, identifiers, locations and GL mapping</DialogDescription>
         </DialogHeader>
-        {itemId && <><RecordButtons screens={RECORDS} onOpen={setRecord} /><ItemCardDialog itemId={record ? itemId : null} start={record} onClose={() => setRecord(null)} categories={categories} units={units} canEdit={false} /></>}
-        {ready ? <ItemForm card={itemId ? card : undefined} stores={stores} categories={categories} units={units} done={() => setOpen(false)} />
+        <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={itemId ? undefined : "History opens once the item is saved."} />
+        {itemId && <ItemCardDialog itemId={record ? itemId : null} start={record} onClose={() => setRecord(null)} categories={categories} units={units} canEdit={false} />}
+        {ready ? <ItemForm card={itemId ? card : undefined} stores={stores} categories={categories} units={units} done={(id) => { setOpen(false); if (!itemId) setSaved(id); }} />
           : <p className="px-6 py-8 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : "Loading…"}</p>}
       </DialogContent>
     </Dialog>
-  );
+    {/* A new item goes straight to its card. */}
+    {!itemId && <ItemCardDialog itemId={saved} onClose={() => setSaved(null)} categories={categories} units={units} canEdit />}
+  </>);
 }
 
-function ItemForm({ card, stores, categories, units, done }: Lists & { card?: ItemCard; stores: Store[]; done: () => void }) {
+function ItemForm({ card, stores, categories, units, done }: Lists & { card?: ItemCard; stores: Store[]; done: (id: number) => void }) {
   const { toast } = useToast();
   const { data: accounts = [] } = useQuery<Account[]>({ queryKey: ["/api/inventory/gl-accounts"] });
   const text = (v: number | null | undefined) => (v == null ? "" : String(v));
@@ -88,13 +92,13 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
       };
       if (!card?.costLocked) body.lastUnitCost = num(f.lastUnitCost) ?? 0;
       if (!card || f.sellingPrice !== text(card.sellingPrice)) body.sellingPrice = num(f.sellingPrice);
-      return apiRequest(card ? "PATCH" : "POST", card ? `/api/inventory/items/${card.id}` : "/api/inventory/items", body);
+      return (await apiRequest(card ? "PATCH" : "POST", card ? `/api/inventory/items/${card.id}` : "/api/inventory/items", body)).json() as Promise<{ id: number }>;
     },
-    onSuccess: () => {
+    onSuccess: (item) => {
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] });
       queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/shop") });
       toast({ title: card ? "Item updated" : "Item created" });
-      done();
+      done(item.id);
     },
     onError: (e: Error) => setProblem(errorText(e.message)),
   });

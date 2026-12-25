@@ -166,15 +166,18 @@ export function CardDialog({ start = null, open, onClose, name, sub, badges, fac
 }
 
 /** The records buttons on an edit form, so history is one click away from either the card or the form. */
-export function RecordButtons({ screens, onOpen }: { screens: readonly (readonly [key: string, label: string, icon: LucideIcon])[]; onOpen: (key: string) => void }) {
+export function RecordButtons({ screens, onOpen, waiting }: { /** Shown instead of opening records, while there is nothing saved yet. */ waiting?: string; screens: readonly (readonly [key: string, label: string, icon: LucideIcon])[]; onOpen: (key: string) => void }) {
   return (
-    <div className={`grid gap-2 bg-primary/[0.07] px-4 py-2 sm:px-6 ${screens.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="Records">
+    <div className="bg-primary/[0.07] px-4 py-2 sm:px-6">
+    <div className={`grid gap-2 ${screens.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="Records">
       {screens.map(([key, label, Icon]) => (
-        <button key={key} type="button" onClick={() => onOpen(key)} data-testid={`button-record-${key}`}
-          className={`flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md bg-card px-2 py-1.5 text-[13px] font-medium leading-tight shadow-sm transition-colors hover:text-primary ${FOCUS}`}>
+        <button key={key} type="button" disabled={!!waiting} onClick={() => onOpen(key)} data-testid={`button-record-${key}`}
+          className={`flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md bg-card px-2 py-1.5 text-[13px] font-medium leading-tight shadow-sm transition-colors enabled:hover:text-primary disabled:cursor-not-allowed disabled:text-muted-foreground disabled:shadow-none ${FOCUS}`}>
           <Icon className="hidden h-4 w-4 shrink-0 text-primary sm:block" /><span className="min-w-0">{label}</span>
         </button>
       ))}
+    </div>
+    {waiting && <p className="mt-1.5 text-center text-xs text-muted-foreground">{waiting}</p>}
     </div>
   );
 }
