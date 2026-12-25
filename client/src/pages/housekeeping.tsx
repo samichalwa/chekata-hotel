@@ -46,22 +46,22 @@ export default function HousekeepingPage() {
           {toClean.length === 0 && <Card className="p-6 text-center text-sm text-muted-foreground">No rooms are waiting to be cleaned.</Card>}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {toClean.map((r) => (
-              <Card key={r.id} className="flex items-center justify-between gap-3 p-4" data-testid={`card-clean-${r.id}`}>
+              <Card key={r.id} className="flex items-center justify-between gap-3 px-4 py-2" data-testid={`card-clean-${r.id}`}>
                 <div className="min-w-0">
                   <p className="font-semibold">{r.name}</p>
                   {r.markedAt && <p className="text-xs text-muted-foreground">Since {at(r.markedAt)}</p>}
                   {r.arrivalToday && <Badge className="mt-1">Guest arrives today</Badge>}
                 </div>
-                <Button className="h-12 px-5" onClick={() => setCleaning(r)} data-testid={`button-ready-${r.id}`}><Check className="h-5 w-5 mr-1" />Ready</Button>
+                <Button className="h-12 px-5 sm:h-9 sm:px-4" onClick={() => setCleaning(r)} data-testid={`button-ready-${r.id}`}><Check className="h-5 w-5 mr-1" />Ready</Button>
               </Card>
             ))}
           </div>
           {others.length > 0 && (
             <Card>
-              <h2 className="px-4 py-3 text-base font-semibold border-b border-card-border">Other rooms</h2>
+              <h2 className="px-4 py-2 text-base font-semibold border-b border-card-border">Other rooms</h2>
               <ul className="divide-y divide-border">
                 {others.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-1.5 text-sm">
                     <span className="min-w-0"><BedDouble className="mr-2 inline h-4 w-4 text-muted-foreground" />{r.name}
                       {r.leavingToday && <span className="ml-2 text-xs text-muted-foreground">Checks out today</span>}
                       {r.status === "available" && r.readyAt && <span className="block pl-6 text-xs text-muted-foreground">Cleaned {r.startedAt && r.finishedAt ? `${at(r.startedAt)} to ${hour(r.finishedAt)}` : at(r.readyAt)}{r.cleaner ?? r.readyBy ? ` by ${r.cleaner ?? r.readyBy}` : ""}</span>}</span>

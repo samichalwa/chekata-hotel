@@ -220,7 +220,7 @@ export function MenuBuilder() {
                 <p className="bg-muted/40 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section}</p>
                 <div className="divide-y divide-border">
                   {items.map((d) => (
-                    <div key={d.id} className="flex items-start justify-between gap-3 px-4 py-3" data-testid={`row-dish-${d.id}`}>
+                    <div key={d.id} className="flex items-start justify-between gap-3 px-4 py-1.5" data-testid={`row-dish-${d.id}`}>
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-1.5 font-medium">
                           {d.name}

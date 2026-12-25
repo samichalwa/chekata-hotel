@@ -254,7 +254,7 @@ function TablePermissionsTab() {
             <TableBody>
               {tableKeys.map((k) => (
                 <TableRow key={k} data-testid={`row-table-permissions-${k}`}>
-                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none">{PERMISSION_TABLE_LABELS[k]}</TableCell>
+                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none lg:whitespace-nowrap">{PERMISSION_TABLE_LABELS[k]}</TableCell>
                   {nonAdminUsers.map((u) => (
                     <TableCell key={u.id} className="py-1.5 sm:py-1.5 text-center">
                       {hasModule(u, k) ? <Switch
@@ -364,12 +364,12 @@ function DefinitionListItemsRow({ list }: { list: DefinitionList }) {
   });
 
   return (
-    <div className="border border-border rounded-md">
-      <div className="w-full flex items-center justify-between p-3">
-        <button className="flex-1 flex items-center gap-2 text-left" onClick={() => setExpanded((v) => !v)} data-testid={`button-toggle-list-${list.listKey}`}>
+    <div data-testid={`row-list-${list.listKey}`}>
+      <div className="slim-row flex w-full items-center justify-between gap-2 px-3 py-0.5">
+        <button className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-left text-sm" onClick={() => setExpanded((v) => !v)} data-testid={`button-toggle-list-${list.listKey}`}>
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           <span className="font-medium">{list.label}</span>
-          <span className="text-xs text-muted-foreground">({list.listKey})</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">({list.listKey})</span>
         </button>
         <div className="flex items-center gap-1">
           {list.isSystem ? <Badge variant="outline">Built-in list</Badge> : null}
@@ -396,7 +396,7 @@ function DefinitionListItemsRow({ list }: { list: DefinitionList }) {
         </div>
       </div>
       {expanded && (
-        <div className="p-3 border-t border-border space-y-3">
+        <div className="space-y-2 border-t border-border bg-muted/30 px-3 py-2">
           {list.description && <p className="text-sm text-muted-foreground">{list.description}</p>}
           <div className="overflow-x-auto">
             <Table>
@@ -480,9 +480,9 @@ function NewDefinitionListDialog() {
 function DefinitionsTab() {
   const { data: lists = [], isLoading } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
   return (
-    <Card className="p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Admin-editable dropdown option lists used across the system — e.g. Time &amp; Attendance Status, Shift Code, and Leave Type. Add any future list here without needing code changes.</p>
+    <Card className="max-w-4xl p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">Options shown in dropdowns across the system. Open a list to edit its options.</p>
         <NewDefinitionListDialog />
       </div>
       {isLoading ? (
@@ -490,7 +490,7 @@ function DefinitionsTab() {
       ) : lists.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No definition lists yet.</div>
       ) : (
-        <div className="space-y-2">
+        <div className="divide-y divide-border rounded-md border border-border">
           {lists.map((list) => <DefinitionListItemsRow key={list.id} list={list} />)}
         </div>
       )}

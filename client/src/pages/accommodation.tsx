@@ -608,7 +608,7 @@ export default function Accommodation() {
   const sortedRooms = [...rooms].sort((a, b) => a.name.localeCompare(b.name));
 
   const renderActions = (b: (typeof sortedBookings)[number], align: "start" | "end") => (
-    <div className={`flex gap-1 ${align === "end" ? "flex-wrap justify-end ml-auto max-w-[236px]" : "flex-wrap"}`}>
+    <div className={`flex gap-1 ${align === "end" ? "flex-wrap items-center justify-end gap-0 xl:flex-nowrap" : "flex-wrap"}`}>
   {b.status !== "cancelled" && (
     <RecordPaymentButton endpoint={`/api/accommodation-bookings/${b.id}/record-payment`} due={b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
       guestName={b.guestName} summary={`${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`}
@@ -755,7 +755,7 @@ export default function Accommodation() {
                 })}
               </ul>
               <div className="hidden overflow-x-auto sm:block">
-                <Table>
+                <Table className="[&_td]:!px-1.5 [&_th]:!px-1.5 [&_td:first-child]:!pl-4 [&_th:first-child]:!pl-4 [&_td:last-child]:!pr-4 [&_th:last-child]:!pr-4">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Guest</TableHead>
@@ -775,9 +775,9 @@ export default function Accommodation() {
                       return (
                         <TableRow key={b.id} data-testid={`row-booking-${b.id}`}>
                           <TableCell className="font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="text-xs text-muted-foreground ml-1">({b.numberOfGuests} guests)</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</TableCell>
-                          <TableCell>{room?.name ?? "—"}</TableCell>
-                          <TableCell>{formatDate(b.checkIn)}</TableCell>
-                          <TableCell>{formatDate(b.checkOut)}</TableCell>
+                          <TableCell className="whitespace-nowrap">{room?.name ?? "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap">{formatDate(b.checkIn)}</TableCell>
+                          <TableCell className="whitespace-nowrap">{formatDate(b.checkOut)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}{(b.posCharges ?? 0) > 0 && <span className="block text-xs text-muted-foreground" data-testid={`text-pos-charges-row-${b.id}`}>incl. bar/restaurant {formatKES(b.posCharges)}</span>}</TableCell>
                           <TableCell className="text-right tabular-nums">{balance > 0 ? formatKES(balance) : "Paid"}</TableCell>
                           <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge></TableCell>

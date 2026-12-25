@@ -61,7 +61,7 @@ export function PlannedMaintenance() {
       ) : (
         <ul className="divide-y divide-border">
           {plans.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3" data-testid={`row-plan-${p.id}`}>
+            <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-1.5" data-testid={`row-plan-${p.id}`}>
               <div className="min-w-0">
                 <p className="font-medium break-words">{p.title}{!p.active && <Badge variant="outline" className="ml-2">Paused</Badge>}</p>
                 <p className="text-xs text-muted-foreground">{[often(p.every, p.unit), p.assetName ?? p.location, p.assignedTo].filter(Boolean).join(" · ")}</p>

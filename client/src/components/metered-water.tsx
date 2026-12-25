@@ -213,21 +213,21 @@ function ReadingsTab({ onBilled }: { onBilled: () => void }) {
       {isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card> : rows.length === 0 ? (
         <Card className="p-8 text-center text-sm text-muted-foreground">No active metered customers yet. Add a tariff, then add customers in the Customers tab.</Card>
       ) : (
-        <div className="space-y-2">
+        <Card className="divide-y divide-border">
           {rows.map((r) => {
             const d = drafts[r.customerId] ?? { current: "", replaced: false, oldFinal: "", newStart: "0" };
             const p = preview(r); const locked = billed(r) || !!r.laterMonth;
             const err = errors[r.customerId] || p?.error;
             return (
-              <Card key={r.customerId} className={`p-3 ${err ? "border-destructive" : ""}`} data-testid={`row-reading-${r.customerId}`}>
-                <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,0.9fr)_minmax(0,1fr)] md:items-center">
+              <div key={r.customerId} className={`px-4 py-2 md:py-1 ${err ? "bg-destructive/5" : ""}`} data-testid={`row-reading-${r.customerId}`}>
+                <div className="grid gap-x-3 gap-y-1.5 md:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,0.9fr)_minmax(0,1fr)] md:items-center">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{r.name} <span className="text-xs text-muted-foreground font-normal">{r.accountNo}</span></div>
                     <div className="text-xs text-muted-foreground truncate">{[r.meterNumber && `Meter ${r.meterNumber}`, r.location, r.tariff.name].filter(Boolean).join(" · ")}</div>
                   </div>
-                  <div className="flex items-end gap-3">
-                    <div><div className="text-xs text-muted-foreground">Previous</div><div className="tabular-nums font-medium h-9 flex items-center">{r.previousReading}</div></div>
-                    <div className="space-y-1">
+                  <div className="flex items-end gap-3 md:items-center">
+                    <div className="md:flex md:items-center md:gap-1.5"><div className="text-xs text-muted-foreground">Previous</div><div className="tabular-nums font-medium h-9 flex items-center">{r.previousReading}</div></div>
+                    <div className="space-y-1 md:flex md:items-center md:gap-1.5 md:space-y-0">
                       <Label htmlFor={`cur-${r.customerId}`} className="text-xs text-muted-foreground font-normal">{d.replaced ? "New meter now" : "Current"}</Label>
                       <div className="flex items-center gap-1">
                         <Input id={`cur-${r.customerId}`} type="number" inputMode="decimal" step="0.001" min="0" className="w-28 tabular-nums" disabled={locked} value={d.current} onChange={(e) => set(r.customerId, { current: e.target.value })} data-testid={`input-reading-${r.customerId}`} />
@@ -281,10 +281,10 @@ function ReadingsTab({ onBilled }: { onBilled: () => void }) {
                   </div>
                 )}
                 {err && <p className="mt-2 text-xs text-destructive" data-testid={`error-reading-${r.customerId}`}>{err}</p>}
-              </Card>
+              </div>
             );
           })}
-        </div>
+        </Card>
       )}
       <Dialog open={!!scan} onOpenChange={(o) => { if (!o && !scan?.busy) setScan(null); }}>
         <DialogContent className="max-w-md">
@@ -377,13 +377,13 @@ function BillsTab() {
       {isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card> : shown.length === 0 ? (
         <Card className="p-8 text-center text-sm text-muted-foreground">{status === "open" ? `No unpaid bills${month ? ` for ${monthLabel(month)}` : ""}. Paid bills are under Status → Paid.` : `No bills${month ? ` for ${monthLabel(month)}` : ""} yet. Enter readings in the Readings tab, then press Raise bills.`}</Card>
       ) : (
-        <div className="space-y-2">
+        <Card className="divide-y divide-border">
           {shown.map((b) => {
             const st = STATUS[b.status] ?? STATUS.unpaid;
             const open = b.status !== "cancelled";
             return (
-              <Card key={b.id} className="p-3" data-testid={`row-bill-${b.id}`}>
-                <div className="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.6fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.6fr)_minmax(0,1fr)_23rem] md:items-center">
+              <div key={b.id} className="slim-row px-4 py-1.5" data-testid={`row-bill-${b.id}`}>
+                <div className="grid gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.6fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.6fr)_minmax(0,1fr)_23rem] md:items-center">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{b.customerName} <span className="text-xs text-muted-foreground font-normal">{b.accountNo}</span></div>
                     <div className="text-xs text-muted-foreground">{b.billNumber} · {b.kind === "penalty" ? `added ${prettyDate(b.billDate)}` : `${monthLabel(b.periodMonth)} · due ${prettyDate(b.dueDate)}`}</div>
@@ -407,10 +407,10 @@ function BillsTab() {
                     {open && <Button size="icon" variant="ghost" title={b.kind === "penalty" ? "Waive penalty" : "Cancel bill"} onClick={() => { setCancel(b); setReason(""); }} data-testid={`button-bill-cancel-${b.id}`}><Ban className="h-4 w-4" /></Button>}
                   </div>
                 </div>
-              </Card>
+              </div>
             );
           })}
-        </div>
+        </Card>
       )}
       <Dialog open={!!cancel} onOpenChange={(o) => !o && setCancel(null)}>
         <DialogContent className="max-w-md">
