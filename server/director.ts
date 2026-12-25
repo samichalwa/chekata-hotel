@@ -156,9 +156,11 @@ async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: num
   if (can("payroll")) jobs.push(add("payroll_run", "Payroll runs", "/payroll",
     sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM payroll_runs WHERE status = 'draft'`));
   if (can("finance-daily")) jobs.push(add("payment_voucher", "Payment vouchers", "/finance-daily",
-    sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM payment_vouchers WHERE status NOT IN ('posted','cancelled')`));
+    sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM payment_vouchers WHERE status IN ('pending_review','pending_approval','approved')`));
+  if (can("finance-daily")) jobs.push(add("supplier_bill", "Supplier bills", "/finance-daily/bills",
+    sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM supplier_bills WHERE status IN ('pending_review','pending_approval')`));
   await Promise.all(jobs);
-  const order = ["purchase_requisition", "purchase_order", "internal_requisition", "temporary_labor_requisition", "leave_request", "payroll_run", "payment_voucher"];
+  const order = ["purchase_requisition", "purchase_order", "internal_requisition", "temporary_labor_requisition", "leave_request", "payroll_run", "supplier_bill", "payment_voucher"];
   out.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return out;
 }
@@ -390,6 +392,11 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const { openLoans } = await import("./loans");
     const late = (await openLoans(hotelToday())).filter((l) => l.daysLeft < 0 && storeAllowed(user, l.storeId));
     if (late.length) alerts.push({ id: "loans-overdue", severity: "warning", title: `${late.length} loan${late.length === 1 ? "" : "s"} of stock overdue`, detail: late.slice(0, 3).map((l) => `${l.items} (${l.requestedBy})`).join("; ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/internal-requisitions" });
+  }
+  if (can("finance-daily")) {
+    const { openBills } = await import("./bills");
+    const late = (await openBills()).filter((b) => b.daysLate > 0);
+    if (late.length) alerts.push({ id: "bills-overdue", severity: "warning", title: `${late.length} supplier bill${late.length === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(late.reduce((t, b) => t + b.balance, 0)).toLocaleString("en-KE")} past due. ` + late.slice(0, 3).map((b) => `${b.supplier} (${b.number})`).join(", ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/finance-daily/bills" });
   }
   if (overdueRent.count > 0) {
     alerts.push({ id: "rent-overdue", severity: "warning", title: `${overdueRent.count} rent invoice${overdueRent.count === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(overdueRent.amount).toLocaleString("en-KE")} outstanding past due date.`, link: "/tenants/invoices" });

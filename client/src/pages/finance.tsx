@@ -10,15 +10,18 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ReceiptsToPostTab } from "@/components/receipts-to-post";
+import { PAY_METHODS, SupplierBillsTab, refreshPayables } from "@/components/supplier-bills";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, formatDate, todayISO } from "@/lib/format";
@@ -663,8 +666,6 @@ const voucherFormSchema = z.object({
   description: z.string().min(1, "Description is required"),
 });
 
-const PAYMENT_METHODS = ["cash", "mpesa", "card", "bank_transfer", "cheque"];
-
 function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: ChartOfAccount[]; bankAccounts: BankAccount[]; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
@@ -676,10 +677,10 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
     mutationFn: async (values: z.infer<typeof voucherFormSchema>) => apiRequest("POST", "/api/finance/payment-vouchers", values),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/finance/payment-vouchers"] });
-      toast({ title: "Payment voucher created as draft" });
+      toast({ title: "Draft saved", description: "Submit it for approval when it is ready." });
       setOpen(false); form.reset();
     },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Something went wrong", description: errText(err), variant: "destructive" }),
   });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -705,7 +706,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
                   <FormLabel>Payment method</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-pv-method"><SelectValue /></SelectTrigger></FormControl>
-                    <SelectContent>{PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m.replace(/_/g, " ")}</SelectItem>)}</SelectContent>
+                    <SelectContent>{Object.entries(PAY_METHODS).map(([m, l]) => <SelectItem key={m} value={m}>{l}</SelectItem>)}</SelectContent>
                   </Select>
                   <FormMessage />
                 </FormItem>
@@ -717,7 +718,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="expenseAccountId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Expense / payable account (debit)</FormLabel>
+                  <FormLabel>Expense / liability account (debit)</FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                     <FormControl><SelectTrigger data-testid="select-pv-expense-account"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -756,24 +757,50 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
 }
 
 const voucherStatusVariant: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
-  draft: "outline", pending_approval: "default", approved: "default", posted: "secondary", cancelled: "destructive",
+  draft: "outline", pending_review: "secondary", pending_approval: "secondary", approved: "default", posted: "secondary", rejected: "destructive", cancelled: "destructive",
 };
+const VOUCHER_STATUS: Record<string, string> = { draft: "Draft", pending_review: "Awaiting review", pending_approval: "Awaiting approval", approved: "Approved: to post", posted: "Posted", rejected: "Rejected", cancelled: "Cancelled" };
+
+/** Posting asks for the day the money left and its reference, which are only known once it is paid. */
+function PostVoucherDialog({ v, busy, onPost, onClose }: { v: PaymentVoucher; busy: boolean; onPost: (b: { voucherDate: string; paymentReference: string }) => void; onClose: () => void }) {
+  const [f, setF] = useState({ voucherDate: v.voucherDate, paymentReference: v.paymentReference ?? "" });
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Post {v.voucherNumber}</DialogTitle><DialogDescription>{v.payeeName}, {formatKES(v.amount)}. This records the payment in the accounts.</DialogDescription></DialogHeader>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5"><Label htmlFor="post-date">Date paid</Label><Input id="post-date" type="date" value={f.voucherDate} onChange={(e) => setF({ ...f, voucherDate: e.target.value })} data-testid="input-post-date" /></div>
+          <div className="space-y-1.5"><Label htmlFor="post-ref">Payment reference</Label><Input id="post-ref" value={f.paymentReference} onChange={(e) => setF({ ...f, paymentReference: e.target.value })} data-testid="input-post-reference" /></div>
+        </div>
+        <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" onClick={onClose}>Back</Button><Button disabled={busy || !f.voucherDate} onClick={() => onPost(f)} data-testid="button-confirm-post-voucher">{busy ? "Posting…" : "Post payment"}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function PaymentVouchersTab() {
   const { toast } = useToast();
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const { data: bankAccounts = [] } = useQuery<BankAccount[]>({ queryKey: ["/api/finance/bank-accounts"] });
-  const { data: vouchers = [], isLoading } = useQuery<PaymentVoucher[]>({ queryKey: ["/api/finance/payment-vouchers"] });
-  const postVoucher = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/finance/payment-vouchers/${id}/post`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/finance/payment-vouchers"] }); toast({ title: "Payment voucher posted" }); },
-    onError: (err: Error) => toast({ title: "Couldn't post voucher", description: err.message, variant: "destructive" }),
+  const { data: vouchers = [], isLoading } = useQuery<PaymentVoucher[]>({ queryKey: ["/api/finance/payment-vouchers"], refetchOnMount: "always" });
+  const [posting, setPosting] = useState<PaymentVoucher | null>(null);
+  const [rejecting, setRejecting] = useState<PaymentVoucher | null>(null);
+  const [reason, setReason] = useState("");
+  const act = useMutation({
+    mutationFn: ({ v, step, body }: { v: PaymentVoucher; step: "submit" | "review" | "approve" | "reject" | "post" | "cancel"; body?: Record<string, unknown> }) => apiRequest("POST", `/api/finance/payment-vouchers/${v.id}/${step}`, body ?? {}),
+    onSuccess: (_r, { v, step }) => { refreshPayables(); setPosting(null); setRejecting(null); setReason(""); toast({ title: `${v.voucherNumber} ${{ submit: "sent for approval", review: "reviewed", approve: "approved", reject: "rejected", post: "posted", cancel: "cancelled" }[step]}` }); },
+    onError: (err: Error) => toast({ title: "Not done", description: errText(err), variant: "destructive" }),
   });
-  const cancelVoucher = useMutation({
-    mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/finance/payment-vouchers/${id}/cancel`, { reason }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/finance/payment-vouchers"] }); toast({ title: "Payment voucher cancelled" }); },
-    onError: (err: Error) => toast({ title: "Couldn't cancel voucher", description: err.message, variant: "destructive" }),
-  });
+  const buttons = (v: PaymentVoucher) => (
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      {v.status === "draft" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ v, step: "submit" })} data-testid={`button-submit-voucher-${v.id}`}>Submit for approval</Button>}
+      {v.status === "pending_review" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ v, step: "review" })} data-testid={`button-review-voucher-${v.id}`}>Mark reviewed</Button>}
+      {v.status === "pending_approval" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ v, step: "approve" })} data-testid={`button-approve-voucher-${v.id}`}>Approve</Button>}
+      {v.status.startsWith("pending") && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => setRejecting(v)} data-testid={`button-reject-voucher-${v.id}`}>Reject</Button>}
+      {v.status === "approved" && <Button size="sm" onClick={() => setPosting(v)} data-testid={`button-post-voucher-${v.id}`}><CheckCircle2 className="h-4 w-4 mr-1" />Post</Button>}
+      {!["posted", "cancelled", "rejected"].includes(v.status) && <CancelEntryDialog label={`Cancel ${v.voucherNumber}?`} onConfirm={(reason) => act.mutate({ v, step: "cancel", body: { reason } })} />}
+    </div>
+  );
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
@@ -785,40 +812,29 @@ function PaymentVouchersTab() {
       ) : vouchers.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No payment vouchers yet.</div>
       ) : (
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Voucher #</TableHead><TableHead>Date</TableHead><TableHead>Payee</TableHead>
-                <TableHead className="text-right">Amount</TableHead><TableHead>Method</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {vouchers.map((v) => (
-                <TableRow key={v.id} data-testid={`row-voucher-${v.id}`}>
-                  <TableCell className="font-mono">{v.voucherNumber}</TableCell>
-                  <TableCell>{formatDate(v.voucherDate)}</TableCell>
-                  <TableCell>{v.payeeName}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKES(v.amount)}</TableCell>
-                  <TableCell className="capitalize">{v.paymentMethod.replace(/_/g, " ")}</TableCell>
-                  <TableCell><Badge variant={voucherStatusVariant[v.status]}>{v.status.replace(/_/g, " ")}</Badge></TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      {v.status !== "posted" && v.status !== "cancelled" && (
-                        <Button size="icon" variant="ghost" title="Post" onClick={() => postVoucher.mutate(v.id)} data-testid={`button-post-voucher-${v.id}`}>
-                          <CheckCircle2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                      {v.status !== "posted" && v.status !== "cancelled" && (
-                        <CancelEntryDialog label={`Cancel ${v.voucherNumber}?`} onConfirm={(reason) => cancelVoucher.mutate({ id: v.id, reason })} />
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <ul className="divide-y divide-border">
+          {vouchers.map((v) => (
+            <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5" data-testid={`row-voucher-${v.id}`}>
+              <div className="min-w-0 flex-1 basis-56">
+                <div className="flex flex-wrap items-center gap-2"><span className="font-medium break-words">{v.payeeName}</span><Badge variant={voucherStatusVariant[v.status]}>{VOUCHER_STATUS[v.status] ?? v.status}</Badge></div>
+                <p className="text-xs text-muted-foreground break-words">{v.voucherNumber} · {formatDate(v.voucherDate)} · {PAY_METHODS[v.paymentMethod] ?? v.paymentMethod}{v.paymentReference ? ` · ${v.paymentReference}` : ""}</p>
+                <p className="text-xs text-muted-foreground break-words">{v.description}{v.cancelReason ? ` · ${v.cancelReason}` : ""}</p>
+              </div>
+              <span className="font-semibold tabular-nums">{formatKES(v.amount)}</span>
+              {!["posted", "cancelled", "rejected"].includes(v.status) && <div className="ml-auto">{buttons(v)}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {posting && <PostVoucherDialog v={posting} busy={act.isPending} onClose={() => setPosting(null)} onPost={(body) => act.mutate({ v: posting, step: "post", body })} />}
+      {rejecting && (
+        <Dialog open onOpenChange={() => setRejecting(null)}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Reject {rejecting.voucherNumber}</DialogTitle><DialogDescription>{rejecting.requestedBy} will be told the reason.</DialogDescription></DialogHeader>
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" aria-label="Reason" data-testid="input-voucher-reject-reason" />
+            <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" onClick={() => setRejecting(null)}>Back</Button><Button variant="destructive" disabled={!reason.trim() || act.isPending} onClick={() => act.mutate({ v: rejecting, step: "reject", body: { reason } })} data-testid="button-confirm-reject-voucher">Reject</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </Card>
   );
@@ -1031,24 +1047,27 @@ export function FinanceDaily() {
   const [pageTab, setPageTab] = usePageTab("/finance-daily", "receipts");
   const { data: vouchers = [] } = useQuery<PaymentVoucher[]>({ queryKey: ["/api/finance/payment-vouchers"] });
   const { data: waiting } = useQuery<{ count: number; total: number }>({ queryKey: [`/api/finance/receipt-posting/pending?from=${new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }).slice(0, 8)}01`] });
-  const draftVouchers = vouchers.filter((v) => v.status === "draft" || v.status === "pending_approval").length;
+  const draftVouchers = vouchers.filter((v) => !["posted", "cancelled", "rejected"].includes(v.status)).length;
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="Accounting" description="Post receipts into the right account, raise and post payment vouchers, and record journal entries." />
+      <PageHeader title="Accounting" description="Post receipts into the right account, record supplier bills, raise and post payment vouchers, and record journal entries." />
 
+      {pageTab !== "bills" && (
       <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:max-w-2xl">
         <StatCard label="Receipts to post (this month)" value={waiting ? String(waiting.count) : "—"} icon={Receipt} accent="warning" testId="stat-receipts-waiting" />
         <StatCard label="Pending vouchers" value={String(draftVouchers)} icon={Wallet} accent="warning" testId="stat-pending-vouchers" />
-      </div>
+      </div>)}
 
       <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="receipts" data-testid="tab-receipts-to-post">Receipts to post</TabsTrigger>
+          <TabsTrigger value="bills" data-testid="tab-bills">Supplier bills</TabsTrigger>
           <TabsTrigger value="vouchers" data-testid="tab-vouchers">Payment Vouchers</TabsTrigger>
           <TabsTrigger value="journal" data-testid="tab-journal">Journal Entries</TabsTrigger>
         </TabsList>
         <TabsContent value="receipts" className="mt-4"><ReceiptsToPostTab /></TabsContent>
+        <TabsContent value="bills" className="mt-4"><SupplierBillsTab /></TabsContent>
         <TabsContent value="vouchers" className="mt-4"><PaymentVouchersTab /></TabsContent>
         <TabsContent value="journal" className="mt-4"><JournalEntriesTab /></TabsContent>
       </Tabs>

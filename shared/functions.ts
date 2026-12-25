@@ -81,6 +81,7 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
   ],
   "finance-daily": [
     { id: "receipts", title: "Receipts to post", url: "/finance-daily", tabs: ["receipts"], read: ["/api/finance/receipt-posting/pending", "/api/finance/bank-accounts", "/api/finance/accounts"], write: ["/api/finance/receipt-posting/**"] },
+    { id: "bills", title: "Supplier bills", url: "/finance-daily/bills", tabs: ["bills"], read: ["/api/finance/supplier-bills/**"], write: ["/api/finance/supplier-bills/**"] },
     { id: "vouchers", title: "Payment vouchers", url: "/finance-daily/vouchers", tabs: ["vouchers"], read: ["/api/finance/payment-vouchers", "/api/finance/bank-accounts", "/api/finance/accounts", "/api/finance/periods"], write: ["/api/finance/payment-vouchers/**"] },
     { id: "journal", title: "Journal entries", url: "/finance-daily/journal", tabs: ["journal"], read: ["/api/finance/journal-entries/**", "/api/finance/accounts", "/api/finance/periods"], write: ["/api/finance/journal-entries/**"] },
   ],

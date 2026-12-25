@@ -1056,6 +1056,15 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
   await ensureColumn("internal_requisitions", "return_by", "TEXT");
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS loan_date_changes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, old_date TEXT, new_date TEXT NOT NULL, reason TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL)`);
+  // Supplier bills (bills.ts, vouchers.ts)
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bills (id SERIAL PRIMARY KEY, bill_number TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL, po_id INTEGER, invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL, payable_account_id INTEGER NOT NULL,
+    includes_vat INTEGER NOT NULL DEFAULT 1, vat DOUBLE PRECISION NOT NULL DEFAULT 0, claim_vat INTEGER NOT NULL DEFAULT 0, total DOUBLE PRECISION NOT NULL, status TEXT NOT NULL, reasons TEXT, match_notes TEXT, approval_rule_id INTEGER, requested_by TEXT NOT NULL, created_at BIGINT NOT NULL,
+    reviewed_by TEXT, reviewed_at BIGINT, approved_by TEXT, approved_at BIGINT, rejected_reason TEXT, cancel_reason TEXT, journal_entry_id INTEGER, notes TEXT, file_name TEXT, file_ext TEXT, file_stored TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bill_lines (id SERIAL PRIMARY KEY, bill_id INTEGER NOT NULL, po_line_id INTEGER, account_id INTEGER, description TEXT NOT NULL, quantity DOUBLE PRECISION NOT NULL, unit_price DOUBLE PRECISION NOT NULL, vatable INTEGER NOT NULL DEFAULT 1, cleared_value DOUBLE PRECISION NOT NULL DEFAULT 0)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bill_payments (id SERIAL PRIMARY KEY, voucher_id INTEGER NOT NULL, bill_id INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS bill_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_bills_invoice ON supplier_bills (supplier_id, invoice_key) WHERE status NOT IN ('rejected', 'cancelled')`);
+  for (const [t, c] of [["supplier_bills", "po_id"], ["supplier_bill_lines", "bill_id"], ["supplier_bill_lines", "po_line_id"], ["supplier_bill_payments", "bill_id"]]) await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c} ON ${t} (${c})`);
   for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
   await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
@@ -1747,6 +1756,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     const coaDefaults: { code: string; name: string; type: string }[] = [
       { code: "1300", name: "Inventory - Stores", type: "asset" },
       { code: "5210", name: "Supplies & Consumables Expense", type: "expense" },
+      { code: "1220", name: "Input VAT Claimable", type: "asset" },
+      { code: "5220", name: "Purchase Price Differences", type: "expense" },
     ];
     for (const acc of coaDefaults) {
       await sql`INSERT INTO chart_of_accounts (code, name, type, active, is_system, created_at) VALUES (${acc.code}, ${acc.name}, ${acc.type}, 1, 1, ${now}) ON CONFLICT (code) DO NOTHING`;
@@ -1757,6 +1768,7 @@ CREATE TABLE IF NOT EXISTS notifications (
       { key: "purchase_order", prefix: "PO" },
       { key: "internal_requisition", prefix: "IR" },
       { key: "goods_receipt", prefix: "GRN" },
+      { key: "supplier_bill", prefix: "BILL" },
     ];
     for (const seq of seqDefaults) {
       await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES (${seq.key}, ${seq.prefix}, 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
@@ -2228,10 +2240,6 @@ export interface IStorage {
   // Finance: Payment Vouchers
   listPaymentVouchers(): Promise<PaymentVoucher[]>;
   getPaymentVoucher(id: number): Promise<PaymentVoucher | undefined>;
-  createPaymentVoucher(data: Omit<InsertPaymentVoucher, "voucherNumber">): Promise<PaymentVoucher>;
-  updatePaymentVoucher(id: number, data: Partial<InsertPaymentVoucher>): Promise<PaymentVoucher | undefined>;
-  postPaymentVoucher(id: number, approvedBy: string): Promise<PaymentVoucher | undefined>;
-  cancelPaymentVoucher(id: number, reason: string): Promise<PaymentVoucher | undefined>;
 
   // System Administration: Approval Matrix
   listApprovalMatrixRules(): Promise<ApprovalMatrixRule[]>;
@@ -2331,6 +2339,7 @@ export interface IStorage {
   approveInternalRequisition(id: number, actor: ApprovalActor, approvedBy: string): Promise<InternalRequisition | undefined>;
   rejectInternalRequisition(id: number, actor: ApprovalActor, reason: string): Promise<InternalRequisition | undefined>;
   issueInternalRequisition(id: number, issuedBy: string): Promise<InternalRequisition | undefined>;
+  assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }): Promise<void>;
   assertFinalApprover(ruleId: number | null, actor: { id: number; isAdmin: number }, what: string): Promise<void>;
   returnLoanItem(lineId: number, data: { quantityReturned: number; returnedBy: string; condition?: string; notes?: string }): Promise<LoanReturn>;
   cancelInternalRequisition(id: number, reason: string): Promise<InternalRequisition | undefined>;
@@ -3208,55 +3217,6 @@ export class DatabaseStorage implements IStorage {
   async getPaymentVoucher(id: number) {
     return (await db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id)))[0];
   }
-  async createPaymentVoucher(data: Omit<InsertPaymentVoucher, "voucherNumber">) {
-    const voucherNumber = await this.getNextSequenceNumber("payment_voucher");
-    return (await db.insert(paymentVouchers).values({ ...data, voucherNumber } as InsertPaymentVoucher).returning())[0];
-  }
-  async updatePaymentVoucher(id: number, data: Partial<InsertPaymentVoucher>) {
-    const current = await this.getPaymentVoucher(id);
-    if (current && (current.status === "posted" || current.status === "cancelled")) {
-      throw new Error(`Cannot edit a ${current.status} payment voucher`);
-    }
-    return (await db.update(paymentVouchers).set(data).where(eq(paymentVouchers.id, id)).returning())[0];
-  }
-  async postPaymentVoucher(id: number, approvedBy: string) {
-    const voucher = await this.getPaymentVoucher(id);
-    if (!voucher) return undefined;
-    if (voucher.status === "posted") throw new Error("This payment voucher is already posted");
-    if (voucher.status === "cancelled") throw new Error("Cannot post a cancelled payment voucher");
-    const bankAccount = await this.getBankAccount(voucher.bankAccountId);
-    if (!bankAccount) throw new Error("The bank account linked to this voucher no longer exists");
-    const entry = await this.postJournalEntry(
-      {
-        entryDate: voucher.voucherDate,
-        description: `Payment voucher ${voucher.voucherNumber} — ${voucher.description}`,
-        sourceModule: "finance",
-        sourceId: voucher.id,
-        createdBy: approvedBy,
-        createdAt: Date.now(),
-      } as any,
-      [
-        { accountId: voucher.expenseAccountId, debit: voucher.amount, credit: 0, description: voucher.description },
-        { accountId: bankAccount.glAccountId, debit: 0, credit: voucher.amount, description: `Payment to ${voucher.payeeName}` },
-      ],
-    );
-    return (await db.update(paymentVouchers).set({
-      status: "posted",
-      approvedBy,
-      journalEntryId: entry.id,
-    }).where(eq(paymentVouchers.id, id)).returning())[0];
-  }
-  async cancelPaymentVoucher(id: number, reason: string) {
-    const voucher = await this.getPaymentVoucher(id);
-    if (!voucher) return undefined;
-    if (voucher.status === "posted") {
-      throw new Error("Cannot cancel a posted payment voucher — cancel the linked journal entry instead, or raise a reversing entry");
-    }
-    return (await db.update(paymentVouchers).set({
-      status: "cancelled",
-      cancelReason: reason,
-    }).where(eq(paymentVouchers.id, id)).returning())[0];
-  }
 
   // ---------------- System Administration: Approval Matrix ----------------
   async listApprovalMatrixRules() {
@@ -3316,7 +3276,7 @@ export class DatabaseStorage implements IStorage {
     const name = rule?.approverPosition?.trim() ? `someone in the "${rule.approverPosition.trim()}" position` : person ? `the final approver, ${person.fullName ?? person.username},` : "";
     throw Object.assign(new Error(`Only ${name ? `${name} or ` : ""}an administrator can ${what}.`), { status: 403 });
   }
-  private async assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }) {
+  async assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }) {
     if (actor.isAdmin) return;
     if (!rule) throw new Error("No approval rule is linked to this request — an administrator must reconfigure the Approval Matrix");
     const requiredPosition = stage === "review" ? rule.reviewerPosition : rule.approverPosition;

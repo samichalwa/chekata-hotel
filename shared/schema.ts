@@ -899,10 +899,11 @@ export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> =
 };
 
 // Document types the Approval Matrix can route. Grows in later phases
-export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition"] as const;
+export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition"] as const;
 export type ApprovalDocumentType = typeof APPROVAL_DOCUMENT_TYPES[number];
 export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   payment_voucher: "Payment Voucher",
+  supplier_bill: "Supplier Bill",
   purchase_requisition: "Purchase Requisition",
   purchase_order: "Purchase Order",
   internal_requisition: "Internal Requisition",
@@ -1054,7 +1055,7 @@ export const paymentVouchers = pgTable("payment_vouchers", {
   expenseAccountId: integer("expense_account_id").notNull(), // debit side (expense/payable account)
   bankAccountId: integer("bank_account_id").notNull(), // credit side (cash/bank)
   description: text("description").notNull(),
-  status: text("status").notNull().default("draft"), // draft | pending_review | pending_approval | approved | posted | cancelled
+  status: text("status").notNull().default("draft"), // draft | pending_review | pending_approval | approved | posted | rejected | cancelled
   requestedBy: text("requested_by").notNull(),
   approvalRuleId: integer("approval_rule_id"),
   reviewedBy: text("reviewed_by"),

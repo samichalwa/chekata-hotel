@@ -84,6 +84,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { label: "Finance", block: "Support services", icon: Wallet, items: [
     { title: "Receipts to post", url: "/finance-daily", icon: Receipt, key: "finance-daily", page: "Accounting" },
+    { title: "Supplier bills", url: "/finance-daily/bills", icon: FileText, key: "finance-daily" },
     { title: "Payment vouchers", url: "/finance-daily/vouchers", icon: Banknote, key: "finance-daily" },
     { title: "Journal entries", url: "/finance-daily/journal", icon: NotebookPen, key: "finance-daily" },
     { title: "Customer invoices", url: "/documents", icon: FileText, key: "documents", page: "Invoices & Receipts" },

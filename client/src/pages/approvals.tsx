@@ -23,7 +23,7 @@ import type { Supplier, ChartOfAccount } from "@shared/schema";
 // the user holds that module, and the server still enforces the approval
 // matrix (who may review/approve) on every action.
 
-type Kind = "purchase_requisition" | "purchase_order" | "internal_requisition" | "temporary_labor_requisition" | "leave_request" | "payroll_run" | "payment_voucher";
+type Kind = "purchase_requisition" | "purchase_order" | "internal_requisition" | "temporary_labor_requisition" | "leave_request" | "payroll_run" | "payment_voucher" | "supplier_bill";
 
 interface Item {
   key: string;
@@ -66,7 +66,7 @@ function stageOf(status: string | null | undefined): "review" | "approve" | null
   return null;
 }
 
-const CATEGORY_ORDER = ["Purchasing", "Internal Requisitions", "Temporary Labour", "Leave", "Payroll", "Payment Vouchers"];
+const CATEGORY_ORDER = ["Purchasing", "Internal Requisitions", "Temporary Labour", "Leave", "Payroll", "Supplier Bills", "Payment Vouchers"];
 
 function usePending() {
   const { data: user } = useCurrentUser();
@@ -90,6 +90,8 @@ function usePending() {
   const staff = useQuery<any[]>({ queryKey: ["/api/staff"], enabled: can.staff && (can.leave || can.payroll) });
   const payroll = useQuery<any[]>({ queryKey: ["/api/payroll/runs"], enabled: can.payroll });
   const vouchers = useQuery<any[]>({ queryKey: ["/api/finance/payment-vouchers"], enabled: can.finance });
+
+  const bills = useQuery<{ rows: any[] }>({ queryKey: ["/api/finance/supplier-bills?view=held"], enabled: can.finance });
 
   const items = useMemo(() => {
     const out: Item[] = [];
@@ -158,23 +160,27 @@ function usePending() {
     }
     for (const r of vouchers.data ?? []) {
       const st = (r.status ?? "").toLowerCase();
-      if (st === "posted" || st === "cancelled") continue;
+      const stage = stageOf(st);
+      if (!stage && st !== "approved") continue;
       const method = r.paymentMethod ? String(r.paymentMethod).replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()) : "";
-      out.push({
-        key: `payment_voucher-${r.id}`, id: r.id, kind: "payment_voucher", category: "Payment Vouchers", stageLabel: "Payment voucher · Awaiting posting",
-        number: r.voucherNumber, title: r.payeeName,
-        subtitle: [r.description, method, r.requestedBy ? `by ${r.requestedBy}` : ""].filter(Boolean).join(" · "),
-        amount: r.amount, date: r.voucherDate ?? r.createdAt ?? null,
+      const about = { number: r.voucherNumber, title: r.payeeName, subtitle: [r.description, method, r.requestedBy ? `by ${r.requestedBy}` : ""].filter(Boolean).join(" · "), amount: r.amount };
+      if (stage) pushRA("payment_voucher", "Payment Vouchers", "Payment voucher", "/api/finance/payment-vouchers", "/finance-daily/vouchers", r, { ...about, linesUrl: undefined });
+      else out.push({
+        key: `payment_voucher-${r.id}`, id: r.id, kind: "payment_voucher", category: "Payment Vouchers", stageLabel: "Payment voucher · Approved, awaiting posting", ...about,
+        date: r.createdAt ?? null,
         actionUrl: `/api/finance/payment-vouchers/${r.id}/post`, actionLabel: "Post payment",
         rejectUrl: `/api/finance/payment-vouchers/${r.id}/cancel`, rejectLabel: "Cancel voucher", rejectNeedsReason: true,
-        pageLink: "/finance-daily",
+        pageLink: "/finance-daily/vouchers",
       });
     }
+    for (const r of bills.data?.rows ?? []) pushRA("supplier_bill", "Supplier Bills", "Supplier bill", "/api/finance/supplier-bills", "/finance-daily/bills", r, {
+      number: r.number, title: r.supplier, subtitle: [`Invoice ${r.invoiceNumber}.`, ...r.reasons].join(" "), amount: r.total,
+    });
     out.sort((a, b) => toMs(b.date) - toMs(a.date));
     return out;
-  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data]);
+  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data, bills.data]);
 
-  const all = [pr, po, ir, tlr, leave, payroll, vouchers];
+  const all = [pr, po, ir, tlr, leave, payroll, vouchers, bills];
   const isLoading = all.some((q) => q.isLoading && q.fetchStatus !== "idle");
   const errorCount = all.filter((q) => q.isError).length;
   const isFetching = all.some((q) => q.isFetching);
@@ -186,6 +192,7 @@ function invalidateAfterDecision() {
   for (const k of ["/api/purchasing/requisitions", "/api/purchasing/orders", "/api/internal-requisitions", "/api/temporary-labor-requisitions", "/api/leave-requests", "/api/payroll/runs", "/api/finance/payment-vouchers"]) {
     queryClient.invalidateQueries({ queryKey: [k] });
   }
+  queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/finance/supplier-bills") });
   queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
   queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
 }
@@ -205,6 +212,7 @@ function LinesPreview({ item, can }: { item: Item; can: { staff: boolean } }) {
       case "internal_requisition": return { t: itemName.get(l.itemId) ?? `Item #${l.itemId}`, d: `Qty requested ${l.quantityRequested}${l.notes ? " · " + l.notes : ""}` };
       case "temporary_labor_requisition": return { t: l.role, d: `${l.headcount} × ${l.durationValue} ${l.durationUnit}${l.dateNeeded ? " · from " + l.dateNeeded : ""}${l.notes ? " · " + l.notes : ""}` };
       case "payroll_run": return { t: staffName.get(l.staffId) ?? `Staff #${l.staffId}`, d: `Gross ${formatKES(l.grossPay ?? 0)} · Deductions ${formatKES(l.totalDeductions ?? 0)}`, a: l.netPay };
+      case "supplier_bill": return { t: l.description, d: l.order ? `Ordered ${l.order.ordered}, received ${l.order.received}, on this bill ${l.quantity} at ${l.unitPrice} (order price ${l.order.price})` : `${l.quantity} × ${l.unitPrice}${l.account ? " · " + l.account : ""}`, a: l.amount };
       default: return { t: String(l.description ?? l.id), d: "" };
     }
   }) as { t: string; d: string; a?: number }[];
@@ -288,7 +296,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
             <DialogTitle>{item.actionLabel} {item.number}?</DialogTitle>
             <DialogDescription>{item.title}{typeof item.amount === "number" ? ` · ${formatKES(item.amount)}` : ""}</DialogDescription>
           </DialogHeader>
-          {(item.kind === "payroll_run" || item.kind === "payment_voucher") && (
+          {(item.kind === "payroll_run" || item.kind === "supplier_bill" || (item.kind === "payment_voucher" && item.actionLabel === "Post payment")) && (
             <p className="text-sm text-muted-foreground">This posts to the general ledger and can't be undone from here.</p>
           )}
           <DialogFooter>
@@ -304,7 +312,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{item.rejectLabel} {item.number}</DialogTitle>
-            <DialogDescription>{item.kind === "payment_voucher" ? "A cancellation reason is required." : item.rejectNeedsReason ? "The requester will be notified with your reason." : "This can't be undone."}</DialogDescription>
+            <DialogDescription>{item.rejectLabel === "Cancel voucher" ? "A cancellation reason is required." : item.rejectNeedsReason ? "The requester will be notified with your reason." : "This can't be undone."}</DialogDescription>
           </DialogHeader>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={item.rejectNeedsReason ? "Reason (required)" : "Reason (optional)"} data-testid={`input-reject-reason-${item.key}`} />
           <DialogFooter>

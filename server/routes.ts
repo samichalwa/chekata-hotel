@@ -8,6 +8,8 @@ import { registerShopRoutes } from "./shop-routes";
 import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
 import { registerLoanRoutes } from "./loans";
+import { billOwning, recheckBills, registerBillRoutes } from "./bills";
+import { registerVoucherRoutes } from "./vouchers";
 import { daysTo, loanDate } from "@shared/loans";
 import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
@@ -41,7 +43,7 @@ import {
   insertChartOfAccountSchema, insertAccountingPeriodSchema,
   insertJournalEntrySchema, insertJournalEntryLineSchema,
   insertBankAccountSchema, insertBankReconciliationSchema,
-  insertPaymentVoucherSchema, insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
+  insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
   insertDefinitionListSchema, insertDefinitionListItemSchema,
   PERMISSION_TABLE_KEYS, type PermissionTableKey,
   insertInventoryItemSchema, insertSupplierSchema,
@@ -1916,6 +1918,8 @@ export async function registerRoutes(
       const user = (req as any).user;
       const { reason } = req.body as { reason?: string };
       if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });
+      const bill = await billOwning(Number(req.params.id));
+      if (bill) return res.status(409).json({ error: `This entry belongs to ${bill}. Cancel the bill under Supplier bills instead.` });
       const updated = await storage.cancelJournalEntry(Number(req.params.id), user.username, reason);
       if (!updated) return res.status(404).json({ error: "Journal entry not found" });
       res.json(updated);
@@ -2067,41 +2071,8 @@ export async function registerRoutes(
     const vouchers = await storage.listPaymentVouchers();
     res.json(vouchers.slice().sort((a, b) => b.id - a.id));
   });
-  app.post("/api/finance/payment-vouchers", requireModule("finance-daily"), requireTablePermission("finance.payment_vouchers"), async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const data = insertPaymentVoucherSchema.omit({ voucherNumber: true, requestedBy: true, createdAt: true, status: true }).parse(req.body);
-      const created = await storage.createPaymentVoucher({
-        ...data, requestedBy: user.username, createdAt: Date.now(), status: "draft",
-      } as any);
-      res.status(201).json(created);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/finance/payment-vouchers/:id", requireModule("finance-daily"), requireTablePermission("finance.payment_vouchers"), async (req, res) => {
-    try {
-      const data = insertPaymentVoucherSchema.partial().parse(req.body);
-      const updated = await storage.updatePaymentVoucher(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Payment voucher not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to update payment voucher" }); }
-  });
-  app.post("/api/finance/payment-vouchers/:id/post", requireModule("finance-daily"), requireTablePermission("finance.payment_vouchers"), async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const updated = await storage.postPaymentVoucher(Number(req.params.id), user.username);
-      if (!updated) return res.status(404).json({ error: "Payment voucher not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to post payment voucher" }); }
-  });
-  app.post("/api/finance/payment-vouchers/:id/cancel", requireModule("finance-daily"), requireTablePermission("finance.payment_vouchers"), async (req, res) => {
-    try {
-      const { reason } = req.body as { reason?: string };
-      if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });
-      const updated = await storage.cancelPaymentVoucher(Number(req.params.id), reason);
-      if (!updated) return res.status(404).json({ error: "Payment voucher not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to cancel payment voucher" }); }
-  });
+  registerVoucherRoutes(app);
+  registerBillRoutes(app);
 
   // ---------- Reports ----------
   app.get("/api/finance/reports/trial-balance", requireModule("finance"), async (req, res) => {
@@ -2521,6 +2492,7 @@ export async function registerRoutes(
       if (!storeId || !Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "storeId and at least one received line are required" });
       const grn = await storage.receiveGoods(Number(req.params.id), { storeId, receivedBy: user.fullName ?? user.username, lines, notes });
       res.status(201).json(grn);
+      void recheckBills(Number(req.params.id), buildOriginFromRequest(req));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to receive goods" }); }
   });
   app.post("/api/purchasing/orders/:id/receive-direct", requireModule("purchasing"), async (req, res) => {
@@ -2529,6 +2501,7 @@ export async function registerRoutes(
       const updated = await storage.receivePurchaseOrderDirect(Number(req.params.id), user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Purchase order not found" });
       res.json(updated);
+      void recheckBills(updated.id, buildOriginFromRequest(req));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to receive purchase order" }); }
   });
   app.post("/api/purchasing/orders/:id/cancel", requireModule("purchasing"), requireCanAdjustInventory, async (req, res) => {
