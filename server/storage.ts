@@ -88,6 +88,7 @@ import type {
   TemporaryLaborRequisitionLine, InsertTemporaryLaborRequisitionLine,
 } from '@shared/schema';
 import { drizzle } from "drizzle-orm/postgres-js";
+import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
 import postgres from "postgres";
 import { getCurrentEnvironment } from "./db-context";
 import { eq, and, ne, desc, gte, lte, inArray } from "drizzle-orm";
@@ -1055,6 +1056,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "store_access", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
   await ensureColumn("internal_requisitions", "return_by", "TEXT");
+  await ensureColumn("purchase_order_lines", "account_id", "INTEGER");
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS loan_date_changes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, old_date TEXT, new_date TEXT NOT NULL, reason TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL)`);
   // Supplier bills (bills.ts, vouchers.ts)
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bills (id SERIAL PRIMARY KEY, bill_number TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL, po_id INTEGER, invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL, payable_account_id INTEGER NOT NULL,
@@ -3647,6 +3649,8 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase requisition can be submitted (this one is ${current.status.replace("_", " ")})`);
     const lines = await this.getPurchaseRequisitionLines(id);
+    const loose = current.type === "stock" ? lines.find((l) => !l.itemId) : undefined;
+    if (loose) throw new Error(`"${loose.description}" isn't a stock item. Choose the item, or make this a Direct expense request.`);
     const amount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
     const rule = await this.resolveApprovalRuleByAmount("purchase_requisition", amount);
     if (!rule) throw new Error("No approval rule is configured for a purchase requisition of this amount — ask an administrator to add one in the Approval Matrix before submitting");
@@ -3706,6 +3710,7 @@ export class DatabaseStorage implements IStorage {
           quantityReceived: 0,
         });
       }
+      await this.fixOrderAccounts(tx, po.id);
       return { requisition: updatedPr, purchaseOrder: po };
     });
   }
@@ -3736,6 +3741,27 @@ export class DatabaseStorage implements IStorage {
   async getPurchaseOrderLines(poId: number) {
     return db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));
   }
+  /** Settles which accounts an order uses while it is being raised. Receipts and bills follow it and can't change it. */
+  private async fixOrderAccounts(tx: any, poId: number) {
+    const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId));
+    const accounts = await tx.select().from(chartOfAccounts) as any[], owed = accounts.find((a) => a.id === po.payableAccountId);
+    if (!owed || !supplierPayable(owed)) throw new Error("Choose Accounts Payable as the payable account.");
+    const lines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId)) as any[];
+    if (po.type === "direct") {
+      const [saved] = await sql`SELECT data FROM bill_settings WHERE id = 1` as any[], cost = accounts.find((a) => a.id === po.expenseAccountId);
+      let chosen = BILL_DEFAULTS.accounts;
+      try { chosen = JSON.parse(saved?.data ?? "{}").accounts ?? chosen; } catch { /* defaults */ }
+      if (!cost || !billable(cost, chosen)) throw new Error(`${cost ? `${cost.code} ${cost.name} isn't` : "That account isn't"} offered for purchases. Choose another account, or ask an administrator to add it in Bill settings.`);
+      await tx.update(purchaseOrderLines).set({ accountId: cost.id }).where(eq(purchaseOrderLines.poId, poId));
+      return;
+    }
+    for (const l of lines) {
+      if (!l.itemId) throw new Error(`"${l.description}" isn't a stock item. Choose the item, or make this a Direct expense order.`);
+      const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, l.itemId));
+      if (!item?.glAssetAccountId) throw new Error(`"${item?.name ?? l.description}" has no stock account. Choose one under GL mapping on its item card first.`);
+      await tx.update(purchaseOrderLines).set({ accountId: item.glAssetAccountId }).where(eq(purchaseOrderLines.id, l.id));
+    }
+  }
   async createPurchaseOrder(data: Omit<InsertPurchaseOrder, "poNumber">, lines: Omit<InsertPurchaseOrderLine, "poId">[]) {
     if (!lines || lines.length === 0) throw new Error("A purchase order needs at least one line");
     if (data.type === "direct" && !data.expenseAccountId) {
@@ -3748,6 +3774,7 @@ export class DatabaseStorage implements IStorage {
       for (const line of lines) {
         await tx.insert(purchaseOrderLines).values({ ...line, poId: created.id, lineTotal: line.quantity * (line.unitCost ?? 0), quantityReceived: 0 });
       }
+      await this.fixOrderAccounts(tx, created.id);
       return created;
     });
   }
@@ -3765,6 +3792,7 @@ export class DatabaseStorage implements IStorage {
         }
       }
       const [updated] = await tx.update(purchaseOrders).set({ ...data, ...(totalAmount !== undefined ? { totalAmount } : {}) }).where(eq(purchaseOrders.id, id)).returning();
+      await this.fixOrderAccounts(tx, id);
       return updated;
     });
   }
@@ -3772,6 +3800,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${current.status.replace("_", " ")})`);
+    await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
     if (!rule) throw new Error("No approval rule is configured for a purchase order of this amount — ask an administrator to add one in the Approval Matrix before submitting");
     const nextStatus = rule.reviewerUserId != null ? "pending_review" : "pending_approval";
@@ -3848,7 +3877,8 @@ export class DatabaseStorage implements IStorage {
 
         const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, poLine.itemId));
         if (!item) throw new Error(`Inventory item ${poLine.itemId} not found`);
-        if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card, then receive the goods.`);
+        const stockAccount = poLine.accountId ?? item.glAssetAccountId;
+        if (!stockAccount) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card, then receive the goods.`);
 
         const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, poLine.itemId), eq(stockLedger.storeId, data.storeId)));
         const currentBalance = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
@@ -3864,9 +3894,9 @@ export class DatabaseStorage implements IStorage {
 
         const lineValue = recvLine.quantityReceived * recvLine.unitCost;
         totalValue += lineValue;
-        const existingAssetLine = lines.find((l) => l.accountId === item.glAssetAccountId);
+        const existingAssetLine = lines.find((l) => l.accountId === stockAccount);
         if (existingAssetLine) existingAssetLine.debit += lineValue;
-        else lines.push({ accountId: item.glAssetAccountId as number, debit: lineValue, credit: 0, description: `Goods receipt ${grnNumber} — ${item.name}` });
+        else lines.push({ accountId: stockAccount, debit: lineValue, credit: 0, description: `Goods receipt ${grnNumber} — ${item.name}` });
       }
 
       const refreshedLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));

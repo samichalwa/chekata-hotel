@@ -10,7 +10,7 @@ import { hotelToday, notifyModuleUsers, officeAlert } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { ShopError, kes, n, r2, str, who, wrap as shopWrap } from "./shop";
 import { accountByCode, actor, askApprovers, idOf, isDate, may, mustDecide, nextNumber, plain, postJournal, routeTo, signed, tellRequester, type JLine } from "./payables";
-import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, invoiceKey, lineAmounts, matchBill, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
+import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, billable, invoiceKey, lineAmounts, matchBill, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
 import type { AutomationSettings } from "@shared/automations";
 
 const PAGE = "/finance-daily/bills", B = "/api/finance/supplier-bills";
@@ -27,17 +27,17 @@ export async function billSettings(tx: any = sql): Promise<BillSettings> {
 }
 
 // ---------- the order side of the match ----------
-type OrderLine = PoLine & { cleared: number; clearedQty: number };
+type OrderLine = PoLine & { cleared: number; clearedQty: number; accountId: number | null };
 /** Ordered, received and already billed, line by line. Bills held for quantity don't count as billed. */
 async function poLines(tx: any, po: any, exceptBill = 0): Promise<OrderLine[]> {
   const direct = po.type === "direct", got = po.status === "received";
-  const rows = await tx`SELECT l.*, COALESCE(g.q, 0) AS gq, COALESCE(g.v, 0) AS gv, COALESCE(b.q, 0) AS bq, COALESCE(b.cq, 0) AS cq, COALESCE(b.cv, 0) AS cv FROM purchase_order_lines l
+  const rows = await tx`SELECT l.*, (SELECT i.gl_asset_account_id FROM inventory_items i WHERE i.id = l.item_id) AS item_account, COALESCE(g.q, 0) AS gq, COALESCE(g.v, 0) AS gv, COALESCE(b.q, 0) AS bq, COALESCE(b.cq, 0) AS cq, COALESCE(b.cv, 0) AS cv FROM purchase_order_lines l
     LEFT JOIN LATERAL (SELECT SUM(x.quantity_received::text::numeric) AS q, SUM(x.quantity_received::text::numeric * x.unit_cost::text::numeric) AS v FROM goods_receipt_lines x JOIN goods_receipts r ON r.id = x.grn_id WHERE x.po_line_id = l.id AND r.status <> 'cancelled') g ON TRUE
     LEFT JOIN LATERAL (SELECT SUM(x.quantity) AS q, SUM(x.quantity) FILTER (WHERE s.status = 'approved') AS cq, SUM(x.cleared_value) FILTER (WHERE s.status = 'approved') AS cv FROM supplier_bill_lines x JOIN supplier_bills s ON s.id = x.bill_id
       WHERE x.po_line_id = l.id AND s.id <> ${exceptBill} AND s.status IN ('pending_review', 'pending_approval', 'approved')) b ON TRUE
     WHERE l.po_id = ${po.id} ORDER BY l.id` as any[];
   return rows.map((r) => ({ id: r.id, description: r.description, unit: r.unit_of_measure, ordered: n(r.quantity), price: n(r.unit_cost),
-    received: direct ? (got ? n(r.quantity) : 0) : n(r.gq), receivedValue: r2(direct ? (got ? n(r.line_total) : 0) : n(r.gv)), billed: n(r.bq), clearedQty: n(r.cq), cleared: n(r.cv) }));
+    received: direct ? (got ? n(r.quantity) : 0) : n(r.gq), receivedValue: r2(direct ? (got ? n(r.line_total) : 0) : n(r.gv)), billed: n(r.bq), clearedQty: n(r.cq), cleared: n(r.cv), accountId: r.account_id ?? (direct ? po.expense_account_id : r.item_account) ?? null }));
 }
 
 const camelLine = (l: any): BillLineInput & { id: number } => ({ id: l.id, poLineId: l.po_line_id, accountId: l.account_id, description: l.description, quantity: n(l.quantity), unitPrice: n(l.unit_price), vatable: !!l.vatable });
@@ -168,7 +168,6 @@ function readBill(raw: any) {
     if (!(l.quantity > 0) || !(l.unitPrice >= 0) || l.quantity > 1e8 || l.unitPrice > 1e9) throw new ShopError("Each line needs a quantity and a price.");
     if (l.poLineId) { if (seen.has(l.poLineId)) throw new ShopError("Each order line can appear once on a bill."); seen.add(l.poLineId); }
     else if (l.description.length < 2) throw new ShopError("Enter what each line is for.");
-    else if (!l.accountId) throw new ShopError(`Choose the account for "${l.description}".`);
   }
   return { invoiceNumber, total, vat, includesVat: raw.includesVat !== false, invoiceDate: raw.invoiceDate as string, dueDate: raw.dueDate as string, notes: str(raw.notes, 500) || null, lines };
 }
@@ -188,10 +187,11 @@ async function saveBill(req: Request, id: number | null) {
       if (!(await tx`SELECT 1 FROM suppliers WHERE id = ${supplierId}`).length) throw new ShopError("Choose the supplier.");
       const payable = po ? po.payable_account_id : await accountByCode(tx, "2000", "Accounts Payable");
       const orderIds = new Set(po ? (await tx`SELECT id FROM purchase_order_lines WHERE po_id = ${po.id}` as any[]).map((x) => x.id) : []);
-      const accounts = new Map((await tx`SELECT id, type FROM chart_of_accounts WHERE active = 1` as any[]).map((a) => [a.id, a.type]));
+      const s = await billSettings(tx), accounts = new Map((await tx`SELECT id, code, name, type, active FROM chart_of_accounts` as any[]).map((a) => [a.id, a]));
       for (const l of b.lines) {
         if (l.poLineId) { if (!orderIds.has(l.poLineId)) throw new ShopError("A line isn't on this purchase order. Choose the order again."); }
-        else if (!["expense", "asset"].includes(accounts.get(l.accountId) ?? "")) throw new ShopError(`Choose an expense or asset account for "${l.description}".`);
+        else if (po?.type === "direct" && po.expense_account_id) l.accountId = po.expense_account_id; // the order's account, whatever was sent
+        else { const a = accounts.get(l.accountId); if (!a || !billable(a, s.accounts)) throw new ShopError(`${a ? `${a.code} ${a.name}` : "That account"} isn't offered on bills. Choose another account for "${l.description}".`); }
       }
       const v = { supplier_id: supplierId, po_id: po?.id ?? null, invoice_number: b.invoiceNumber, invoice_key: invoiceKey(b.invoiceNumber), invoice_date: b.invoiceDate, due_date: b.dueDate, payable_account_id: payable, includes_vat: b.includesVat ? 1 : 0, vat: b.vat,
         claim_vat: b.vat > 0 && raw.claimVat ? 1 : 0, total: b.total, notes: b.notes, status: "waiting_goods", ...(copy ? { file_name: copy.name, file_ext: copy.ext, file_stored: copy.stored } : {}) };
@@ -276,16 +276,23 @@ export function registerBillRoutes(app: Express) {
   app.get(`${B}/options`, can, wrap(async (_req, res) => {
     const [suppliers, accounts, orders, settings] = await Promise.all([
       sql`SELECT id, name, payment_terms AS "paymentTerms" FROM suppliers WHERE active = 1 ORDER BY LOWER(name)`,
-      sql`SELECT id, code, name, type FROM chart_of_accounts WHERE active = 1 AND type IN ('expense', 'asset') ORDER BY type DESC, code`,
+      sql`SELECT id, code, name, type, active, is_system AS "isSystem" FROM chart_of_accounts WHERE active = 1 AND type IN ('expense', 'asset') ORDER BY type DESC, code`,
       sql`SELECT p.id, p.po_number AS number, p.supplier_id AS "supplierId", s.name AS supplier, p.status, p.type, p.total_amount AS total FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('approved', 'partially_received', 'received')
         AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = p.id AND l.quantity > 0.0001 + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status IN ('pending_review', 'pending_approval', 'approved')), 0)) ORDER BY p.id DESC LIMIT 200`,
       billSettings()]);
-    res.json({ suppliers, accounts, orders, settings });
+    res.json({ suppliers, accounts: accounts.filter((a: any) => billable(a, settings.accounts)), orders, settings });
+  }));
+  const choices = async () => await sql`SELECT id, code, name, type, active FROM chart_of_accounts a WHERE active = 1 AND code <> '5220' AND (type = 'expense' OR (type = 'asset' AND is_system = 0 AND id NOT IN (SELECT gl_account_id FROM bank_accounts) AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.gl_asset_account_id = a.id) AND name !~* 'inventory|stock')) ORDER BY type DESC, code` as any[];
+  /** Every account an administrator may offer on bills. Cash, receivables, VAT and stock never appear. */
+  app.get(`${B}/account-choices`, requireAdmin, wrap(async (_req, res) => {
+    const s = await billSettings(), all = await choices();
+    res.json(all.map((a) => ({ id: a.id, code: a.code, name: a.name, type: a.type, on: billable(a, s.accounts), usual: billable(a, {}) })));
   }));
   app.get(`${B}/orders/:id`, can, wrap(async (req, res) => {
+    const names = new Map((await sql`SELECT id, code, name FROM chart_of_accounts` as any[]).map((a) => [a.id, `${a.code} ${a.name}`]));
     const [po] = await sql`SELECT p.*, s.name AS supplier, s.payment_terms FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ${idOf(req)}` as any[];
     if (!po) throw new ShopError("Purchase order not found.", 404);
-    res.json({ id: po.id, number: po.po_number, supplierId: po.supplier_id, supplier: po.supplier, terms: po.payment_terms, type: po.type, status: po.status, lines: (await poLines(sql, po, Number(req.query.bill) || 0)).map(({ cleared, clearedQty, ...l }) => l) });
+    res.json({ id: po.id, number: po.po_number, supplierId: po.supplier_id, supplier: po.supplier, terms: po.payment_terms, type: po.type, status: po.status, account: po.type === "direct" ? names.get(po.expense_account_id) ?? null : null, lines: (await poLines(sql, po, Number(req.query.bill) || 0)).map(({ cleared, clearedQty, accountId, ...l }) => ({ ...l, account: accountId ? names.get(accountId) ?? null : null })) });
   }));
   app.get(`${B}/ageing`, can, wrap(async (_req, res) => { res.json(await ageing()); }));
   app.get(`${B}/unbilled`, can, wrap(async (_req, res) => { res.json(await unbilled()); }));
@@ -297,7 +304,11 @@ export function registerBillRoutes(app: Express) {
     const b = req.body ?? {}, blank = (v: unknown) => v === "" || v === null || v === undefined, t = Number(b.priceTolerance), v = Number(b.vatRate);
     if (blank(b.priceTolerance) || !(t >= 0 && t <= 50)) throw new ShopError("The price limit must be between 0 and 50%.");
     if (blank(b.vatRate) || !(v >= 0 && v <= 30)) throw new ShopError("The VAT rate must be between 0 and 30%.");
-    const s: BillSettings = { priceTolerance: t, vatRate: v, claimVat: !!b.claimVat, poPricesIncludeVat: !!b.poPricesIncludeVat };
+    const chosen: Record<string, boolean> = { ...(await billSettings()).accounts };
+    const list = await choices();
+    if (b.accounts && typeof b.accounts === "object") for (const a of list) if (typeof b.accounts[a.id] === "boolean") chosen[a.id] = b.accounts[a.id];
+    if (!list.some((a) => billable(a, chosen))) throw new ShopError("Tick at least one account for bills.");
+    const s: BillSettings = { accounts: chosen, priceTolerance: t, vatRate: v, claimVat: !!b.claimVat, poPricesIncludeVat: !!b.poPricesIncludeVat };
     await sql`INSERT INTO bill_settings (id, data, updated_by, updated_at) VALUES (1, ${JSON.stringify(s)}, ${who(req)}, ${Date.now()}) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
     res.json(s);
   }));
@@ -308,7 +319,7 @@ export function registerBillRoutes(app: Express) {
     const raw = await linesOf(sql, b.id), amounts = lineAmounts(raw, b.vat, b.includesVat);
     const [po] = b.poId ? await sql`SELECT * FROM purchase_orders WHERE id = ${b.poId}` as any[] : [];
     const order = po ? await poLines(sql, po, b.id) : [], names = new Map((await sql`SELECT id, code, name FROM chart_of_accounts` as any[]).map((a) => [a.id, `${a.code} ${a.name}`]));
-    return raw.map((l, i) => { const p = order.find((x) => x.id === l.poLineId); return { ...l, description: p?.description ?? l.description, account: l.accountId ? names.get(l.accountId) ?? null : null, amount: r2(amounts[i].gross), order: p ? { ordered: p.ordered, received: p.received, billed: p.billed, price: p.price, unit: p.unit } : null }; });
+    return raw.map((l, i) => { const p = order.find((x) => x.id === l.poLineId); return { ...l, description: p?.description ?? l.description, account: names.get(p ? p.accountId : l.accountId) ?? null, amount: r2(amounts[i].gross), order: p ? { ordered: p.ordered, received: p.received, billed: p.billed, price: p.price, unit: p.unit } : null }; });
   };
   app.get(`${B}/:id`, can, wrap(async (req, res) => {
     const b = await oneBill(idOf(req));

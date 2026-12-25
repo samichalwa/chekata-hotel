@@ -1397,8 +1397,9 @@ export const purchaseOrderLines = pgTable("purchase_order_lines", {
   unitCost: real("unit_cost").notNull().default(0),
   lineTotal: real("line_total").notNull().default(0),
   quantityReceived: real("quantity_received").notNull().default(0),
+  accountId: integer("account_id"), // fixed by the server when the order is raised; receipts and bills use it
 });
-export const insertPurchaseOrderLineSchema = createInsertSchema(purchaseOrderLines).omit({ id: true });
+export const insertPurchaseOrderLineSchema = createInsertSchema(purchaseOrderLines).omit({ id: true, accountId: true });
 export type InsertPurchaseOrderLine = z.infer<typeof insertPurchaseOrderLineSchema>;
 export type PurchaseOrderLine = typeof purchaseOrderLines.$inferSelect;
 

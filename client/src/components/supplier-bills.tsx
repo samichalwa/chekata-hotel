@@ -26,7 +26,8 @@ type Line = BillLineInput & { id: number; amount: number; account: string | null
 type Full = Bill & { journal: string | null; mayDecide: boolean; lines: Line[]; payments: { id: number; number: string; date: string; status: string; reference: string | null; amount: number }[] };
 type Summary = { owed: number; openCount: number; overdue: number; overdueCount: number; held: number };
 type Options = { suppliers: { id: number; name: string; paymentTerms: string | null }[]; accounts: { id: number; code: string; name: string }[]; orders: { id: number; number: string; supplierId: number; supplier: string; total: number }[]; settings: BillSettings };
-type Order = { id: number; number: string; supplier: string; terms: string | null; lines: PoLine[] };
+type Order = { id: number; number: string; supplier: string; terms: string | null; account: string | null; lines: (PoLine & { account: string | null })[] };
+type Choice = { id: number; code: string; name: string; type: string; on: boolean };
 
 const num = (v: number) => v.toLocaleString("en-KE", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
 const kes = (v: number) => `KES ${num(v)}`;
@@ -130,7 +131,7 @@ function BillDialog({ id, onClose, onEdit, onPay }: { id: number; onClose: () =>
         {part === "match" && <ul className="divide-y divide-border rounded-md border border-border">{b.lines.map((l) => (
           <li key={l.id} className="px-3 py-2 text-sm">
             <div className="flex justify-between gap-3"><span className="min-w-0 break-words font-medium">{l.description}</span><span className="shrink-0 tabular-nums">{kes(l.amount)}</span></div>
-            {l.order ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-5">{([["Ordered", num(l.order.ordered)], ["Received", num(l.order.received)], ["On this bill", num(l.quantity)], ["On other bills", num(l.order.billed)], ["Price, order / bill", `${num(l.order.price)} / ${num(l.unitPrice)}`]] as const).map(([k, v]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="tabular-nums">{v}</dd></div>)}</dl>
+            {l.order ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-5">{([["Ordered", num(l.order.ordered)], ["Received", num(l.order.received)], ["On this bill", num(l.quantity)], ["On other bills", num(l.order.billed)], ["Price, order / bill", `${num(l.order.price)} / ${num(l.unitPrice)}`]] as const).map(([k, v]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="tabular-nums">{v}</dd></div>)}{l.account && <div className="col-span-full"><dt className="inline text-muted-foreground">Account </dt><dd className="inline">{l.account}</dd></div>}</dl>
               : <p className="text-xs text-muted-foreground">{num(l.quantity)} × {num(l.unitPrice)}{l.account ? ` · ${l.account}` : ""}</p>}
           </li>))}{b.matchNotes.map((m) => <li key={m} className="px-3 py-2 text-xs text-muted-foreground">{m}</li>)}</ul>}
         {part === "payments" && (b.payments.length ? <ul className="divide-y divide-border rounded-md border border-border">{b.payments.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><span className="min-w-0"><span className="block font-medium">{p.number}</span><span className="block break-words text-xs text-muted-foreground">{formatDate(p.date)} · {p.status.replace(/_/g, " ")}{p.reference ? ` · ${p.reference}` : ""}</span></span><span className="shrink-0 tabular-nums">{kes(p.amount)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No payments yet.</p>)}
@@ -191,6 +192,7 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
   useEffect(() => { if (!dueTouched && (po || supplierId) && f.invoiceDate) set({ dueDate: addDaysIso(f.invoiceDate, termDays(terms)) }); }, [terms, po, supplierId, f.invoiceDate, dueTouched]);
   useEffect(() => { if (o && !claimSet) { setClaimSet(true); set({ claimVat: o.settings.claimVat }); } }, [o, claimSet]);
   const input: BillLineInput[] = useMemo(() => lines.map((l) => ({ poLineId: l.poLineId, accountId: Number(l.accountId) || null, description: l.description, quantity: Number(l.quantity) || 0, unitPrice: Number(l.unitPrice) || 0, vatable: l.vatable })), [lines]);
+  const needAccount = !po?.account && lines.some((l) => !l.poLineId && !o?.accounts.some((a) => String(a.id) === l.accountId));
   const total = Number(f.total) || 0, vat = Number(f.vat) || 0, typedAll = input.length > 0 && input.every((l) => l.quantity > 0 && l.unitPrice > 0);
   const m = o && typedAll ? matchBill({ lines: input, vat, includesVat: f.includesVat, total }, po?.lines ?? null, o.settings) : null;
   const save = useMutation({
@@ -225,8 +227,8 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
             <div className="space-y-2"><p className="text-sm font-medium">Lines</p>
               {lines.map((l, i) => { const p = po?.lines.find((x) => x.id === l.poLineId); return (
                 <div key={`${l.poLineId ?? "own"}-${i}`} className="space-y-2 rounded-md border border-border p-2" data-testid={`bill-line-${i}`}>
-                  {p ? <div className="flex items-start justify-between gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-medium">{p.description}</span> <span className="text-xs text-muted-foreground">Ordered {num(p.ordered)}, received {num(p.received)}{p.billed ? `, billed ${num(p.billed)}` : ""}{p.unit ? ` ${p.unit}` : ""}</span></span></div>
-                    : <div className="grid gap-2 sm:grid-cols-2"><Input className="h-9" placeholder="What it is for" aria-label="What it is for" value={l.description} onChange={(e) => line(i, { description: e.target.value })} data-testid={`input-line-text-${i}`} /><select className={box} aria-label="Account" value={l.accountId} onChange={(e) => line(i, { accountId: e.target.value })} data-testid={`select-line-account-${i}`}><option value="" disabled>Choose the account</option>{o.accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></div>}
+                  {p ? <div className="flex items-start justify-between gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-medium">{p.description}</span> <span className="text-xs text-muted-foreground">Ordered {num(p.ordered)}, received {num(p.received)}{p.billed ? `, billed ${num(p.billed)}` : ""}{p.unit ? ` ${p.unit}` : ""}</span>{p.account && <span className="block text-xs text-muted-foreground" data-testid={`text-line-account-${i}`}>Account: {p.account}, set on the order</span>}</span></div>
+                    : <div className="grid gap-2 sm:grid-cols-2"><Input className="h-9" placeholder="What it is for" aria-label="What it is for" value={l.description} onChange={(e) => line(i, { description: e.target.value })} data-testid={`input-line-text-${i}`} />{po?.account ? <Input className="h-9" readOnly aria-label="Account" title="Set on the order" value={po.account} data-testid={`text-own-account-${i}`} /> : <select className={box} aria-label="Account" value={l.accountId} onChange={(e) => line(i, { accountId: e.target.value })} data-testid={`select-line-account-${i}`}><option value="" disabled>Choose the account</option>{o.accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select>}</div>}
                   <div className="grid grid-cols-[1fr_1fr_auto_auto] items-end gap-2">
                     <div className="space-y-1"><Label className="text-xs" htmlFor={`q${i}`}>Quantity</Label><Input id={`q${i}`} type="number" min={0} step="any" className="h-9" value={l.quantity} onChange={(e) => line(i, { quantity: e.target.value })} data-testid={`input-line-qty-${i}`} /></div>
                     <div className="space-y-1"><Label className="text-xs" htmlFor={`p${i}`}>Price each</Label><Input id={`p${i}`} type="number" min={0} step="any" className="h-9" value={l.unitPrice} onChange={(e) => line(i, { unitPrice: e.target.value })} data-testid={`input-line-price-${i}`} /></div>
@@ -246,7 +248,7 @@ function BillForm({ start, onClose, onSaved }: { start: { bill?: Full; poId?: nu
             {vat > 0 && <label className="flex items-center gap-2 text-sm"><Checkbox checked={f.claimVat} onCheckedChange={(v) => set({ claimVat: !!v })} data-testid="checkbox-claim-vat" />Claim this VAT back from KRA</label>}
             {m && total > 0 && <MatchResult m={m} po={!!po} />}
           </>}
-          <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" onClick={onClose}>Close</Button><Button disabled={!chosen || !f.invoiceNumber.trim() || !(total > 0) || !m || m.errors.length > 0 || save.isPending} onClick={() => save.mutate()} data-testid="button-save-bill">{save.isPending ? "Saving…" : "Save bill"}</Button></DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" onClick={onClose}>Close</Button><Button disabled={!chosen || !f.invoiceNumber.trim() || !(total > 0) || !m || m.errors.length > 0 || needAccount || save.isPending} onClick={() => save.mutate()} data-testid="button-save-bill">{save.isPending ? "Saving…" : "Save bill"}</Button></DialogFooter>
         </>}
       </DialogContent>
     </Dialog>
@@ -332,16 +334,20 @@ function Unbilled({ onBill }: { onBill: (poId: number) => void }) {
 // ---------- settings ----------
 function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { toast } = useToast(), { data } = useQuery<Options>({ queryKey: [`${API}/options`], refetchOnMount: "always" });
-  const [f, setF] = useState<{ priceTolerance: string; vatRate: string; claimVat: boolean; poPricesIncludeVat: boolean } | null>(null);
+  const { data: choices = [] } = useQuery<Choice[]>({ queryKey: [`${API}/account-choices`], refetchOnMount: "always" });
+  const [f, setF] = useState<{ priceTolerance: string; vatRate: string; claimVat: boolean; poPricesIncludeVat: boolean; accounts: Record<string, boolean> } | null>(null), [part, setPart] = useState<"rules" | "accounts">("rules");
   useEffect(() => { if (data && !f) setF({ ...data.settings, priceTolerance: String(data.settings.priceTolerance), vatRate: String(data.settings.vatRate) }); }, [data, f]);
   const save = useMutation({ mutationFn: () => apiRequest("PUT", `${API}/settings`, f), onSuccess: () => { refreshPayables(); toast({ title: "Saved" }); onClose(); }, onError: (e) => toast({ title: "Not saved", description: errText(e), variant: "destructive" }) });
   return (
     <Dialog open onOpenChange={onClose}><DialogContent className="max-w-md"><DialogHeader><DialogTitle className="text-left">Bill settings</DialogTitle><DialogDescription className="text-left">Who approves is set in the Approval Matrix, under Supplier Bill.</DialogDescription></DialogHeader>
       {f && <div className="space-y-4">
+        <div className="flex gap-1">{([["rules", "Price & VAT"], ["accounts", "Accounts"]] as const).map(([k, l]) => <Button key={k} size="sm" variant={part === k ? "secondary" : "ghost"} aria-pressed={part === k} onClick={() => setPart(k)} data-testid={`button-settings-${k}`}>{l}</Button>)}</div>
+        {part === "accounts" ? <div className="space-y-2"><p className="text-sm text-muted-foreground">Ticked accounts are offered on direct orders and on bills with no order.</p>
+          <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-md border border-border">{choices.map((a) => <label key={a.id} className="flex items-center gap-2 px-3 py-1.5 text-sm"><Checkbox checked={f.accounts[a.id] ?? a.on} onCheckedChange={(v) => setF({ ...f, accounts: { ...f.accounts, [a.id]: !!v } })} data-testid={`checkbox-account-${a.code}`} /><span className="min-w-0 break-words">{a.code} {a.name}</span></label>)}</div></div> : <>
         <div className="grid grid-cols-2 gap-3"><div className="space-y-1"><Label htmlFor="s-tol">Price above order allowed (%)</Label><Input id="s-tol" type="number" min={0} max={50} step="0.5" value={f.priceTolerance} onChange={(e) => setF({ ...f, priceTolerance: e.target.value })} data-testid="input-bill-tolerance" /></div>
           <div className="space-y-1"><Label htmlFor="s-vat">VAT rate (%)</Label><Input id="s-vat" type="number" min={0} max={30} step="0.5" value={f.vatRate} onChange={(e) => setF({ ...f, vatRate: e.target.value })} /></div></div>
         <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={f.poPricesIncludeVat} onCheckedChange={(v) => setF({ ...f, poPricesIncludeVat: !!v })} />Purchase order prices include VAT</label>
-        <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={f.claimVat} onCheckedChange={(v) => setF({ ...f, claimVat: !!v })} />Tick "Claim this VAT back from KRA" on new bills</label>
+        <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={f.claimVat} onCheckedChange={(v) => setF({ ...f, claimVat: !!v })} />Tick "Claim this VAT back from KRA" on new bills</label></>}
         <DialogFooter><Button disabled={save.isPending} onClick={() => save.mutate()} data-testid="button-save-bill-settings">Save</Button></DialogFooter></div>}
     </DialogContent></Dialog>
   );

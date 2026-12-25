@@ -1,5 +1,5 @@
 import { usePageTab } from "@/lib/page-tab";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -281,15 +281,15 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
           </div>
           <div className="space-y-2">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[0.7fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
-                  <SelectTrigger data-testid={`select-pr-line-item-${idx}`}><SelectValue placeholder="Catalogue item (optional)" /></SelectTrigger>
+                  <SelectTrigger className="col-span-full sm:col-span-1" data-testid={`select-pr-line-item-${idx}`}><SelectValue placeholder={type === "stock" ? "Choose the item" : "Catalogue item (optional)"} /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None (custom description)</SelectItem>
+                    {type === "direct" && <SelectItem value="none">None (custom description)</SelectItem>}
                     {items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} data-testid={`input-pr-line-desc-${idx}`} />
+                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-pr-line-desc-${idx}`} />
                 <Input type="number" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-pr-line-unit-${idx}`} />
                 <Input type="number" placeholder="Est. unit cost" value={line.estimatedUnitCost} onChange={(e) => updateLine(idx, { estimatedUnitCost: e.target.value })} data-testid={`input-pr-line-cost-${idx}`} />
@@ -313,11 +313,24 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
   );
 }
 
+/** The accounts an order may use. The one supplier account is chosen already, so staff only change it if the hotel has more. */
+function useOrderAccounts(open: boolean, payable: string, setPayable: (v: string) => void) {
+  const { data } = useQuery<{ expense: ChartOfAccount[]; payable: ChartOfAccount[] }>({ queryKey: ["/api/purchasing/order-accounts"], enabled: open, staleTime: 0 });
+  useEffect(() => { if (open && !payable && data?.payable.length) setPayable(String(data.payable[0].id)); }, [open, payable, data]);
+  return { expense: [...(data?.expense ?? [])].sort((a, b) => a.code.localeCompare(b.code)), payable: data?.payable ?? [] };
+}
+/** Under each order line: the account it will be charged to, or why it can't be ordered yet. */
+function LineAccount({ item, itemId, accounts, idx }: { item?: InventoryItem; itemId: string; accounts: ChartOfAccount[]; idx: number }) {
+  if (!itemId || itemId === "none") return null;
+  const a = accounts.find((x) => x.id === item?.glAssetAccountId);
+  return <p className={`col-span-full -mt-1 text-xs ${item?.glAssetAccountId ? "text-muted-foreground" : "text-destructive"}`} data-testid={`text-po-line-account-${idx}`}>{item?.glAssetAccountId ? `Account: ${a ? `${a.code} ${a.name}` : "set on the item card"}` : "No stock account. Choose one under GL mapping on the item card first."}</p>;
+}
 export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }: { pr: Pick<PurchaseRequisition, "id" | "prNumber" | "type">; suppliers: Supplier[]; accounts: ChartOfAccount[]; trigger: React.ReactNode; onApproved?: () => void }) {
   const [open, setOpen] = useState(false);
   const [supplierId, setSupplierId] = useState<string>("");
   const [payableAccountId, setPayableAccountId] = useState<string>("");
   const [expenseAccountId, setExpenseAccountId] = useState<string>("");
+  const offered = useOrderAccounts(open, payableAccountId, setPayableAccountId);
   const { toast } = useToast();
   const mutation = useMutation({
     mutationFn: async () => apiRequest("POST", `/api/purchasing/requisitions/${pr.id}/approve`, {
@@ -350,13 +363,13 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
             </Select>
           </div>
           <div>
-            <label className="text-sm font-medium">Payable account (liability)</label>
-            <Select value={payableAccountId} onValueChange={setPayableAccountId}>
+            <label className="text-sm font-medium">Payable account</label>
+            {offered.payable.length === 1 ? <Input readOnly value={`${offered.payable[0].code} — ${offered.payable[0].name}`} data-testid="text-approve-pr-payable" /> : <Select value={payableAccountId} onValueChange={setPayableAccountId}>
               <SelectTrigger data-testid="select-approve-pr-payable"><SelectValue placeholder="Select account" /></SelectTrigger>
               <SelectContent>
-                {accounts.filter((a) => a.type === "liability").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}
+                {offered.payable.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}
               </SelectContent>
-            </Select>
+            </Select>}
           </div>
           {pr.type === "direct" && (
             <div>
@@ -364,7 +377,7 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
               <Select value={expenseAccountId} onValueChange={setExpenseAccountId}>
                 <SelectTrigger data-testid="select-approve-pr-expense"><SelectValue placeholder="Select account" /></SelectTrigger>
                 <SelectContent>
-                  {accounts.filter((a) => a.type === "expense").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}
+                  {offered.expense.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -543,6 +556,7 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
   const [expenseAccountId, setExpenseAccountId] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<PoLineForm[]>([{ itemId: "", description: "", quantity: "", unitOfMeasure: "", unitCost: "" }]);
+  const offered = useOrderAccounts(open, payableAccountId, setPayableAccountId);
   const { toast } = useToast();
 
   const updateLine = (idx: number, patch: Partial<PoLineForm>) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -573,7 +587,8 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const canSubmit = supplierId && payableAccountId && (type !== "direct" || expenseAccountId) && lines.some((l) => l.description);
+  const canSubmit = supplierId && payableAccountId && (type !== "direct" || expenseAccountId) && lines.some((l) => l.description)
+    && (type === "direct" || lines.filter((l) => l.description).every((l) => items.some((i) => String(i.id) === l.itemId && i.glAssetAccountId)));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -599,39 +614,40 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Payable account (liability)</label>
-              <Select value={payableAccountId} onValueChange={setPayableAccountId}>
+              <label className="text-sm font-medium">Payable account</label>
+              {offered.payable.length === 1 ? <Input readOnly value={`${offered.payable[0].code} — ${offered.payable[0].name}`} data-testid="text-po-payable" /> : <Select value={payableAccountId} onValueChange={setPayableAccountId}>
                 <SelectTrigger data-testid="select-po-payable"><SelectValue placeholder="Select account" /></SelectTrigger>
-                <SelectContent>{accounts.filter((a) => a.type === "liability").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
-              </Select>
+                <SelectContent>{offered.payable.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+              </Select>}
             </div>
             {type === "direct" && (
               <div>
                 <label className="text-sm font-medium">Expense account</label>
                 <Select value={expenseAccountId} onValueChange={setExpenseAccountId}>
                   <SelectTrigger data-testid="select-po-expense"><SelectValue placeholder="Select account" /></SelectTrigger>
-                  <SelectContent>{accounts.filter((a) => a.type === "expense").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{offered.expense.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             )}
           </div>
           <div className="space-y-2">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[0.7fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
-                  <SelectTrigger data-testid={`select-po-line-item-${idx}`}><SelectValue placeholder="Catalogue item (optional)" /></SelectTrigger>
+                  <SelectTrigger className="col-span-full sm:col-span-1" data-testid={`select-po-line-item-${idx}`}><SelectValue placeholder={type === "stock" ? "Choose the item" : "Catalogue item (optional)"} /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None (custom description)</SelectItem>
+                    {type === "direct" && <SelectItem value="none">None (custom description)</SelectItem>}
                     {items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} data-testid={`input-po-line-desc-${idx}`} />
+                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-po-line-desc-${idx}`} />
                 <Input type="number" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-po-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-po-line-unit-${idx}`} />
                 <Input type="number" placeholder="Unit cost" value={line.unitCost} onChange={(e) => updateLine(idx, { unitCost: e.target.value })} data-testid={`input-po-line-cost-${idx}`} />
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-po-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
+                {type === "stock" && <LineAccount idx={idx} itemId={line.itemId} item={items.find((i) => String(i.id) === line.itemId)} accounts={accounts} />}
               </div>
             ))}
             <Button variant="outline" size="sm" onClick={() => setLines((prev) => [...prev, { itemId: "", description: "", quantity: "", unitOfMeasure: "", unitCost: "" }])} data-testid="button-add-po-line">
@@ -747,6 +763,8 @@ function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores
 
 function PoLinesPreview({ poId }: { poId: number }) {
   const { data: lines = [] } = useQuery<PurchaseOrderLine[]>({ queryKey: [`/api/purchasing/orders/${poId}/lines`] });
+  const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
+  const accountOf = (id: number | null) => { const a = accounts.find((x) => x.id === id); return a && `${a.code} ${a.name}`; };
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
   return (
     <div className="overflow-x-auto">
@@ -755,7 +773,7 @@ function PoLinesPreview({ poId }: { poId: number }) {
         <TableBody>
           {lines.map((l) => (
             <TableRow key={l.id}>
-              <TableCell>{l.description}</TableCell>
+              <TableCell>{l.description}{accountOf(l.accountId) && <span className="block text-xs text-muted-foreground" data-testid={`text-order-line-account-${l.id}`}>Account: {accountOf(l.accountId)}</span>}</TableCell>
               <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
               <TableCell className="text-right tabular-nums">{l.quantityReceived}</TableCell>
               <TableCell className="text-right tabular-nums">{formatKES(l.unitCost)}</TableCell>

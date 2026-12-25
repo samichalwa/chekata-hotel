@@ -8,7 +8,8 @@ import { registerShopRoutes } from "./shop-routes";
 import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
 import { registerLoanRoutes } from "./loans";
-import { billOwning, recheckBills, registerBillRoutes } from "./bills";
+import { billOwning, billSettings, recheckBills, registerBillRoutes } from "./bills";
+import { billable, supplierPayable } from "@shared/bills";
 import { registerVoucherRoutes } from "./vouchers";
 import { daysTo, loanDate } from "@shared/loans";
 import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
@@ -2225,6 +2226,11 @@ export async function registerRoutes(
   });
   app.get("/api/inventory/stock-balances", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (req, res) => {
     res.json(inMyStores(req, await storage.getStockBalancesByItem()));
+  });
+  // The accounts an order may use, so the lists show only those.
+  app.get("/api/purchasing/order-accounts", requireModule("purchasing"), async (_req, res) => {
+    const [all, s] = await Promise.all([storage.listChartOfAccounts(), billSettings()]);
+    res.json({ expense: all.filter((a) => billable(a, s.accounts)), payable: all.filter(supplierPayable) });
   });
   app.get("/api/purchasing/gl-accounts", requireAnyModule(["purchasing", "internal-requisitions"]), async (_req, res) => {
     res.json(await storage.listChartOfAccounts());
