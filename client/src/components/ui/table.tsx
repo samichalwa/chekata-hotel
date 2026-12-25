@@ -56,7 +56,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(({ className, stack
     <div className="relative w-full overflow-auto">
       <table
         ref={setRefs}
-        className={cn("w-full caption-bottom text-sm", stack && "table-stack", className)}
+        className={cn("slim-table w-full caption-bottom text-sm", stack && "table-stack", className)}
         {...props}
       />
     </div>
@@ -121,7 +121,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-12 whitespace-nowrap px-3 sm:px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0",
+      "h-9 whitespace-nowrap px-3 sm:px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0",
       className
     )}
     {...props}
@@ -135,7 +135,7 @@ const TableCell = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <td
     ref={ref}
-    className={cn("px-3 py-3 sm:p-4 align-middle [&:has([role=checkbox])]:pr-0", className)}
+    className={cn("px-3 py-1.5 sm:px-4 sm:py-1 align-middle [&:has([role=checkbox])]:pr-0", className)}
     {...props}
   />
 ))

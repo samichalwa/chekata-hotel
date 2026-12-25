@@ -254,7 +254,7 @@ function TablePermissionsTab() {
             <TableBody>
               {tableKeys.map((k) => (
                 <TableRow key={k} data-testid={`row-table-permissions-${k}`}>
-                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none">{PERMISSION_TABLE_LABELS[k]}</TableCell>
+                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none lg:whitespace-nowrap">{PERMISSION_TABLE_LABELS[k]}</TableCell>
                   {nonAdminUsers.map((u) => (
                     <TableCell key={u.id} className="py-1.5 sm:py-1.5 text-center">
                       {hasModule(u, k) ? <Switch
@@ -364,12 +364,12 @@ function DefinitionListItemsRow({ list }: { list: DefinitionList }) {
   });
 
   return (
-    <div className="border border-border rounded-md">
-      <div className="w-full flex items-center justify-between p-3">
-        <button className="flex-1 flex items-center gap-2 text-left" onClick={() => setExpanded((v) => !v)} data-testid={`button-toggle-list-${list.listKey}`}>
+    <div data-testid={`row-list-${list.listKey}`}>
+      <div className="slim-row flex w-full items-center justify-between gap-2 px-3 py-0.5">
+        <button className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-left text-sm" onClick={() => setExpanded((v) => !v)} data-testid={`button-toggle-list-${list.listKey}`}>
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           <span className="font-medium">{list.label}</span>
-          <span className="text-xs text-muted-foreground">({list.listKey})</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">({list.listKey})</span>
         </button>
         <div className="flex items-center gap-1">
           {list.isSystem ? <Badge variant="outline">Built-in list</Badge> : null}
@@ -396,7 +396,7 @@ function DefinitionListItemsRow({ list }: { list: DefinitionList }) {
         </div>
       </div>
       {expanded && (
-        <div className="p-3 border-t border-border space-y-3">
+        <div className="space-y-2 border-t border-border bg-muted/30 px-3 py-2">
           {list.description && <p className="text-sm text-muted-foreground">{list.description}</p>}
           <div className="overflow-x-auto">
             <Table>
@@ -480,9 +480,9 @@ function NewDefinitionListDialog() {
 function DefinitionsTab() {
   const { data: lists = [], isLoading } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
   return (
-    <Card className="p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Admin-editable dropdown option lists used across the system — e.g. Time &amp; Attendance Status, Shift Code, and Leave Type. Add any future list here without needing code changes.</p>
+    <Card className="max-w-4xl p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">Options shown in dropdowns across the system. Open a list to edit its options.</p>
         <NewDefinitionListDialog />
       </div>
       {isLoading ? (
@@ -490,7 +490,7 @@ function DefinitionsTab() {
       ) : lists.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No definition lists yet.</div>
       ) : (
-        <div className="space-y-2">
+        <div className="divide-y divide-border rounded-md border border-border">
           {lists.map((list) => <DefinitionListItemsRow key={list.id} list={list} />)}
         </div>
       )}
@@ -512,7 +512,10 @@ interface CopyRunProgress {
   error: string | null;
   startedAt: number;
   finishedAt: number | null;
+  lastCopiedAt: number | null;
 }
+
+const copyTime = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi" });
 
 const COPY_CONFIRM_PHRASE = "COPY LIVE TO TEST";
 
@@ -527,8 +530,9 @@ function EnvironmentTab() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
 
-  const { data: run } = useQuery<CopyRunProgress | { status: "none" }>({
+  const { data: run } = useQuery<CopyRunProgress | { status: "none"; lastCopiedAt: number | null }>({
     queryKey: ["/api/settings/test-copy-status"],
+    enabled: !!currentUser?.isAdmin,
     refetchInterval: (query) => (query.state.data && "status" in query.state.data && query.state.data.status === "running" ? 1500 : false),
   });
 
@@ -548,6 +552,7 @@ function EnvironmentTab() {
     onError: (err: any) => toast({ title: "Could not start the copy", description: err?.message ?? "", variant: "destructive" }),
   });
 
+  const lastCopied = run ? (run.lastCopiedAt ? copyTime(run.lastCopiedAt) : "Never") : "…";
   const isLive = currentUser?.environment !== "test";
   const testDbConfigured = !!setupStatus?.testDbConfigured;
   const canCopy = !!currentUser?.isAdmin && isLive && testDbConfigured;
@@ -565,6 +570,11 @@ function EnvironmentTab() {
         Test is a separate, isolated copy of the database used for training and trying out changes safely. Real emails, SMS, and WhatsApp
         messages are never sent from Test. Sign in to Test from the login page using the Live/Test switch (administrators only).
       </p>
+      {currentUser?.isAdmin && (
+        <p className="text-sm" data-testid="text-last-copied">
+          Last copied from Live: <span className="font-medium">{lastCopied}</span>
+        </p>
+      )}
 
       {!currentUser?.isAdmin ? (
         <p className="text-sm text-muted-foreground" data-testid="text-copy-requires-admin">
@@ -593,6 +603,7 @@ function EnvironmentTab() {
                 <AlertDialogDescription>
                   This replaces everything currently in the Test database — all records and uploaded files — with a fresh copy of Live. This
                   cannot be undone. Type <span className="font-mono font-semibold">{COPY_CONFIRM_PHRASE}</span> to confirm.
+                  <span className="mt-2 block">Last copied from Live: <span className="font-medium text-foreground">{lastCopied}</span></span>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <Input
@@ -619,7 +630,7 @@ function EnvironmentTab() {
             <div className="space-y-1.5" data-testid="panel-copy-progress">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground" data-testid="text-copy-current-step">
-                  {run.status === "running" ? (run.currentStep ?? "Working…") : run.status === "done" ? "Last copy completed" : "Last copy failed"}
+                  {run.status === "running" ? (run.currentStep ?? "Working…") : run.status === "done" ? "Last copy completed" : `Last copy failed${run.finishedAt ? ` · ${copyTime(run.finishedAt)}` : ""}`}
                 </span>
                 <span className="text-muted-foreground" data-testid="text-copy-table-count">{run.tablesDone}/{run.tablesTotal} tables</span>
               </div>

@@ -327,6 +327,11 @@ function PeriodsTab() {
 }
 
 // ================= Journal Entries =================
+// Journals dated more than this many days ago move to the Archive view. They are only listed separately:
+// nothing is deleted, and account balances and reports still include them.
+const JOURNAL_ARCHIVE_DAYS = 21;
+const journalArchiveCutoff = () => new Date(Date.now() - JOURNAL_ARCHIVE_DAYS * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+const isArchivedJournal = (entryDate: string) => entryDate < journalArchiveCutoff();
 type JournalLineForm = { accountId: string; debit: string; credit: string; description: string };
 
 function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
@@ -354,7 +359,7 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/finance/journal-entries"] });
-      toast({ title: "Journal entry posted" });
+      toast({ title: "Journal entry posted", description: isArchivedJournal(entryDate) ? `Dated more than ${JOURNAL_ARCHIVE_DAYS} days ago, so it is listed under Archive.` : undefined });
       setOpen(false);
       setEntryDate(todayISO()); setDescription("");
       setLines([{ accountId: "", debit: "", credit: "", description: "" }, { accountId: "", debit: "", credit: "", description: "" }]);
@@ -452,16 +457,26 @@ function JournalEntriesTab() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/finance/journal-entries"] }); toast({ title: "Journal entry cancelled" }); },
     onError: (err: Error) => toast({ title: "Couldn't cancel entry", description: err.message, variant: "destructive" }),
   });
+  const [view, setView] = useState<"current" | "archive">("current");
+  const archived = entries.filter((e) => isArchivedJournal(e.entryDate));
+  const current = entries.filter((e) => !isArchivedJournal(e.entryDate));
+  const shown = view === "archive" ? archived : current;
   return (
     <Card>
-      <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{entries.length} entr{entries.length === 1 ? "y" : "ies"}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={view === "current" ? "default" : "outline"} aria-pressed={view === "current"} onClick={() => setView("current")} data-testid="button-journals-current">Current ({current.length})</Button>
+          <Button size="sm" variant={view === "archive" ? "default" : "outline"} aria-pressed={view === "archive"} onClick={() => setView("archive")} data-testid="button-journals-archive">Archive ({archived.length})</Button>
+          <span className="text-xs text-muted-foreground">Journals move to Archive after {JOURNAL_ARCHIVE_DAYS} days.</span>
+        </div>
         <NewJournalEntryDialog accounts={accounts} />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading journal entries…</div>
-      ) : entries.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No journal entries yet.</div>
+      ) : shown.length === 0 ? (
+        <div className="p-8 text-center text-sm text-muted-foreground">
+          {entries.length === 0 ? "No journal entries yet." : view === "archive" ? "No archived journals." : `No journals in the last ${JOURNAL_ARCHIVE_DAYS} days.`}
+        </div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -476,10 +491,10 @@ function JournalEntriesTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((e) => (
+              {shown.map((e) => (
                 <TableRow key={e.id} data-testid={`row-journal-entry-${e.id}`}>
                   <TableCell className="font-mono">{e.entryNumber}</TableCell>
-                  <TableCell>{formatDate(e.entryDate)}</TableCell>
+                  <TableCell className="whitespace-nowrap">{formatDate(e.entryDate)}</TableCell>
                   <TableCell>{e.description}</TableCell>
                   <TableCell className="capitalize">{e.sourceModule.replace(/-/g, " ")}</TableCell>
                   <TableCell><Badge variant={e.status === "cancelled" ? "outline" : "secondary"}>{e.status === "cancelled" ? "Cancelled" : "Posted"}</Badge></TableCell>

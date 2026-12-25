@@ -143,6 +143,13 @@ export async function getLatestCopyRun(): Promise<CopyRunProgress | null> {
   return rows[0] ? rowToProgress(rows[0]) : null;
 }
 
+// When Live was last copied into Test in full. Kept apart from the latest run,
+// so a copy in progress or one that failed never hides it.
+export async function getLastCopiedAt(): Promise<number | null> {
+  const rows = await liveSql`SELECT finished_at FROM test_copy_runs WHERE status = 'done' ORDER BY id DESC LIMIT 1`;
+  return rows[0]?.finished_at == null ? null : Number(rows[0].finished_at);
+}
+
 async function isCopyAlreadyRunning(): Promise<boolean> {
   const latest = await getLatestCopyRun();
   return latest?.status === "running";

@@ -49,7 +49,7 @@ export default function ExpiryPage() {
           : rows.length === 0 ? <p className="p-8 text-center text-sm text-muted-foreground">Nothing here yet. Active shop leases with an end date appear by themselves.</p> : (
           <ul className="divide-y divide-border">
             {rows.map((r) => (
-              <li key={`${r.source}${r.id}`} className="flex items-center justify-between gap-3 px-4 py-3" data-testid={`row-expiry-${r.source}-${r.id}`}>
+              <li key={`${r.source}${r.id}`} className="flex items-center justify-between gap-3 px-4 py-1.5" data-testid={`row-expiry-${r.source}-${r.id}`}>
                 <div className="min-w-0">
                   <p className="font-medium break-words">{r.name}</p>
                   <p className="text-xs text-muted-foreground">{r.source === "lease" ? "Shop lease" : EXPIRY_KINDS[r.kind] ?? r.kind}{r.reference ? ` · ${r.reference}` : ""} · {formatDate(r.expiresOn)}</p>

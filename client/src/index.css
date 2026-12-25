@@ -392,6 +392,18 @@
   table.table-stack > tbody > tr > td > * { max-width: 100%; }
 }
 
+/* Slim table rows (see components/ui/table.tsx): with a mouse, buttons in a row are a little smaller so they don't make it taller.
+   Touch screens keep full-size buttons. A lone message such as "Nothing here" keeps its space. */
+@media (min-width: 640px) {
+  table.slim-table > tbody > tr:only-child > td[colspan]:only-child { padding-top: 1rem; padding-bottom: 1rem; }
+}
+@media (min-width: 640px) and (pointer: fine) {
+  table.slim-table > tbody > tr > td button.h-9.w-9, table.slim-table > tbody > tr > td a.h-9.w-9 { height: 1.75rem; width: 1.75rem; }
+  table.slim-table > tbody > tr > td button.min-h-8, table.slim-table > tbody > tr > td a.min-h-8,
+  table.slim-table > tbody > tr > td button.min-h-9, table.slim-table > tbody > tr > td a.min-h-9 { min-height: 1.75rem; padding-top: 0.125rem; padding-bottom: 0.125rem; }
+  .slim-row button.h-9.w-9 { height: 1.75rem; width: 1.75rem; }
+}
+
 /* Chekata logo watermark behind/over the working area */
 .app-watermark { background-repeat: no-repeat; background-position: center 55%; background-size: min(46%, 420px) auto; opacity: 0.06; z-index: 1; }
 .dark .app-watermark { opacity: 0.08; }

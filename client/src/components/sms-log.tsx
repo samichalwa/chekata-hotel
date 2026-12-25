@@ -58,8 +58,8 @@ export function SmsLogTab() {
         : !data?.rows.length ? <Card className="p-8 text-center text-sm text-muted-foreground" data-testid="empty-sms-log">No texts {from === to ? `on ${from}` : `from ${from} to ${to}`}{status !== "all" || q ? " match these filters" : ""}. Texts are listed from the day this log was switched on.</Card>
         : (
           <div className="space-y-2">
-            {data.rows.map((r) => (
-              <Card key={r.id} className="p-3" data-testid={`row-sms-${r.id}`}>
+            <Card className="divide-y divide-border">{data.rows.map((r) => (
+              <div key={r.id} className="px-4 py-1.5" data-testid={`row-sms-${r.id}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="tabular-nums text-muted-foreground whitespace-nowrap">{time(r.createdAt)}</span>
                   <span className="font-medium tabular-nums">{r.phone || r.recipient || "—"}</span>
@@ -67,10 +67,10 @@ export function SmsLogTab() {
                   <Badge variant={STATUS[r.status]?.variant ?? "outline"}>{STATUS[r.status]?.label ?? r.status}</Badge>
                   {r.cost && <span className="text-xs text-muted-foreground">{r.cost}</span>}
                 </div>
-                <p className="mt-2 text-sm whitespace-pre-wrap break-words">{r.message}</p>
+                <p className="mt-0.5 text-sm whitespace-pre-wrap break-words">{r.message}</p>
                 {r.status === "failed" && r.error && <p className="mt-1 text-xs text-destructive" data-testid={`error-sms-${r.id}`}>{r.error}</p>}
-              </Card>
-            ))}
+              </div>
+            ))}</Card>
             {data.truncated && <p className="text-xs text-muted-foreground">Showing the latest 2,000 texts. Choose a shorter date range to see the rest.</p>}
           </div>
         )}

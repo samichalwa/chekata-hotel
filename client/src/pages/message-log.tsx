@@ -62,8 +62,8 @@ function EmailLogTab() {
         : !data?.rows.length ? <Card className="p-8 text-center text-sm text-muted-foreground" data-testid="empty-email-log">No emails {from === to ? `on ${from}` : `from ${from} to ${to}`}{status !== "all" || q ? " match these filters" : ""}.</Card>
         : (
           <div className="space-y-2">
-            {data.rows.map((r) => (
-              <Card key={r.id} className="p-3" data-testid={`row-email-${r.id}`}>
+            <Card className="divide-y divide-border">{data.rows.map((r) => (
+              <div key={r.id} className="px-4 py-1.5" data-testid={`row-email-${r.id}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="tabular-nums text-muted-foreground whitespace-nowrap">{time(r.createdAt)}</span>
                   <span className="font-medium">{r.recipientName || "—"}</span>
@@ -74,8 +74,8 @@ function EmailLogTab() {
                   {r.pdfUrl && <a href={r.pdfUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-primary hover:underline" data-testid={`link-email-pdf-${r.id}`}><FileText className="h-4 w-4" />PDF</a>}
                 </div>
                 {r.status === "failed" && r.error && <p className="mt-1 text-xs text-destructive" data-testid={`error-email-${r.id}`}>{r.error}</p>}
-              </Card>
-            ))}
+              </div>
+            ))}</Card>
             {data.truncated && <p className="text-xs text-muted-foreground">Showing the latest 2,000 emails. Choose a shorter date range to see the rest.</p>}
           </div>
         )}
