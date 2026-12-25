@@ -8,7 +8,7 @@ import { buildOriginFromRequest } from "./approvals";
 import { inMyStores } from "./store-access";
 import { ShopError, n, r2, str, who, wrap } from "./shop";
 import { idOf, postJournal, type JLine } from "./payables";
-import { companyDisplayName, drawCompanyHeaderName, LOGO_EXISTS, LOGO_PATH } from "./pdf";
+import { companyDisplayName, drawCompanyHeaderName } from "./pdf";
 import { functionsAllow } from "@shared/functions";
 import { storeAllowed } from "@shared/store-access";
 import { loanDate, returnByProblem } from "@shared/loans";
@@ -132,9 +132,7 @@ export async function slipPdf(s: Slip): Promise<Buffer> {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
     const dark = "#2a2118", muted = "#6b6157", rule = "#d9d0c4", day = (t: number | null) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
-    const x0 = LOGO_EXISTS ? 108 : 50;
-    if (LOGO_EXISTS) try { doc.image(LOGO_PATH, 50, 48, { width: 46, height: 46 }); } catch { /* name only */ }
-    drawCompanyHeaderName(doc, companyDisplayName(settings), x0, 58, 340 - x0, "#b5502f");
+    drawCompanyHeaderName(doc, companyDisplayName(settings), 50, 48, 290, "#b5502f");
     doc.fillColor(dark).font("Helvetica-Bold").fontSize(17).text("PICKING SLIP", 345, 50, { width: 200, align: "right" });
     doc.font("Helvetica").fontSize(10).fillColor(muted).text(`${s.number}  ·  ${SLIP_LABEL[s.status]}`, 345, 74, { width: 200, align: "right" });
     let y = 112;
