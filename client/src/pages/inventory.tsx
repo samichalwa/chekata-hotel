@@ -1,5 +1,6 @@
 import { usePageTab } from "@/lib/page-tab";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { LimitedTabs } from "@/lib/limited-page";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -17,6 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { StoreCardDialog, StoreFormDialog } from "@/components/inventory/store-card";
+import { ItemFormDialog } from "@/components/inventory/item-form";
+import { ItemCardDialog } from "@/components/inventory/item-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
@@ -38,80 +42,14 @@ function extractErrorMessage(raw: string): string {
 }
 
 // ================= Stores =================
-const storeFormSchema = z.object({
-  name: z.string().min(1, "Store name is required"),
-  location: z.string().optional().nullable(),
-  description: z.string().optional().nullable(),
-  active: z.number(),
-});
-
-function StoreFormDialog({ store, trigger }: { store?: Store; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const form = useForm<z.input<typeof storeFormSchema>, any, z.output<typeof storeFormSchema>>({
-    resolver: zodResolver(storeFormSchema),
-    defaultValues: store
-      ? { name: store.name, location: store.location ?? "", description: store.description ?? "", active: store.active }
-      : { name: "", location: "", description: "", active: 1 },
-  });
-  const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof storeFormSchema>) => {
-      if (store) return apiRequest("PATCH", `/api/inventory/stores/${store.id}`, values);
-      return apiRequest("POST", "/api/inventory/stores", values);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/stores"] });
-      toast({ title: store ? "Store updated" : "Store created" });
-      setOpen(false);
-      form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{store ? "Edit store" : "New store"}</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Store name</FormLabel><FormControl><Input placeholder="e.g. Main Store" {...field} data-testid="input-store-name" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="location" render={({ field }) => (
-              <FormItem><FormLabel>Location (optional)</FormLabel><FormControl><Input {...field} value={field.value ?? ""} data-testid="input-store-location" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="description" render={({ field }) => (
-              <FormItem><FormLabel>Description (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-store-description" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="active" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status</FormLabel>
-                <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                  <FormControl><SelectTrigger data-testid="select-store-active"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="1">Active</SelectItem>
-                    <SelectItem value="0">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending} data-testid="button-save-store">
-                {mutation.isPending ? "Saving..." : "Save store"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function StoresTab({ canAdjust }: { canAdjust: boolean }) {
   const addStores = parseStoreAccess(useCurrentUser().data) === null;
   const { toast } = useToast();
   const { data: stores = [], isLoading } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
+  const { data: types = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/store_type/items"] });
+  const { data: centres = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/cost_centre/items"] });
+  const label = (list: DefinitionListItem[], v: string | null) => list.find((x) => x.code === v)?.label ?? v ?? "—";
+  const [cardId, setCardId] = useState<number | null>(null);
   const deleteStore = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/inventory/stores/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/inventory/stores"] }); toast({ title: "Store deleted" }); },
@@ -121,7 +59,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="text-sm text-muted-foreground">{stores.length} store{stores.length === 1 ? "" : "s"}</div>
-        {addStores && <StoreFormDialog trigger={<Button size="sm" data-testid="button-new-store"><Plus className="h-4 w-4 mr-1" /> Add store</Button>} />}
+        {addStores && <StoreFormDialog types={types} centres={centres} trigger={<Button size="sm" data-testid="button-new-store"><Plus className="h-4 w-4 mr-1" /> Add store</Button>} />}
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading stores…</div>
@@ -132,20 +70,22 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead><TableHead>Location</TableHead><TableHead>Description</TableHead>
+                <TableHead>Store ID</TableHead><TableHead>Name</TableHead><TableHead>Type</TableHead><TableHead>Cost centre</TableHead><TableHead>Location</TableHead>
                 <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {stores.map((s) => (
                 <TableRow key={s.id} data-testid={`row-store-${s.id}`}>
-                  <TableCell className="font-medium">{s.name}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono">{s.code}</TableCell>
+                  <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(s.id)} data-testid={`button-store-card-${s.id}`}>{s.name}</button></TableCell>
+                  <TableCell>{label(types, s.type)}</TableCell>
+                  <TableCell>{label(centres, s.costCentre)}</TableCell>
                   <TableCell>{s.location || "—"}</TableCell>
-                  <TableCell>{s.description || "—"}</TableCell>
                   <TableCell><Badge variant={s.active ? "secondary" : "outline"}>{s.active ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <StoreFormDialog store={s} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-store-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
+                      <StoreFormDialog store={s} types={types} centres={centres} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-store-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       {canAdjust ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
@@ -173,127 +113,25 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
           </Table>
         </div>
       )}
+      <StoreCardDialog storeId={cardId} onClose={() => setCardId(null)} types={types} centres={centres} />
     </Card>
   );
 }
 
 // ================= Items =================
-const itemFormSchema = z.object({
-  code: z.string().min(1, "Item code is required"),
-  name: z.string().min(1, "Item name is required"),
-  category: z.string().optional().nullable(),
-  unitOfMeasure: z.string().min(1, "Unit of measure is required"),
-  reorderLevel: z.number().min(0),
-  lastUnitCost: z.number().min(0),
-  glAssetAccountId: z.union([z.number().positive(), z.literal("")]).optional().nullable(),
-  active: z.number(),
-  notes: z.string().optional().nullable(),
-});
-
-function ItemFormDialog({ item, categories, units, trigger }: { item?: InventoryItem; categories: DefinitionListItem[]; units: DefinitionListItem[]; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const form = useForm<z.input<typeof itemFormSchema>, any, z.output<typeof itemFormSchema>>({
-    resolver: zodResolver(itemFormSchema),
-    defaultValues: item
-      ? { code: item.code, name: item.name, category: item.category ?? "", unitOfMeasure: item.unitOfMeasure, reorderLevel: item.reorderLevel, lastUnitCost: item.lastUnitCost, glAssetAccountId: item.glAssetAccountId ?? "", active: item.active, notes: item.notes ?? "" }
-      : { code: "", name: "", category: "", unitOfMeasure: "", reorderLevel: 0, lastUnitCost: 0, glAssetAccountId: "", active: 1, notes: "" },
-  });
-  const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof itemFormSchema>) => {
-      const payload = { ...values, glAssetAccountId: values.glAssetAccountId === "" ? null : Number(values.glAssetAccountId) };
-      if (item) return apiRequest("PATCH", `/api/inventory/items/${item.id}`, payload);
-      return apiRequest("POST", "/api/inventory/items", payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] });
-      toast({ title: item ? "Item updated" : "Item created" });
-      setOpen(false);
-      form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{item ? "Edit item" : "New inventory item"}</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="code" render={({ field }) => (
-                <FormItem><FormLabel>Item code (SKU)</FormLabel><FormControl><Input placeholder="e.g. INV-0001" {...field} data-testid="input-item-code" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="unitOfMeasure" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Unit of measure</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl><SelectTrigger data-testid="select-item-unit"><SelectValue placeholder="Select unit" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      {units.filter((u) => u.active).map((u) => <SelectItem key={u.id} value={u.code}>{u.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-            </div>
-            <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Item name</FormLabel><FormControl><Input {...field} data-testid="input-item-name" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="category" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Category (optional)</FormLabel>
-                <Select onValueChange={field.onChange} value={field.value ?? ""}>
-                  <FormControl><SelectTrigger data-testid="select-item-category"><SelectValue placeholder="Select category" /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    {categories.filter((c) => c.active).map((c) => <SelectItem key={c.id} value={c.code}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="reorderLevel" render={({ field }) => (
-                <FormItem><FormLabel>Reorder level</FormLabel><FormControl><Input type="number" {...field} onChange={(e) => field.onChange(e.target.valueAsNumber || 0)} data-testid="input-item-reorder-level" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="lastUnitCost" render={({ field }) => (
-                <FormItem><FormLabel>Last unit cost (KES)</FormLabel><FormControl><Input type="number" {...field} onChange={(e) => field.onChange(e.target.valueAsNumber || 0)} data-testid="input-item-unit-cost" /></FormControl><FormMessage /></FormItem>
-              )} />
-            </div>
-            <FormField control={form.control} name="notes" render={({ field }) => (
-              <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-item-notes" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="active" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status</FormLabel>
-                <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                  <FormControl><SelectTrigger data-testid="select-item-active"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="1">Active</SelectItem>
-                    <SelectItem value="0">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending} data-testid="button-save-item">
-                {mutation.isPending ? "Saving..." : "Save item"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
   const { toast } = useToast();
-  const { data: items = [], isLoading } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
+  const { data: items = [], isLoading } = useQuery<(InventoryItem & { otherCodes?: string[] })[]>({ queryKey: ["/api/inventory/items"] });
   const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"] });
   const { data: units = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/unit_of_measure/items"] });
   const categoryLabel = (code: string | null) => categories.find((c) => c.code === code)?.label ?? code ?? "—";
+  const { data: balances = [] } = useQuery<StockBalance[]>({ queryKey: ["/api/inventory/stock-balances"] });
+  const [find, setFind] = useState("");
+  const [cardId, setCardId] = useState<number | null>(null);
+  const onHand = (id: number) => Math.round(balances.filter((b) => b.itemId === id).reduce((t, b) => t + b.balance, 0) * 1000) / 1000;
+  const words = find.trim().toLowerCase();
+  const shown = items.filter((i) => !words || [i.code, i.name, i.barcode, ...(i.otherCodes ?? [])].some((x) => x?.toLowerCase().includes(words)));
   const deleteItem = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/inventory/items/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] }); toast({ title: "Item deleted" }); },
@@ -302,35 +140,41 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{items.length} item{items.length === 1 ? "" : "s"}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+          <Input className="max-w-xs" type="search" placeholder="Search name, code or barcode" aria-label="Search items" value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-search-items" />
+          <div className="text-sm text-muted-foreground">{shown.length} item{shown.length === 1 ? "" : "s"}</div>
+        </div>
         <ItemFormDialog categories={categories} units={units} trigger={<Button size="sm" data-testid="button-new-item"><Plus className="h-4 w-4 mr-1" /> Add item</Button>} />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading items…</div>
       ) : items.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No inventory items yet. Add the first one.</div>
+      ) : shown.length === 0 ? (
+        <div className="p-8 text-center text-sm text-muted-foreground">No item matches your search.</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Category</TableHead>
-                <TableHead>Unit</TableHead><TableHead className="text-right">Reorder level</TableHead>
+                <TableHead>Unit</TableHead><TableHead className="text-right">Balance</TableHead><TableHead className="text-right">Reorder level</TableHead>
                 <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((it) => (
+              {shown.map((it) => (
                 <TableRow key={it.id} data-testid={`row-item-${it.id}`}>
                   <TableCell className="font-mono">{it.code}</TableCell>
-                  <TableCell className="font-medium">{it.name}</TableCell>
+                  <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(it.id)} data-testid={`button-item-card-${it.id}`}>{it.name}</button></TableCell>
                   <TableCell>{categoryLabel(it.category)}</TableCell>
                   <TableCell>{it.unitOfMeasure}</TableCell>
+                  <TableCell className="text-right tabular-nums">{onHand(it.id)}</TableCell>
                   <TableCell className="text-right tabular-nums">{it.reorderLevel}</TableCell>
                   <TableCell><Badge variant={it.active ? "secondary" : "outline"}>{it.active ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <ItemFormDialog item={it} categories={categories} units={units} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-item-${it.id}`}><Pencil className="h-4 w-4" /></Button>} />
+                      <ItemFormDialog itemId={it.id} categories={categories} units={units} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-item-${it.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       {canAdjust ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
@@ -358,6 +202,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
           </Table>
         </div>
       )}
+      <ItemCardDialog itemId={cardId} onClose={() => setCardId(null)} categories={categories} units={units} canEdit />
     </Card>
   );
 }
@@ -370,6 +215,10 @@ function StockBalancesTab() {
   const itemName = (id: number) => items.find((i) => i.id === id)?.name ?? `#${id}`;
   const itemCode = (id: number) => items.find((i) => i.id === id)?.code ?? "—";
   const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
+  const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"] });
+  const { data: units = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/unit_of_measure/items"] });
+  const tabs = useContext(LimitedTabs);
+  const [cardId, setCardId] = useState<number | null>(null);
   const nonZero = balances.filter((b) => b.balance !== 0);
   return (
     <Card>
@@ -389,7 +238,7 @@ function StockBalancesTab() {
             <TableBody>
               {nonZero.map((b) => (
                 <TableRow key={`${b.itemId}-${b.storeId}`} data-testid={`row-balance-${b.itemId}-${b.storeId}`}>
-                  <TableCell className="font-medium">{itemCode(b.itemId)} — {itemName(b.itemId)}</TableCell>
+                  <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(b.itemId)} data-testid={`button-balance-card-${b.itemId}-${b.storeId}`}>{itemCode(b.itemId)} — {itemName(b.itemId)}</button></TableCell>
                   <TableCell>{storeName(b.storeId)}</TableCell>
                   <TableCell className="text-right tabular-nums">{b.balance}</TableCell>
                 </TableRow>
@@ -398,6 +247,7 @@ function StockBalancesTab() {
           </Table>
         </div>
       )}
+      <ItemCardDialog itemId={cardId} onClose={() => setCardId(null)} categories={categories} units={units} canEdit={!tabs || tabs.includes("items")} />
     </Card>
   );
 }

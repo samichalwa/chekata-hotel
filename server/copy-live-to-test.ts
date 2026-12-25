@@ -56,6 +56,8 @@ export const COPY_TABLES = [
   "internal_requisition_lines",
   "internal_requisitions",
   "inventory_items",
+  "inventory_item_codes",
+  "inventory_item_locations",
   "journal_entries",
   "journal_entry_lines",
   "laundry_batches",

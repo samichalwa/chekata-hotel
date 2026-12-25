@@ -5,6 +5,8 @@ import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerShopPublicRoutes } from "./shop-public";
 import { registerShopRoutes } from "./shop-routes";
+import { registerStoreRoutes } from "./store-card";
+import { registerItemRoutes } from "./item-card";
 import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
@@ -40,7 +42,7 @@ import {
   insertPaymentVoucherSchema, insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
   insertDefinitionListSchema, insertDefinitionListItemSchema,
   PERMISSION_TABLE_KEYS, type PermissionTableKey,
-  insertStoreSchema, insertInventoryItemSchema, insertSupplierSchema,
+  insertInventoryItemSchema, insertSupplierSchema,
   insertPurchaseRequisitionSchema, insertPurchaseRequisitionLineSchema,
   insertPurchaseOrderSchema, insertPurchaseOrderLineSchema,
   insertInternalRequisitionSchema, insertInternalRequisitionLineSchema,
@@ -2245,7 +2247,8 @@ export async function registerRoutes(
     res.json((await storage.listStores()).filter((s) => canUseStore(req, s.id)));
   });
   app.get("/api/inventory/items", requireAnyModule(["inventory", "purchasing", "internal-requisitions", "fnb-costing"]), async (_req, res) => {
-    res.json(await storage.listInventoryItems());
+    const codes = await sql`SELECT item_id, code FROM inventory_item_codes` as any[];
+    res.json((await storage.listInventoryItems()).map((i) => ({ ...i, otherCodes: codes.filter((c) => c.item_id === i.id).map((c) => c.code as string) })));
   });
   app.get("/api/inventory/stock-balances", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (req, res) => {
     res.json(inMyStores(req, await storage.getStockBalancesByItem()));
@@ -2269,40 +2272,14 @@ export async function registerRoutes(
   });
 
   // ---------- Inventory: Stores (master data) ----------
-  app.post("/api/inventory/stores", requireModule("inventory"), async (req, res) => {
-    try {
-      const data = insertStoreSchema.parse(req.body);
-      res.status(201).json(await storage.createStore(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/inventory/stores/:id", requireModule("inventory"), async (req, res) => {
-    try {
-      const data = insertStoreSchema.partial().parse(req.body);
-      const updated = await storage.updateStore(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Store not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
+  registerStoreRoutes(app); // add, change and the store card
   app.delete("/api/inventory/stores/:id", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
     await storage.deleteStore(Number(req.params.id));
     res.status(204).end();
   });
 
   // ---------- Inventory: Items (master data) ----------
-  app.post("/api/inventory/items", requireModule("inventory"), async (req, res) => {
-    try {
-      const data = insertInventoryItemSchema.parse({ ...req.body, createdAt: Date.now() });
-      res.status(201).json(await storage.createInventoryItem(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/inventory/items/:id", requireModule("inventory"), async (req, res) => {
-    try {
-      const data = insertInventoryItemSchema.partial().parse(req.body);
-      const updated = await storage.updateInventoryItem(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Inventory item not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
+  registerItemRoutes(app); // add, change and the item card
   app.delete("/api/inventory/items/:id", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
     await storage.deleteInventoryItem(Number(req.params.id));
     res.status(204).end();

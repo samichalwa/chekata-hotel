@@ -1237,6 +1237,9 @@ export const stores = pgTable("stores", {
   name: text("name").notNull(),
   location: text("location"),
   description: text("description"),
+  code: text("code"), // the Store ID people see, unique
+  type: text("type"), // definition list store_type
+  costCentre: text("cost_centre"), // definition list cost_centre
   active: integer("active").notNull().default(1),
 });
 export const insertStoreSchema = createInsertSchema(stores).omit({ id: true });
@@ -1255,6 +1258,13 @@ export const inventoryItems = pgTable("inventory_items", {
   reorderLevel: real("reorder_level").notNull().default(0),
   lastUnitCost: real("last_unit_cost").notNull().default(0), // updated on every goods receipt; used to value permanent-issue GL postings
   glAssetAccountId: integer("gl_asset_account_id"), // Chart of Accounts asset account this item's stock value posts to (mirrors bankAccounts.glAccountId)
+  // Hotel-wide levels. Null = not set.
+  minLevel: real("min_level"),
+  maxLevel: real("max_level"), // reordering tops stock up to this
+  barcode: text("barcode"), // kept the same as the Hotel Shop product's when the item is on sale there
+  sellingPrice: real("selling_price"), // only for items not on sale in the Hotel Shop; its product holds the price otherwise
+  glExpenseAccountId: integer("gl_expense_account_id"), // internal issues of this item; empty = the requisition's account
+  glCogsAccountId: integer("gl_cogs_account_id"), // shop sales of this item; empty = the account in Shop setup
   active: integer("active").notNull().default(1),
   notes: text("notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),

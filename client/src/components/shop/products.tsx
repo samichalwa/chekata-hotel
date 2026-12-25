@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { errText, kes, readFile, refreshShop, send } from "@/lib/shop";
 import type { ShopProduct } from "@shared/shop";
 
-type StockItem = { id: number; code: string; name: string; category: string; unit: string };
+type StockItem = { id: number; code: string; name: string; category: string; unit: string; barcode: string | null; price: number | null };
 type Form = { id?: number; kind: "goods" | "service"; itemId: string; name: string; category: string; sku: string; barcode: string; price: string; cost: string; unit: string; reorderLevel: string; description: string; imageUrl: string; online: boolean; quick: boolean; needsFile: boolean; active: boolean };
 const blank = (kind: "goods" | "service"): Form => ({ kind, itemId: "new", name: "", category: kind === "service" ? "Printing & copying" : "", sku: "", barcode: "", price: "", cost: "", unit: kind === "service" ? "page" : "piece", reorderLevel: "0", description: "", imageUrl: "", online: true, quick: kind === "service", needsFile: false, active: true });
 const SUGGESTED = ["Stationery", "Toiletries", "IT accessories", "Printing & copying"];
@@ -56,7 +56,7 @@ export function Products() {
         </TableBody></Table></Card>
       <Dialog open={!!f} onOpenChange={(o) => !o && setF(null)}><DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">{f && <>
         <DialogHeader><DialogTitle>{f.id ? `Edit ${f.name || "item"}` : goods ? "Add goods" : "Add a service"}</DialogTitle><DialogDescription>{goods ? "Goods are counted in Inventory. Buy them through Purchasing to raise the stock." : "Services have no stock, for example printing or lamination."}</DialogDescription></DialogHeader>
-        {goods && !f.id && <div className="space-y-1.5"><Label htmlFor="p-item">Stock item</Label><Select value={f.itemId} onValueChange={(v) => { const i = stock.find((x) => String(x.id) === v); set(i ? { itemId: v, name: i.name, category: i.category || f.category, sku: i.code, unit: i.unit || "piece" } : { itemId: "new", sku: "" }); }}><SelectTrigger id="p-item" data-testid="select-stock-item"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">Create a new stock item</SelectItem>{stock.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} · {i.name}</SelectItem>)}</SelectContent></Select></div>}
+        {goods && !f.id && <div className="space-y-1.5"><Label htmlFor="p-item">Stock item</Label><Select value={f.itemId} onValueChange={(v) => { const i = stock.find((x) => String(x.id) === v); set(i ? { itemId: v, name: i.name, category: i.category || f.category, sku: i.code, unit: i.unit || "piece", barcode: i.barcode ?? "", price: i.price ? String(i.price) : f.price } : { itemId: "new", sku: "" }); }}><SelectTrigger id="p-item" data-testid="select-stock-item"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">Create a new stock item</SelectItem>{stock.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} · {i.name}</SelectItem>)}</SelectContent></Select></div>}
         <div className="grid gap-3 sm:grid-cols-2">
           {text("name", "Name")}{text("category", "Category", { list: "shop-categories" })}<datalist id="shop-categories">{Array.from(new Set([...SUGGESTED, ...rows.map((p) => p.category)])).map((c) => <option key={c} value={c} />)}</datalist>
           {text("sku", goods ? "SKU" : "SKU (optional)", { disabled: linked || (goods && !!f.id) })}{text("barcode", "Barcode (optional)", { placeholder: "Scan it here" })}

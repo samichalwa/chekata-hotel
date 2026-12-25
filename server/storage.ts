@@ -1052,6 +1052,12 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "can_confirm_booking_without_payment", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "can_check_in_without_id", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "store_access", "TEXT");
+  for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"]]) await ensureColumn("inventory_items", c, t);
+  for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
+  await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS inventory_item_codes (id SERIAL PRIMARY KEY, item_id INTEGER NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS inventory_item_locations (id SERIAL PRIMARY KEY, item_id INTEGER NOT NULL, store_id INTEGER NOT NULL, shelf TEXT, bin TEXT, UNIQUE (item_id, store_id))`);
   await ensureColumn("users", "can_access_live", "INTEGER NOT NULL DEFAULT 1");
   await ensureColumn("users", "can_access_test", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("settings", "sms_provider", "TEXT NOT NULL DEFAULT ''");
@@ -1465,6 +1471,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     created_by TEXT, created_at BIGINT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_shop_products_barcode ON shop_products (barcode)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_shop_products_sku ON shop_products (UPPER(sku))`);
+  await sql.unsafe(`UPDATE inventory_items i SET barcode = p.barcode FROM shop_products p WHERE p.inventory_item_id = i.id AND i.barcode IS NULL AND p.barcode IS NOT NULL`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_orders (
     id SERIAL PRIMARY KEY, order_no TEXT NOT NULL UNIQUE, token TEXT UNIQUE, client_key TEXT UNIQUE, channel TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'new',
     fulfilment TEXT NOT NULL DEFAULT 'counter', customer_type TEXT NOT NULL DEFAULT 'walk_in', customer_name TEXT, phone TEXT, email TEXT,
@@ -1775,6 +1782,30 @@ CREATE TABLE IF NOT EXISTS notifications (
           { code: "carton", label: "Carton" },
           { code: "roll", label: "Roll" },
           { code: "set", label: "Set" },
+        ],
+      },
+      {
+        key: "store_type",
+        label: "Store Type",
+        items: [
+          { code: "main", label: "Main store" },
+          { code: "shop", label: "Shop" },
+          { code: "kitchen", label: "Kitchen" },
+          { code: "bar", label: "Bar" },
+          { code: "housekeeping", label: "Housekeeping" },
+          { code: "maintenance", label: "Maintenance" },
+        ],
+      },
+      {
+        key: "cost_centre",
+        label: "Cost Centre",
+        items: [
+          { code: "administration", label: "Administration" },
+          { code: "rooms", label: "Rooms & Housekeeping" },
+          { code: "kitchen", label: "Kitchen & Restaurant" },
+          { code: "bar", label: "Bar" },
+          { code: "hotel_shop", label: "Hotel Shop" },
+          { code: "maintenance", label: "Maintenance" },
         ],
       },
     ];
@@ -3510,6 +3541,7 @@ export class DatabaseStorage implements IStorage {
     return (await db.update(stores).set(data).where(eq(stores.id, id)).returning())[0];
   }
   async deleteStore(id: number) {
+    await sql`DELETE FROM inventory_item_locations WHERE store_id = ${id}`;
     const result = await db.delete(stores).where(eq(stores.id, id));
     return { changes: result.count ?? 0 };
   }
@@ -3527,6 +3559,8 @@ export class DatabaseStorage implements IStorage {
     return (await db.update(inventoryItems).set(data).where(eq(inventoryItems.id, id)).returning())[0];
   }
   async deleteInventoryItem(id: number) {
+    await sql`DELETE FROM inventory_item_codes WHERE item_id = ${id}`;
+    await sql`DELETE FROM inventory_item_locations WHERE item_id = ${id}`;
     const result = await db.delete(inventoryItems).where(eq(inventoryItems.id, id));
     return { changes: result.count ?? 0 };
   }
@@ -3838,7 +3872,7 @@ export class DatabaseStorage implements IStorage {
 
         const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, poLine.itemId));
         if (!item) throw new Error(`Inventory item ${poLine.itemId} not found`);
-        if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no GL asset account configured — set one before receiving stock`);
+        if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card, then receive the goods.`);
 
         const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, poLine.itemId), eq(stockLedger.storeId, data.storeId)));
         const currentBalance = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
@@ -4014,7 +4048,7 @@ export class DatabaseStorage implements IStorage {
     if (lines.length === 0) throw new Error("Cannot issue an internal requisition with no lines");
 
     const jeLines: { accountId: number; debit: number; credit: number; description: string }[] = [];
-    let totalValue = 0;
+    const expenses = new Map<number, number>(); // the item's own account if it has one, otherwise the requisition's
 
     await db.transaction(async (tx) => {
       for (const line of lines) {
@@ -4037,8 +4071,10 @@ export class DatabaseStorage implements IStorage {
 
         if (current.type === "permanent") {
           const lineValue = line.quantityRequested * item.lastUnitCost;
-          totalValue += lineValue;
-          if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no GL asset account configured`);
+          const expense = item.glExpenseAccountId ?? current.expenseAccountId;
+          if (!expense) throw new Error("This requisition has no expense account configured");
+          if (lineValue > 0) expenses.set(expense, (expenses.get(expense) ?? 0) + lineValue);
+          if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card.`);
           const existing = jeLines.find((l) => l.accountId === item.glAssetAccountId);
           if (existing) existing.credit += lineValue;
           else jeLines.push({ accountId: item.glAssetAccountId as number, debit: 0, credit: lineValue, description: `Internal requisition ${current.irNumber} — ${item.name}` });
@@ -4047,9 +4083,8 @@ export class DatabaseStorage implements IStorage {
       await tx.update(internalRequisitions).set({ status: "issued" }).where(eq(internalRequisitions.id, id));
     });
 
-    if (current.type === "permanent" && totalValue > 0) {
-      if (!current.expenseAccountId) throw new Error("This requisition has no expense account configured");
-      jeLines.unshift({ accountId: current.expenseAccountId, debit: totalValue, credit: 0, description: `Internal requisition ${current.irNumber}` });
+    if (current.type === "permanent" && expenses.size > 0) {
+      jeLines.unshift(...Array.from(expenses).map(([accountId, debit]) => ({ accountId, debit, credit: 0, description: `Internal requisition ${current.irNumber}` })));
       await this.postJournalEntry(
         {
           entryDate: new Date().toISOString().slice(0, 10),

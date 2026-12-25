@@ -144,6 +144,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
                 <SelectTrigger data-testid="select-ir-expense-account"><SelectValue placeholder="Select account" /></SelectTrigger>
                 <SelectContent>{accounts.filter((a) => a.type === "expense").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
               </Select>
+              <p className="mt-1 text-xs text-muted-foreground">Issued at purchase cost. Items with their own Internal issue account post there instead.</p>
             </div>
           )}
           <div className="space-y-2">

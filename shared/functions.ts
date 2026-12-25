@@ -73,9 +73,9 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "suppliers", title: "Suppliers", url: "/purchasing/suppliers", tabs: ["suppliers"], read: ["/api/purchasing/suppliers"], write: ["/api/purchasing/suppliers/**"] },
   ],
   inventory: [
-    { id: "balances", title: "Stock balances", url: "/inventory", tabs: ["balances"], read: ["/api/inventory/stock-balances", "/api/inventory/items", "/api/inventory/stores"] },
-    { id: "items", title: "Stock items", url: "/inventory/items", tabs: ["items"], read: ["/api/inventory/items"], write: ["/api/inventory/items/**"] },
-    { id: "stores", title: "Stores", url: "/inventory/stores", tabs: ["stores"], read: ["/api/inventory/stores"], write: ["/api/inventory/stores/**"] },
+    { id: "balances", title: "Stock balances", url: "/inventory", tabs: ["balances"], read: ["/api/inventory/stock-balances", "/api/inventory/items", "/api/inventory/items/*/card", "/api/inventory/stores"] },
+    { id: "items", title: "Stock items", url: "/inventory/items", tabs: ["items"], read: ["/api/inventory/items", "/api/inventory/items/*/card", "/api/inventory/gl-accounts", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/inventory/items/**"] },
+    { id: "stores", title: "Stores", url: "/inventory/stores", tabs: ["stores"], read: ["/api/inventory/stores", "/api/inventory/stores/*/card"], write: ["/api/inventory/stores/**"] },
     { id: "ledger", title: "Stock ledger", url: "/inventory/ledger", tabs: ["ledger"], read: ["/api/inventory/stock-ledger", "/api/inventory/items", "/api/inventory/stores"] },
     { id: "adjustment", title: "Stock adjustment", url: "/inventory/adjustment", tabs: ["adjustment"], read: ["/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/inventory/stock-adjustments"] },
   ],

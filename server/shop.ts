@@ -58,7 +58,7 @@ export async function shopSettings(q: any = sql): Promise<ShopSettings> {
 /** "available" leaves out goods promised to online orders that are not sold yet. */
 export async function products(o: { cost: boolean; onlineOnly?: boolean }, q: any = sql): Promise<ShopProduct[]> {
   const store = (await shopSettings(q)).storeId ?? 0;
-  const rows: any[] = await q`SELECT p.*, i.code, i.reorder_level, i.last_unit_cost,
+  const rows: any[] = await q`SELECT p.*, i.code, i.reorder_level, i.last_unit_cost, (SELECT ARRAY_AGG(k.code) FROM inventory_item_codes k WHERE k.item_id = p.inventory_item_id) AS other_codes,
       (SELECT COALESCE(SUM(CASE WHEN l.direction = 'in' THEN l.quantity ELSE -l.quantity END), 0) FROM stock_ledger l WHERE l.item_id = p.inventory_item_id AND l.store_id = ${store}) AS on_hand,
       (SELECT COALESCE(SUM(x.quantity), 0) FROM shop_order_lines x JOIN shop_orders s ON s.id = x.order_id WHERE x.product_id = p.id AND s.sold_at IS NULL AND s.stage <> 'cancelled') AS held
     FROM shop_products p LEFT JOIN inventory_items i ON i.id = p.inventory_item_id
@@ -66,7 +66,7 @@ export async function products(o: { cost: boolean; onlineOnly?: boolean }, q: an
   return rows.map((r) => {
     const goods = r.kind === "goods", onHand = r2(n(r.on_hand));
     return {
-      id: r.id, kind: r.kind, name: r.name, category: r.category, sku: goods ? r.code ?? r.sku : r.sku, barcode: r.barcode, price: r2(n(r.price)), unit: r.unit,
+      id: r.id, kind: r.kind, name: r.name, category: r.category, sku: goods ? r.code ?? r.sku : r.sku, barcode: r.barcode, otherCodes: r.other_codes ?? [], price: r2(n(r.price)), unit: r.unit,
       ...(o.cost ? { cost: r2(n(goods ? r.last_unit_cost : r.cost)) } : {}), description: r.description, imageUrl: r.image_url,
       online: !!r.online, quick: !!r.quick, needsFile: !!r.needs_file, active: !!r.active, inventoryItemId: r.inventory_item_id, reorderLevel: n(r.reorder_level),
       onHand: goods ? onHand : null, available: goods ? Math.max(0, r2(onHand - n(r.held))) : null,
@@ -197,18 +197,19 @@ export async function afterSale(orderId: number, by: string) {
 /** Dr cost of goods sold, Cr each item's stock account. Needs the expense account chosen in Setup. */
 export async function postCost(orderId: number, orderNo: string, by: string) {
   const s = await shopSettings();
-  if (!s.cogsAccountId) return;
   try {
-    const goods = await sql`SELECT l.name, l.quantity * l.unit_cost AS cost, i.gl_asset_account_id AS acc FROM shop_order_lines l JOIN inventory_items i ON i.id = l.inventory_item_id WHERE l.order_id = ${orderId} AND l.kind = 'goods'` as any[];
-    const credit = new Map<number, number>();
-    for (const l of goods) if (n(l.cost) > 0) {
+    const goods = await sql`SELECT l.name, l.quantity * l.unit_cost AS cost, i.gl_asset_account_id AS acc, COALESCE(i.gl_cogs_account_id, ${s.cogsAccountId || null}::int) AS cogs FROM shop_order_lines l JOIN inventory_items i ON i.id = l.inventory_item_id WHERE l.order_id = ${orderId} AND l.kind = 'goods'` as any[];
+    // An item's own cost of sales account comes before the one in Shop setup. With neither, nothing is posted.
+    const credit = new Map<number, number>(), debit = new Map<number, number>();
+    for (const l of goods) if (n(l.cost) > 0 && l.cogs) {
       if (!l.acc) throw new Error(`${l.name} has no stock account in Inventory`);
-      credit.set(l.acc, r2((credit.get(l.acc) ?? 0) + n(l.cost)));
+      credit.set(l.acc, r2((credit.get(l.acc) ?? 0) + r2(n(l.cost))));
+      debit.set(l.cogs, r2((debit.get(l.cogs) ?? 0) + r2(n(l.cost))));
     }
     const total = r2(Array.from(credit.values()).reduce((a, b) => a + b, 0)), description = `Shop sale ${orderNo}: cost of goods sold`;
     if (!total) return;
     const j = await storage.postJournalEntry({ entryDate: hotelToday(), description, sourceModule: "shop", sourceId: orderId, createdBy: by, createdAt: Date.now() } as any,
-      [{ accountId: s.cogsAccountId, debit: total, credit: 0, description }, ...Array.from(credit).map(([accountId, v]) => ({ accountId, debit: 0, credit: v, description }))] as any);
+      [...Array.from(debit).map(([accountId, v]) => ({ accountId, debit: v, credit: 0, description })), ...Array.from(credit).map(([accountId, v]) => ({ accountId, debit: 0, credit: v, description }))] as any);
     await sql`UPDATE shop_orders SET journal_entry_id = ${j.id}, cost_note = NULL WHERE id = ${orderId}`;
   } catch (e: any) { await sql`UPDATE shop_orders SET cost_note = ${String(e?.message ?? e).slice(0, 300)} WHERE id = ${orderId}`; }
 }

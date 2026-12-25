@@ -30,7 +30,7 @@ export const SHOP_DEFAULTS: ShopSettings = {
 };
 
 export interface ShopProduct {
-  id: number; kind: "goods" | "service"; name: string; category: string; sku: string | null; barcode: string | null; price: number; unit: string;
+  id: number; kind: "goods" | "service"; name: string; category: string; sku: string | null; barcode: string | null; otherCodes: string[]; price: number; unit: string;
   cost?: number; description: string | null; imageUrl: string | null; online: boolean; quick: boolean; needsFile: boolean; active: boolean;
   inventoryItemId: number | null; reorderLevel: number; onHand: number | null; available: number | null; // null for services
 }

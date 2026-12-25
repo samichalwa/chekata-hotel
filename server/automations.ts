@@ -167,7 +167,7 @@ async function itemsToReorder(factor: number) {
   const since = Date.now() - 7 * 24 * HOUR;
   const rows = await sql`
     WITH stock AS (SELECT item_id, SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END) AS qty FROM stock_ledger GROUP BY item_id)
-    SELECT i.id, i.name, i.unit_of_measure, i.reorder_level, i.last_unit_cost, COALESCE(s.qty, 0) AS on_hand,
+    SELECT i.id, i.name, i.unit_of_measure, i.reorder_level, i.max_level, i.last_unit_cost, COALESCE(s.qty, 0) AS on_hand,
       (SELECT o.supplier_id FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id WHERE l.item_id = i.id AND o.status NOT IN ('rejected','cancelled') ORDER BY o.id DESC LIMIT 1) AS supplier_id
     FROM inventory_items i LEFT JOIN stock s ON s.item_id = i.id
     WHERE i.active = 1 AND i.reorder_level > 0 AND COALESCE(s.qty, 0) <= i.reorder_level
@@ -176,7 +176,8 @@ async function itemsToReorder(factor: number) {
       AND NOT EXISTS (SELECT 1 FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id WHERE l.item_id = i.id AND o.status IN ${sql(OPEN_PO)})
     ORDER BY i.name` as any[];
   return rows.map((r) => {
-    const want = r.reorder_level * factor - Math.max(0, Number(r.on_hand));
+    // Top up to the item's maximum when it has one.
+    const want = (r.max_level ?? r.reorder_level * factor) - Math.max(0, Number(r.on_hand));
     return { ...r, quantity: Math.max(1, Math.ceil(want - 1e-6)) };
   });
 }

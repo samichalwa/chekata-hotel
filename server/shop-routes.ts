@@ -7,6 +7,7 @@ import { sql, storage } from "./storage";
 import { stageLabel, type ShopSettings } from "@shared/shop";
 import { firstName } from "@shared/names";
 import { notifyModuleUsers } from "./director";
+import { codeOwner } from "./item-card";
 import { canUseStore } from "./store-access";
 import { periodOf, sendWorkbook } from "./area-reports";
 import { shopReport, shopWorkbook } from "./shop-report";
@@ -213,15 +214,15 @@ export function registerShopRoutes(app: Express) {
       image_url: imageUrl, online: b.online === false ? 0 : 1, quick: b.quick ? 1 : 0, needs_file: kind === "service" && b.needsFile ? 1 : 0, active: b.active === false ? 0 : 1 };
   };
   const clash = async (p: ReturnType<typeof readProduct>, id: number, itemId: number | null) => {
-    const [bar] = p.barcode ? await sql`SELECT name FROM shop_products WHERE barcode = ${p.barcode} AND id <> ${id}` as any[] : [];
-    if (bar) throw new ShopError(`Barcode ${p.barcode} is already on ${bar.name}.`, 409);
+    const bar = p.barcode ? await codeOwner(p.barcode, itemId, id) : null;
+    if (bar) throw new ShopError(`Barcode ${p.barcode} is already on ${bar}.`, 409);
     const [sku] = p.sku ? await sql`SELECT name FROM shop_products WHERE UPPER(sku) = ${p.sku} AND id <> ${id} UNION ALL SELECT name FROM inventory_items WHERE UPPER(code) = ${p.sku} AND id <> ${itemId ?? 0} LIMIT 1` as any[] : [];
     if (sku) throw new ShopError(`SKU ${p.sku} is already used by ${sku.name}.`, 409);
   };
   const oneProduct = async (id: number) => (await products({ cost: true })).find((x) => x.id === id);
   // Stock items already in Inventory that are not on sale in the shop yet.
   app.get("/api/shop/products/stock-items", need("products"), wrap(async (_req, res) => {
-    res.json(await sql`SELECT id, code, name, category, unit_of_measure AS unit FROM inventory_items i WHERE active = 1 AND NOT EXISTS (SELECT 1 FROM shop_products p WHERE p.inventory_item_id = i.id) ORDER BY name`);
+    res.json(await sql`SELECT id, code, name, category, unit_of_measure AS unit, barcode, selling_price AS price FROM inventory_items i WHERE active = 1 AND NOT EXISTS (SELECT 1 FROM shop_products p WHERE p.inventory_item_id = i.id) ORDER BY name`);
   }));
   app.post("/api/shop/products/image", need("products"), wrap(async (req, res) => {
     const mimeType = str(req.body?.mimeType, 40);
@@ -246,6 +247,7 @@ export function registerShopRoutes(app: Express) {
       if (p.kind === "goods" && !itemId) [{ id: itemId }] = await tx`INSERT INTO inventory_items (code, name, category, unit_of_measure, reorder_level, last_unit_cost, gl_asset_account_id, active, created_at)
         VALUES (${p.sku}, ${p.name}, ${p.category}, ${p.unit}, ${n(req.body?.reorderLevel)}, ${p.cost}, ${s.assetAccountId}, 1, ${Date.now()}) RETURNING id`;
       const [x] = await tx`INSERT INTO shop_products ${tx({ ...p, inventory_item_id: itemId, created_by: who(req), created_at: Date.now() })} RETURNING id`;
+      if (itemId) await tx`UPDATE inventory_items SET barcode = ${p.barcode} WHERE id = ${itemId}`;
       return x.id as number;
     }) as number;
     res.status(201).json(await oneProduct(id));
@@ -258,6 +260,7 @@ export function registerShopRoutes(app: Express) {
     await clash(p, id, cur.inventory_item_id);
     await sql.begin(async (tx: any) => {
       await tx`UPDATE shop_products SET ${tx(p)} WHERE id = ${id}`;
+      if (cur.inventory_item_id) await tx`UPDATE inventory_items SET barcode = ${p.barcode} WHERE id = ${cur.inventory_item_id}`;
       // The cost of goods comes from Purchasing when stock is received, so only the reorder level changes here.
       if (cur.inventory_item_id && req.body?.reorderLevel != null) await tx`UPDATE inventory_items SET reorder_level = ${n(req.body.reorderLevel)} WHERE id = ${cur.inventory_item_id}`;
     });

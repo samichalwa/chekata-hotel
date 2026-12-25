@@ -33,7 +33,7 @@ export function Till() {
   const byId = useMemo(() => new Map(items.map((p) => [p.id, p])), [items]);
   const quick = items.filter((p) => p.quick), cats = Array.from(new Set(items.map((p) => p.category)));
   const words = q.trim().toLowerCase();
-  const shown = items.filter((p) => (words ? [p.name, p.sku, p.barcode].some((x) => x?.toLowerCase().includes(words)) : cat ? p.category === cat : !p.quick));
+  const shown = items.filter((p) => (words ? [p.name, p.sku, p.barcode, ...p.otherCodes].some((x) => x?.toLowerCase().includes(words)) : cat ? p.category === cat : !p.quick));
   const lines = cart.flatMap((l) => { const p = byId.get(l.productId); return p ? [{ ...l, p, amount: r2(l.quantity * p.price) }] : []; });
   const total = r2(lines.reduce((a, l) => a + l.amount, 0));
   const over = lines.filter((l) => l.p.available != null && l.quantity > l.p.available);
@@ -48,7 +48,7 @@ export function Till() {
   // A scanner types the code and presses Enter.
   const enter = () => {
     if (!words) return;
-    const hit = items.find((p) => p.barcode?.toLowerCase() === words || p.sku?.toLowerCase() === words) ?? (shown.length === 1 ? shown[0] : null);
+    const hit = items.find((p) => p.barcode?.toLowerCase() === words || p.sku?.toLowerCase() === words || p.otherCodes.some((c) => c.toLowerCase() === words)) ?? (shown.length === 1 ? shown[0] : null);
     if (!hit) return shown.length ? undefined : void (toast({ title: `Nothing matches "${q.trim()}"`, variant: "destructive" }), setQ(""));
     tap(hit); setQ("");
   };
