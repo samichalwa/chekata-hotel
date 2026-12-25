@@ -2548,8 +2548,12 @@ export async function registerRoutes(
   });
 
   // ---------- Internal Requisitions ----------
+  // What the requester fills in. Status and sign-off are set only by the submit, review, approve and issue steps.
+  const irDetails = insertInternalRequisitionSchema.omit({ irNumber: true, requestedBy: true, createdAt: true, status: true, approvalRuleId: true, reviewedBy: true, reviewedAt: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true });
   app.get("/api/internal-requisitions", requireModule("internal-requisitions"), async (req, res) => {
-    res.json(inMyStores(req, await storage.listInternalRequisitions()));
+    const out = await sql`SELECT requisition_id AS id, SUM(quantity_issued - quantity_returned)::float8 AS q FROM internal_requisition_lines GROUP BY 1` as any[];
+    const left = new Map(out.map((r) => [r.id, r.q]));
+    res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0 })));
   });
   app.get("/api/internal-requisitions/:id/lines", requireModule("internal-requisitions"), async (req, res) => {
     res.json(await storage.getInternalRequisitionLines(Number(req.params.id)));
@@ -2560,7 +2564,7 @@ export async function registerRoutes(
       const { lines, ...body } = req.body as { lines: any[] } & Record<string, any>;
       if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "At least one requisition line is required" });
       if (body.type && !(IR_TYPES as readonly string[]).includes(body.type)) return res.status(400).json({ error: "Invalid requisition type" });
-      const data = insertInternalRequisitionSchema.omit({ irNumber: true, requestedBy: true, createdAt: true, status: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true }).parse(body);
+      const data = irDetails.parse(body);
       if (data.type === "permanent" && !data.expenseAccountId) return res.status(400).json({ error: "expenseAccountId is required for a permanent internal requisition" });
       const parsedLines = lines.map((l) => insertInternalRequisitionLineSchema.omit({ requisitionId: true, quantityIssued: true, quantityReturned: true }).parse(l));
       const created = await storage.createInternalRequisition(
@@ -2573,7 +2577,7 @@ export async function registerRoutes(
   app.patch("/api/internal-requisitions/:id", requireModule("internal-requisitions"), async (req, res) => {
     try {
       const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
-      const data = insertInternalRequisitionSchema.partial().parse(body);
+      const data = irDetails.partial().parse(body);
       const parsedLines = Array.isArray(lines) ? lines.map((l) => insertInternalRequisitionLineSchema.omit({ requisitionId: true, quantityIssued: true, quantityReturned: true }).parse(l)) : undefined;
       const updated = await storage.updateInternalRequisition(Number(req.params.id), data, parsedLines as any);
       if (!updated) return res.status(404).json({ error: "Internal requisition not found" });

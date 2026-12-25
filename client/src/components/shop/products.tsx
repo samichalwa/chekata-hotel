@@ -16,7 +16,7 @@ import { errText, kes, readFile, refreshShop, send } from "@/lib/shop";
 import type { ShopProduct } from "@shared/shop";
 
 type StockItem = { id: number; code: string; name: string; category: string; unit: string; barcode: string | null; price: number | null };
-type Form = { id?: number; kind: "goods" | "service"; itemId: string; name: string; category: string; sku: string; barcode: string; price: string; cost: string; unit: string; reorderLevel: string; description: string; imageUrl: string; online: boolean; quick: boolean; needsFile: boolean; active: boolean };
+type Form = { id?: number; kind: "goods" | "service"; itemId: string; name: string; category: string; sku: string; barcode: string; price: string; cost: string; unit: string; reorderLevel: string; description: string; imageUrl: string; online: boolean; quick: boolean; needsFile: boolean; active: boolean; internalUse?: boolean };
 const blank = (kind: "goods" | "service"): Form => ({ kind, itemId: "new", name: "", category: kind === "service" ? "Printing & copying" : "", sku: "", barcode: "", price: "", cost: "", unit: kind === "service" ? "page" : "piece", reorderLevel: "0", description: "", imageUrl: "", online: true, quick: kind === "service", needsFile: false, active: true });
 const SUGGESTED = ["Stationery", "Toiletries", "IT accessories", "Printing & copying"];
 
@@ -36,7 +36,7 @@ export function Products() {
     mutationFn: async (file: File) => { if (file.size > 5 * 1024 * 1024) throw new Error("Choose a picture under 5 MB."); return send("POST", "/api/shop/products/image", { mimeType: file.type, dataBase64: await readFile(file) }); },
     onSuccess: (r) => set({ imageUrl: r.url }), onError: (e) => toast({ title: "Picture not added", description: errText(e), variant: "destructive" }),
   });
-  const edit = (p: ShopProduct) => setF({ id: p.id, kind: p.kind, itemId: "new", name: p.name, category: p.category, sku: p.sku ?? "", barcode: p.barcode ?? "", price: String(p.price), cost: String(p.cost ?? 0), unit: p.unit, reorderLevel: String(p.reorderLevel), description: p.description ?? "", imageUrl: p.imageUrl ?? "", online: p.online, quick: p.quick, needsFile: p.needsFile, active: p.active });
+  const edit = (p: ShopProduct) => setF({ id: p.id, kind: p.kind, itemId: "new", name: p.name, category: p.category, sku: p.sku ?? "", barcode: p.barcode ?? "", price: String(p.price), cost: String(p.cost ?? 0), unit: p.unit, reorderLevel: String(p.reorderLevel), description: p.description ?? "", imageUrl: p.imageUrl ?? "", online: p.online, quick: p.quick, needsFile: p.needsFile, active: p.active, internalUse: p.internalUse });
   const words = q.trim().toLowerCase(), shown = rows.filter((p) => !words || [p.name, p.sku, p.barcode, p.category].some((x) => x?.toLowerCase().includes(words)));
   const goods = f?.kind === "goods", linked = goods && !f?.id && f?.itemId !== "new";
   const text = (k: "name" | "category" | "sku" | "barcode" | "unit" | "price" | "cost" | "reorderLevel", label: string, extra: any = {}) => <div className="space-y-1.5"><Label htmlFor={`p-${k}`}>{label}</Label><Input id={`p-${k}`} value={f![k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`input-product-${k}`} {...extra} /></div>;
@@ -52,7 +52,7 @@ export function Products() {
           {shown.map((p) => <TableRow key={p.id} className="cursor-pointer" onClick={() => edit(p)} data-testid={`row-product-${p.id}`}>
             <TableCell><button type="button" className="text-left font-medium underline-offset-2 hover:underline">{p.name}</button><div className="text-xs text-muted-foreground">{p.kind === "service" ? "Service" : [p.sku, p.barcode].filter(Boolean).join(" · ")}</div></TableCell>
             <TableCell className="hidden sm:table-cell">{p.category}</TableCell><TableCell className="hidden text-right tabular-nums md:table-cell">{p.cost == null ? "" : kes(p.cost)}</TableCell><TableCell className="text-right tabular-nums"><div>{kes(p.price)}<div className="text-xs text-muted-foreground">per {p.unit}</div></div></TableCell>
-            <TableCell className="hidden text-right tabular-nums sm:table-cell">{p.onHand ?? "—"}</TableCell><TableCell className="hidden sm:table-cell">{p.active ? <Badge variant="secondary">{p.online ? "Till and online" : "Till only"}</Badge> : <Badge variant="destructive">Off sale</Badge>}</TableCell></TableRow>)}
+            <TableCell className="hidden text-right tabular-nums sm:table-cell">{p.onHand ?? "—"}</TableCell><TableCell className="hidden sm:table-cell">{p.active ? <Badge variant="secondary">{p.online ? "Till and online" : "Till only"}</Badge> : <Badge variant="destructive">{p.internalUse ? "Internal use" : "Off sale"}</Badge>}</TableCell></TableRow>)}
         </TableBody></Table></Card>
       <Dialog open={!!f} onOpenChange={(o) => !o && setF(null)}><DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">{f && <>
         <DialogHeader><DialogTitle>{f.id ? `Edit ${f.name || "item"}` : goods ? "Add goods" : "Add a service"}</DialogTitle><DialogDescription>{goods ? "Goods are counted in Inventory. Buy them through Purchasing to raise the stock." : "Services have no stock, for example printing or lamination."}</DialogDescription></DialogHeader>
@@ -67,7 +67,8 @@ export function Products() {
         <div className="space-y-1.5"><Label htmlFor="p-desc">Description for the online shop (optional)</Label><Textarea id="p-desc" rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} /></div>
         <div className="flex items-center gap-3">{f.imageUrl && <img src={f.imageUrl} alt="" className="h-16 w-16 rounded-md border border-border object-cover" />}
           <Button type="button" variant="outline" asChild><label className="cursor-pointer"><ImagePlus className="mr-1.5 h-4 w-4" />{upload.isPending ? "Adding…" : f.imageUrl ? "Change picture" : "Add picture"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { const x = e.target.files?.[0]; if (x) upload.mutate(x); e.target.value = ""; }} /></label></Button>{f.imageUrl && <Button type="button" variant="ghost" onClick={() => set({ imageUrl: "" })}>Remove</Button>}</div>
-        <div className="grid gap-x-4 sm:grid-cols-2">{tick("online", "Sell in the online shop")}{tick("quick", "Quick tile at the till")}{!goods && tick("needsFile", "Customer must send a file")}{tick("active", "On sale")}</div>
+        <div className="grid gap-x-4 sm:grid-cols-2">{tick("online", "Sell in the online shop")}{tick("quick", "Quick tile at the till")}{!goods && tick("needsFile", "Customer must send a file")}{!f.internalUse && tick("active", "On sale")}</div>
+        {f.internalUse && <p className="rounded-md bg-muted px-3 py-2 text-sm">For internal use, so it can't be sold. To sell it, tick <b>For sale</b> on its stock card in Inventory first.</p>}
         <DialogFooter className="gap-2"><Button variant="outline" onClick={() => setF(null)}>Cancel</Button><Button disabled={save.isPending || upload.isPending || !f.name.trim() || !f.category.trim() || !(Number(f.price) > 0) || (goods && !f.sku.trim())} onClick={() => save.mutate()} data-testid="button-save-product">Save</Button></DialogFooter>
       </>}</DialogContent></Dialog>
     </div>

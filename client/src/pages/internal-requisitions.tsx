@@ -111,7 +111,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-sm font-medium">Type</label>
-              <Select value={type} onValueChange={(v) => setType(v as "permanent" | "loan")}>
+              <Select value={type} onValueChange={(v) => { setType(v as "permanent" | "loan"); if (v === "loan") setLines((l) => l.map((x) => (items.find((i) => String(i.id) === x.itemId)?.loanable ? x : { ...x, itemId: "" }))); }}>
                 <SelectTrigger data-testid="select-ir-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="permanent">Permanent (consumes stock)</SelectItem>
@@ -137,6 +137,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="input-ir-purpose" />
             </div>
           </div>
+          {type === "loan" && <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="text-ir-loan-note">Stock goes out only after approval. The list shows items with <b>Can be loaned</b> ticked on their stock card.</p>}
           {type === "permanent" && (
             <div>
               <label className="text-sm font-medium">Expense account</label>
@@ -152,7 +153,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
               <div key={idx} className="grid grid-cols-[2fr_1fr_2fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
                   <SelectTrigger data-testid={`select-ir-line-item-${idx}`}><SelectValue placeholder="Item" /></SelectTrigger>
-                  <SelectContent>{items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{items.filter((i) => type !== "loan" || i.loanable).map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}</SelectContent>
                 </Select>
                 <Input type="number" placeholder="Qty" value={line.quantityRequested} onChange={(e) => updateLine(idx, { quantityRequested: e.target.value })} data-testid={`input-ir-line-qty-${idx}`} />
                 <Input placeholder="Notes (optional)" value={line.notes} onChange={(e) => updateLine(idx, { notes: e.target.value })} data-testid={`input-ir-line-notes-${idx}`} />
@@ -192,6 +193,8 @@ function LoanReturnDialog({ line, trigger }: { line: InternalRequisitionLine; tr
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/internal-requisitions/${line.requisitionId}/lines`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-balances"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-ledger"] });
       toast({ title: "Loan return recorded" });
@@ -432,11 +435,11 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
 export default function InternalRequisitions() {
   const { data: currentUser } = useCurrentUser();
   const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
-  const { data: irs = [] } = useQuery<InternalRequisition[]>({ queryKey: ["/api/internal-requisitions"] });
+  const { data: irs = [] } = useQuery<(InternalRequisition & { onLoan: number })[]>({ queryKey: ["/api/internal-requisitions"] });
 
   const pendingCount = irs.filter((i) => i.status === "pending_approval").length;
   const issuedCount = irs.filter((i) => i.status === "issued").length;
-  const loanCount = irs.filter((i) => i.type === "loan" && i.status === "issued").length;
+  const loanCount = irs.filter((i) => i.onLoan > 0).length;
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">

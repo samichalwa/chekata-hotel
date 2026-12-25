@@ -219,10 +219,16 @@ export function registerShopRoutes(app: Express) {
     const [sku] = p.sku ? await sql`SELECT name FROM shop_products WHERE UPPER(sku) = ${p.sku} AND id <> ${id} UNION ALL SELECT name FROM inventory_items WHERE UPPER(code) = ${p.sku} AND id <> ${itemId ?? 0} LIMIT 1` as any[] : [];
     if (sku) throw new ShopError(`SKU ${p.sku} is already used by ${sku.name}.`, 409);
   };
+  /** Checked under the stock lock: an item marked for internal use can't be put on sale. */
+  const forSale = async (tx: any, itemId: number) => {
+    await stockLock(tx);
+    const [i] = await tx`SELECT name, internal_use FROM inventory_items WHERE id = ${itemId}`;
+    if (i?.internal_use) throw new ShopError(`${i.name} is for internal use, so it can't be put on sale. To sell it, tick "For sale" on its stock card in Inventory first.`, 409);
+  };
   const oneProduct = async (id: number) => (await products({ cost: true })).find((x) => x.id === id);
   // Stock items already in Inventory that are not on sale in the shop yet.
   app.get("/api/shop/products/stock-items", need("products"), wrap(async (_req, res) => {
-    res.json(await sql`SELECT id, code, name, category, unit_of_measure AS unit, barcode, selling_price AS price FROM inventory_items i WHERE active = 1 AND NOT EXISTS (SELECT 1 FROM shop_products p WHERE p.inventory_item_id = i.id) ORDER BY name`);
+    res.json(await sql`SELECT id, code, name, category, unit_of_measure AS unit, barcode, selling_price AS price FROM inventory_items i WHERE active = 1 AND internal_use = 0 AND NOT EXISTS (SELECT 1 FROM shop_products p WHERE p.inventory_item_id = i.id) ORDER BY name`);
   }));
   app.post("/api/shop/products/image", need("products"), wrap(async (req, res) => {
     const mimeType = str(req.body?.mimeType, 40);
@@ -244,6 +250,7 @@ export function registerShopRoutes(app: Express) {
     }
     await clash(p, 0, itemId);
     const id = await sql.begin(async (tx: any) => {
+      if (itemId) await forSale(tx, itemId);
       if (p.kind === "goods" && !itemId) [{ id: itemId }] = await tx`INSERT INTO inventory_items (code, name, category, unit_of_measure, reorder_level, last_unit_cost, gl_asset_account_id, active, created_at)
         VALUES (${p.sku}, ${p.name}, ${p.category}, ${p.unit}, ${n(req.body?.reorderLevel)}, ${p.cost}, ${s.assetAccountId}, 1, ${Date.now()}) RETURNING id`;
       const [x] = await tx`INSERT INTO shop_products ${tx({ ...p, inventory_item_id: itemId, created_by: who(req), created_at: Date.now() })} RETURNING id`;
@@ -259,6 +266,7 @@ export function registerShopRoutes(app: Express) {
     if (cur.kind === "goods") p.sku = cur.sku; // the SKU is the stock item's code
     await clash(p, id, cur.inventory_item_id);
     await sql.begin(async (tx: any) => {
+      if (cur.inventory_item_id && p.active) await forSale(tx, cur.inventory_item_id);
       await tx`UPDATE shop_products SET ${tx(p)} WHERE id = ${id}`;
       if (cur.inventory_item_id) await tx`UPDATE inventory_items SET barcode = ${p.barcode} WHERE id = ${cur.inventory_item_id}`;
       // The cost of goods comes from Purchasing when stock is received, so only the reorder level changes here.

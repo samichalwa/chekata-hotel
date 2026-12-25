@@ -7,7 +7,7 @@ import { CARD_ROWS, ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { parsePermissions, requireModule } from "./auth";
 import { sql, storage } from "./storage";
-import { holds, n, r2, ShopError, shopSettings, str, wrap } from "./shop";
+import { holds, n, r2, ShopError, shopSettings, stockLock, str, who, wrap } from "./shop";
 import { canUseStore, storeRefusal } from "./store-access";
 
 const userOf = (req: Request) => (req as any).user;
@@ -29,14 +29,27 @@ export async function codeOwner(code: string, itemId: number | null, productId =
 }
 
 const FIELDS: Record<string, string> = { code: "code", name: "name", category: "category", unitOfMeasure: "unit_of_measure", reorderLevel: "reorder_level", minLevel: "min_level", maxLevel: "max_level", lastUnitCost: "last_unit_cost",
-  barcode: "barcode", sellingPrice: "selling_price", glAssetAccountId: "gl_asset_account_id", glExpenseAccountId: "gl_expense_account_id", glCogsAccountId: "gl_cogs_account_id", active: "active", notes: "notes" };
+  barcode: "barcode", sellingPrice: "selling_price", glAssetAccountId: "gl_asset_account_id", glExpenseAccountId: "gl_expense_account_id", glCogsAccountId: "gl_cogs_account_id", internalUse: "internal_use", loanable: "loanable", active: "active", notes: "notes" };
 const ACCOUNTS: [string, string, string][] = [["glAssetAccountId", "asset", "Stock account"], ["glExpenseAccountId", "expense", "Internal issue account"], ["glCogsAccountId", "expense", "Cost of sales account"]];
+
+/** Marking an item for internal use takes it off sale. Runs under the shop's stock lock, so no sale can slip past. */
+async function takeOffSale(tx: any, req: Request, id: number, name: string) {
+  await stockLock(tx);
+  const waiting = await tx`SELECT DISTINCT o.order_no FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id WHERE l.inventory_item_id = ${id} AND o.sold_at IS NULL AND o.stage <> 'cancelled' ORDER BY 1` as any[];
+  if (waiting.length) throw new ShopError(`${name} is on shop order ${waiting.slice(0, 3).map((o) => o.order_no).join(", ")}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ""}, not paid yet. Finish or cancel it before marking the item for internal use.`, 409);
+  const [p] = await tx`SELECT id FROM shop_products WHERE inventory_item_id = ${id} AND active = 1`;
+  if (!p) return;
+  if (!holds(req, "products")) throw new ShopError(`${name} is on sale in the Hotel Shop, so you can't mark it for internal use. The right needed is "Shop products & services" (Hotel Shop).`, 403);
+  await tx`UPDATE shop_products SET active = 0, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${p.id}`;
+}
 
 /** Creates (id 0) or changes an item. Only what is sent changes. */
 async function saveItem(req: Request, id: number) {
   const body = { ...(req.body ?? {}) } as Record<string, any>;
   for (const k of ["barcode", "category", "notes"]) if (typeof body[k] === "string") body[k] = body[k].trim() || null;
   for (const k of ["code", "name"]) if (typeof body[k] === "string") body[k] = body[k].trim();
+  if (body.loanable !== undefined) body.loanable = body.loanable ? 1 : 0;
+  if (body.internalUse !== undefined) body.internalUse = body.internalUse ? 1 : 0;
   const parsed = (id ? insertInventoryItemSchema.partial() : insertInventoryItemSchema).safeParse({ ...body, createdAt: Date.now() });
   if (!parsed.success) throw new ShopError(`Check ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}.`);
   const d = parsed.data as Record<string, any>;
@@ -86,10 +99,15 @@ async function saveItem(req: Request, id: number) {
     if (!canUseStore(req, l.storeId)) throw new ShopError(await storeRefusal(l.storeId), 403);
   }
 
+  // Loans are for the hotel's own stock, so "for sale" always clears the loan tick.
+  const own = d.internalUse ?? cur?.internal_use ?? 0;
+  if (!own && d.loanable) throw new ShopError("Only internal-use items can be loaned.", 400);
+  if (!own && cur?.loanable) d.loanable = 0;
   const row: Record<string, any> = {};
   for (const [k, col] of Object.entries(FIELDS)) if (d[k] !== undefined) row[col] = d[k];
   return await sql.begin(async (tx: any) => {
     let itemId = id;
+    if (id && d.internalUse === 1 && !cur.internal_use) await takeOffSale(tx, req, id, cur.name);
     if (!id) [{ id: itemId }] = await tx`INSERT INTO inventory_items ${tx({ ...row, created_at: Date.now() })} RETURNING id`;
     else if (Object.keys(row).length) await tx`UPDATE inventory_items SET ${tx(row)} WHERE id = ${id}`;
     if (product && d.sellingPrice != null) await tx`UPDATE shop_products SET price = ${d.sellingPrice} WHERE id = ${product.id}`;
@@ -136,20 +154,21 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
       FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.pr_number, at: num(r.created_at)!, status: r.status, by: r.requested_by, quantity: n(r.quantity), unitCost: n(r.estimated_unit_cost) })) };
   const internalLabel = MODULE_LABELS["internal-requisitions"];
-  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued,
+  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued, l.quantity_returned,
         (SELECT k.unit_cost FROM stock_ledger k WHERE k.reference_type = 'internal_requisition' AND k.reference_id = r.id AND k.item_id = l.item_id AND k.direction = 'out' ORDER BY k.id DESC LIMIT 1) AS unit_cost
       FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.store_id IN ${sql(ids)} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
-    .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), unitCost: num(r.unit_cost) })) };
+    .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), returned: n(r.quantity_returned), unitCost: num(r.unit_cost) })) };
 
+  const [lent] = await sql`SELECT SUM(l.quantity_issued - l.quantity_returned) AS q FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.type = 'loan' AND r.status = 'issued' AND r.store_id IN ${sql(ids)}` as any[];
   const perStore = stores.map((s) => { const p = places.find((x: any) => x.store_id === s.id); return { storeId: s.id, store: s.name, location: s.location, shelf: p?.shelf ?? null, bin: p?.bin ?? null, balance: r2(n(balances.find((b: any) => b.store_id === s.id)?.q)) }; });
   const balance = r2(perStore.reduce((t, s) => t + s.balance, 0)), cost = r2(n(i.last_unit_cost)), last = sales.find((s: any) => !s.voided_at);
   const account = (a: number | null | undefined) => { const x = accounts.find((y: any) => y.id === a); return x ? `${x.code} · ${x.name}` : null; };
   const income = parseReceiptPosting((settings as any).receiptPosting).income as Record<string, number>;
   return {
-    id, code: i.code, name: i.name, category: i.category, unit: i.unit_of_measure, active: !!i.active, notes: i.notes,
+    id, code: i.code, name: i.name, category: i.category, unit: i.unit_of_measure, active: !!i.active, internalUse: !!i.internal_use, loanable: !!i.loanable, onLoan: r2(n(lent.q)), notes: i.notes,
     barcode: product ? product.barcode : i.barcode, codes, balance, value: r2(balance * cost), cost,
     minLevel: num(i.min_level), maxLevel: num(i.max_level), reorderLevel: n(i.reorder_level), onOrder: r2(n(due.q)),
-    sellingPrice: product ? r2(n(product.price)) : i.selling_price == null ? null : r2(n(i.selling_price)), inShop: !!product, onSale: !!product?.active,
+    sellingPrice: product ? r2(n(product.price)) : i.selling_price == null ? null : r2(n(i.selling_price)), inShop: !!product, onSale: !!product?.active && !i.internal_use,
     mayPrice: !product || holds(req, "products"), costLocked: !!(await sql`SELECT 1 FROM goods_receipt_lines WHERE item_id = ${id} LIMIT 1`)[0],
     stores: perStore,
     lastPurchase: receipts[0] ? { at: Number(receipts[0].received_at), price: n(receipts[0].unit_cost) } : null,

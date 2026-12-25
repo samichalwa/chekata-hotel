@@ -1052,7 +1052,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "can_confirm_booking_without_payment", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "can_check_in_without_id", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "store_access", "TEXT");
-  for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"]]) await ensureColumn("inventory_items", c, t);
+  for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
   for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
   await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
@@ -3289,7 +3289,10 @@ export class DatabaseStorage implements IStorage {
     const rules = await db.select().from(approvalMatrixRules)
       .where(and(eq(approvalMatrixRules.documentType, documentType), eq(approvalMatrixRules.active, 1)));
     const normalized = (category ?? "").trim().toLowerCase();
-    const exact = rules.find((r) => r.itemCategory && r.itemCategory.trim().toLowerCase() === normalized);
+    // Items store the category's code; a rule may hold its code or its name ("cleaning_supplies" or "Cleaning Supplies").
+    const list = await this.getDefinitionListByKey("inventory_category");
+    const label = list && normalized ? (await this.listDefinitionListItems(list.id)).find((i) => i.code.toLowerCase() === normalized)?.label.trim().toLowerCase() : undefined;
+    const exact = rules.find((r) => { const c = r.itemCategory?.trim().toLowerCase(); return !!c && (c === normalized || c === label); });
     if (exact) return exact;
     return rules.find((r) => !r.itemCategory || !r.itemCategory.trim());
   }
@@ -3960,11 +3963,19 @@ export class DatabaseStorage implements IStorage {
   async getInternalRequisitionLines(requisitionId: number) {
     return db.select().from(internalRequisitionLines).where(eq(internalRequisitionLines.requisitionId, requisitionId));
   }
+  /** Only items ticked "Can be loaned" may go out on loan. Checked when drafted, submitted and issued. */
+  private async assertLoanable(type: string | null | undefined, lines: { itemId: number }[]) {
+    if (type !== "loan" || !lines.length) return;
+    const items = await db.select().from(inventoryItems).where(inArray(inventoryItems.id, lines.map((l) => l.itemId)));
+    const not = items.find((i) => !i.loanable || !i.internalUse);
+    if (not) throw new Error(`${not.name} can't be loaned. Tick "Can be loaned" on its stock card in Inventory first.`);
+  }
   async createInternalRequisition(data: Omit<InsertInternalRequisition, "irNumber">, lines: Omit<InsertInternalRequisitionLine, "requisitionId">[]) {
     if (!lines || lines.length === 0) throw new Error("An internal requisition needs at least one line");
     if (data.type === "permanent" && !data.expenseAccountId) {
       throw new Error("A permanent-type internal requisition requires an expense account");
     }
+    await this.assertLoanable(data.type, lines);
     const irNumber = await this.getNextSequenceNumber("internal_requisition");
     return db.transaction(async (tx) => {
       const [created] = await tx.insert(internalRequisitions).values({ ...data, irNumber, status: "draft" } as InsertInternalRequisition).returning();
@@ -3978,6 +3989,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getInternalRequisition(id);
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Cannot edit an internal requisition that is ${current.status.replace("_", " ")}`);
+    await this.assertLoanable(data.type ?? current.type, lines ?? await this.getInternalRequisitionLines(id));
     return db.transaction(async (tx) => {
       const [updated] = await tx.update(internalRequisitions).set(data).where(eq(internalRequisitions.id, id)).returning();
       if (lines) {
@@ -4006,6 +4018,7 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft internal requisition can be submitted (this one is ${current.status.replace("_", " ")})`);
     const lines = await this.getInternalRequisitionLines(id);
+    await this.assertLoanable(current.type, lines);
     const category = await this.resolveInternalRequisitionCategory(lines);
     const rule = await this.resolveApprovalRuleByCategory("internal_requisition", category);
     if (!rule) throw new Error("No approval rule is configured for this item category — ask an administrator to add one (or a catch-all rule) in the Approval Matrix before submitting");
@@ -4046,11 +4059,15 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "approved") throw new Error(`Cannot issue an internal requisition that is ${current.status.replace("_", " ")}`);
     const lines = await this.getInternalRequisitionLines(id);
     if (lines.length === 0) throw new Error("Cannot issue an internal requisition with no lines");
+    await this.assertLoanable(current.type, lines);
 
     const jeLines: { accountId: number; debit: number; credit: number; description: string }[] = [];
     const expenses = new Map<number, number>(); // the item's own account if it has one, otherwise the requisition's
 
     await db.transaction(async (tx) => {
+      // One approval covers one issue: a second click finds it already issued.
+      const taken = await tx.update(internalRequisitions).set({ status: "issued" }).where(and(eq(internalRequisitions.id, id), eq(internalRequisitions.status, "approved"))).returning();
+      if (!taken.length) throw new Error("This internal requisition has already been issued or changed. Refresh the page.");
       for (const line of lines) {
         const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, line.itemId));
         if (!item) throw new Error(`Inventory item ${line.itemId} not found`);
@@ -4080,7 +4097,6 @@ export class DatabaseStorage implements IStorage {
           else jeLines.push({ accountId: item.glAssetAccountId as number, debit: 0, credit: lineValue, description: `Internal requisition ${current.irNumber} — ${item.name}` });
         }
       }
-      await tx.update(internalRequisitions).set({ status: "issued" }).where(eq(internalRequisitions.id, id));
     });
 
     if (current.type === "permanent" && expenses.size > 0) {

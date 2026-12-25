@@ -54,6 +54,7 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
       ? { documentType: rule.documentType, name: rule.name, minAmount: rule.minAmount, maxAmount: rule.maxAmount ?? "", itemCategory: rule.itemCategory ?? "", reviewerUserId: rule.reviewerUserId ?? "", approverUserId: rule.approverUserId, active: rule.active }
       : { documentType: APPROVAL_DOCUMENT_TYPES[0], name: "", minAmount: 0, maxAmount: "", itemCategory: "", reviewerUserId: "", approverUserId: users[0]?.id ?? 0, active: 1 },
   });
+  const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"], enabled: open });
   const docType = form.watch("documentType");
   const isCategoryRouted = CATEGORY_ROUTED_DOC_TYPES.includes(docType);
   const isDayBanded = DAY_BANDED_DOC_TYPES.includes(docType);
@@ -100,8 +101,15 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
             {isCategoryRouted ? (
               <FormField control={form.control} name="itemCategory" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Item category (leave blank = catch-all for any category)</FormLabel>
-                  <FormControl><Input placeholder="e.g. Beverages" {...field} value={field.value ?? ""} data-testid="input-rule-category" /></FormControl>
+                  <FormLabel>Item category</FormLabel>
+                  <Select onValueChange={(v) => field.onChange(v === "any" ? "" : v)} value={field.value || "any"}>
+                    <FormControl><SelectTrigger data-testid="select-rule-category"><SelectValue /></SelectTrigger></FormControl>
+                    <SelectContent>
+                      <SelectItem value="any">Any category</SelectItem>
+                      {field.value && !categories.some((c) => c.label === field.value) && <SelectItem value={field.value}>{field.value}</SelectItem>}
+                      {categories.filter((c) => c.active && c.label !== "any").map((c) => <SelectItem key={c.id} value={c.label}>{c.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                   <FormMessage />
                 </FormItem>
               )} />

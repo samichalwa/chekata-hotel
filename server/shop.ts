@@ -58,17 +58,17 @@ export async function shopSettings(q: any = sql): Promise<ShopSettings> {
 /** "available" leaves out goods promised to online orders that are not sold yet. */
 export async function products(o: { cost: boolean; onlineOnly?: boolean }, q: any = sql): Promise<ShopProduct[]> {
   const store = (await shopSettings(q)).storeId ?? 0;
-  const rows: any[] = await q`SELECT p.*, i.code, i.reorder_level, i.last_unit_cost, (SELECT ARRAY_AGG(k.code) FROM inventory_item_codes k WHERE k.item_id = p.inventory_item_id) AS other_codes,
+  const rows: any[] = await q`SELECT p.*, i.code, i.internal_use, i.reorder_level, i.last_unit_cost, (SELECT ARRAY_AGG(k.code) FROM inventory_item_codes k WHERE k.item_id = p.inventory_item_id) AS other_codes,
       (SELECT COALESCE(SUM(CASE WHEN l.direction = 'in' THEN l.quantity ELSE -l.quantity END), 0) FROM stock_ledger l WHERE l.item_id = p.inventory_item_id AND l.store_id = ${store}) AS on_hand,
       (SELECT COALESCE(SUM(x.quantity), 0) FROM shop_order_lines x JOIN shop_orders s ON s.id = x.order_id WHERE x.product_id = p.id AND s.sold_at IS NULL AND s.stage <> 'cancelled') AS held
     FROM shop_products p LEFT JOIN inventory_items i ON i.id = p.inventory_item_id
-    WHERE ${o.onlineOnly ? q`p.online = 1 AND p.active = 1` : q`TRUE`} ORDER BY p.kind DESC, p.category, p.name`;
+    WHERE ${o.onlineOnly ? q`p.online = 1 AND p.active = 1 AND COALESCE(i.internal_use, 0) = 0` : q`TRUE`} ORDER BY p.kind DESC, p.category, p.name`;
   return rows.map((r) => {
     const goods = r.kind === "goods", onHand = r2(n(r.on_hand));
     return {
       id: r.id, kind: r.kind, name: r.name, category: r.category, sku: goods ? r.code ?? r.sku : r.sku, barcode: r.barcode, otherCodes: r.other_codes ?? [], price: r2(n(r.price)), unit: r.unit,
       ...(o.cost ? { cost: r2(n(goods ? r.last_unit_cost : r.cost)) } : {}), description: r.description, imageUrl: r.image_url,
-      online: !!r.online, quick: !!r.quick, needsFile: !!r.needs_file, active: !!r.active, inventoryItemId: r.inventory_item_id, reorderLevel: n(r.reorder_level),
+      online: !!r.online, quick: !!r.quick, needsFile: !!r.needs_file, active: !!r.active && !r.internal_use, internalUse: !!r.internal_use, inventoryItemId: r.inventory_item_id, reorderLevel: n(r.reorder_level),
       onHand: goods ? onHand : null, available: goods ? Math.max(0, r2(onHand - n(r.held))) : null,
     };
   });
@@ -148,8 +148,10 @@ export async function sell(tx: any, orderId: number, p: { method: string; refere
   if (!o) throw new ShopError("Order not found", 404);
   if (o.sold_at) throw new ShopError("This order is already paid or charged to the room.", 409);
   if (o.stage === "cancelled") throw new ShopError("This order was cancelled.", 409);
-  const lines = await tx`SELECT l.*, i.last_unit_cost, p.cost AS service_cost FROM shop_order_lines l JOIN shop_products p ON p.id = l.product_id LEFT JOIN inventory_items i ON i.id = p.inventory_item_id WHERE l.order_id = ${orderId} ORDER BY l.id`;
+  const lines = await tx`SELECT l.*, i.last_unit_cost, i.internal_use, p.cost AS service_cost FROM shop_order_lines l JOIN shop_products p ON p.id = l.product_id LEFT JOIN inventory_items i ON i.id = p.inventory_item_id WHERE l.order_id = ${orderId} ORDER BY l.id`;
   if (!s.storeId && lines.some((l: any) => l.kind === "goods")) throw new ShopError("Choose the store the shop sells from in Hotel Shop → Shop setup first.", 409);
+  const own = lines.find((l: any) => l.internal_use);
+  if (own) throw new ShopError(`${own.name} is for internal use, so it can't be sold.`, 409);
   for (const l of lines) {
     const goods = l.kind === "goods", cost = n(goods ? l.last_unit_cost : l.service_cost);
     if (goods) {

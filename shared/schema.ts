@@ -1265,6 +1265,8 @@ export const inventoryItems = pgTable("inventory_items", {
   sellingPrice: real("selling_price"), // only for items not on sale in the Hotel Shop; its product holds the price otherwise
   glExpenseAccountId: integer("gl_expense_account_id"), // internal issues of this item; empty = the requisition's account
   glCogsAccountId: integer("gl_cogs_account_id"), // shop sales of this item; empty = the account in Shop setup
+  internalUse: integer("internal_use").notNull().default(0), // 1 = for the hotel's own use: the Hotel Shop can never sell it
+  loanable: integer("loanable").notNull().default(0), // 1 = may go out on a loan requisition; internal-use items only
   active: integer("active").notNull().default(1),
   notes: text("notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),

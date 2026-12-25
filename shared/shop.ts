@@ -31,7 +31,7 @@ export const SHOP_DEFAULTS: ShopSettings = {
 
 export interface ShopProduct {
   id: number; kind: "goods" | "service"; name: string; category: string; sku: string | null; barcode: string | null; otherCodes: string[]; price: number; unit: string;
-  cost?: number; description: string | null; imageUrl: string | null; online: boolean; quick: boolean; needsFile: boolean; active: boolean;
+  cost?: number; description: string | null; imageUrl: string | null; online: boolean; quick: boolean; needsFile: boolean; active: boolean; /** The stock item is for internal use, so it is off sale. */ internalUse: boolean;
   inventoryItemId: number | null; reorderLevel: number; onHand: number | null; available: number | null; // null for services
 }
 export interface ShopLine { id: number; productId: number; name: string; kind: string; category: string; unit: string; quantity: number; unitPrice: number; amount: number; note: string | null; unitCost?: number }

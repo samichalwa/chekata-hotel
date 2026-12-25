@@ -129,10 +129,11 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
   const categoryLabel = (code: string | null) => categories.find((c) => c.code === code)?.label ?? code ?? "—";
   const { data: balances = [] } = useQuery<StockBalance[]>({ queryKey: ["/api/inventory/stock-balances"] });
   const [find, setFind] = useState("");
+  const [use, setUse] = useState("all");
   const [cardId, setCardId] = useState<number | null>(null);
   const onHand = (id: number) => Math.round(balances.filter((b) => b.itemId === id).reduce((t, b) => t + b.balance, 0) * 1000) / 1000;
   const words = find.trim().toLowerCase();
-  const shown = items.filter((i) => !words || [i.code, i.name, i.barcode, ...(i.otherCodes ?? [])].some((x) => x?.toLowerCase().includes(words)));
+  const shown = items.filter((i) => (use === "all" || (use === "loan" ? !!i.loanable : !!i.internalUse === (use === "internal"))) && (!words || [i.code, i.name, i.barcode, ...(i.otherCodes ?? [])].some((x) => x?.toLowerCase().includes(words))));
   const deleteItem = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/inventory/items/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] }); toast({ title: "Item deleted" }); },
@@ -143,6 +144,10 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           <Input className="max-w-xs" type="search" placeholder="Search name, code or barcode" aria-label="Search items" value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-search-items" />
+          <Select value={use} onValueChange={setUse}>
+            <SelectTrigger className="w-44" aria-label="Show stock for" data-testid="select-item-use"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All stock</SelectItem><SelectItem value="sale">For sale</SelectItem><SelectItem value="internal">Internal use</SelectItem><SelectItem value="loan">Can be loaned</SelectItem></SelectContent>
+          </Select>
           <div className="text-sm text-muted-foreground">{shown.length} item{shown.length === 1 ? "" : "s"}</div>
         </div>
         <ItemFormDialog categories={categories} units={units} trigger={<Button size="sm" data-testid="button-new-item"><Plus className="h-4 w-4 mr-1" /> Add item</Button>} />
@@ -152,13 +157,13 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
       ) : items.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No inventory items yet. Add the first one.</div>
       ) : shown.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No item matches your search.</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">No item matches.</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Category</TableHead>
+                <TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Category</TableHead><TableHead>Use</TableHead>
                 <TableHead>Unit</TableHead><TableHead className="text-right">Balance</TableHead><TableHead className="text-right">Reorder level</TableHead>
                 <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -169,6 +174,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
                   <TableCell className="font-mono">{it.code}</TableCell>
                   <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(it.id)} data-testid={`button-item-card-${it.id}`}>{it.name}</button></TableCell>
                   <TableCell>{categoryLabel(it.category)}</TableCell>
+                  <TableCell className="whitespace-nowrap" data-testid={`text-item-use-${it.id}`}>{it.loanable ? "Internal use, loan" : it.internalUse ? "Internal use" : "For sale"}</TableCell>
                   <TableCell>{it.unitOfMeasure}</TableCell>
                   <TableCell className="text-right tabular-nums">{onHand(it.id)}</TableCell>
                   <TableCell className="text-right tabular-nums">{it.reorderLevel}</TableCell>

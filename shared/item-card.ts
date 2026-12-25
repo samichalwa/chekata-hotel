@@ -5,7 +5,7 @@ export const ITEM_CODE_KINDS = ["Barcode", "Supplier code", "Part number", "Mode
 /** Rows, or the right someone needs to see them. */
 export type CardRows<T> = { rows: T[]; needs?: undefined } | { needs: string; rows?: undefined };
 export type ItemCard = {
-  id: number; code: string; name: string; category: string | null; unit: string; active: boolean; notes: string | null;
+  id: number; code: string; name: string; category: string | null; unit: string; active: boolean; /** Never sold by the Hotel Shop. */ internalUse: boolean; /** May go out on an approved loan. */ loanable: boolean; /** Issued on loan and not back yet. */ onLoan: number; notes: string | null;
   barcode: string | null; codes: { kind: string; code: string }[];
   balance: number; value: number; cost: number; minLevel: number | null; maxLevel: number | null; reorderLevel: number; onOrder: number;
   sellingPrice: number | null; inShop: boolean; onSale: boolean; mayPrice: boolean; costLocked: boolean;
@@ -14,7 +14,7 @@ export type ItemCard = {
   gl: { assetId: number | null; expenseId: number | null; cogsId: number | null; asset: string | null; expense: string | null; cogs: string | null; shopCogs: string | null; income: string | null };
   purchaseOrders: CardRows<{ number: string; at: number; status: string; supplier: string | null; quantity: number; received: number; unitCost: number }>;
   purchaseRequisitions: CardRows<{ number: string; at: number; status: string; by: string; quantity: number; unitCost: number }>;
-  internal: CardRows<{ number: string; at: number; status: string; type: string; by: string; department: string | null; store: string; requested: number; issued: number; unitCost: number | null }>;
+  internal: CardRows<{ number: string; at: number; status: string; type: string; by: string; department: string | null; store: string; requested: number; issued: number; returned: number; unitCost: number | null }>;
   purchases: CardRows<{ number: string; at: number; supplier: string | null; order: string | null; store: string; quantity: number; unitCost: number }>;
   sales: CardRows<{ number: string; at: number; voided: boolean; customer: string | null; quantity: number; price: number; amount: number; cost: number }>;
   movements: CardRows<{ at: number; store: string; type: string; in: boolean; quantity: number; balance: number; unitCost: number; by: string; note: string | null }>;

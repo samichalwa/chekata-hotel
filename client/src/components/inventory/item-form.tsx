@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ClipboardList, Plus, Receipt, ShoppingCart, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,6 +14,7 @@ import { ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
 import type { DefinitionListItem, Store } from "@shared/schema";
 import { HEAD, RecordButtons, SHEET, TITLE, usePage } from "./card-parts";
 import { ItemCardDialog } from "./item-card";
+import { StockUse } from "./stock-use";
 
 type Account = { id: number; code: string; name: string; type: string };
 type Lists = { categories: DefinitionListItem[]; units: DefinitionListItem[] };
@@ -68,7 +69,7 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
   const { data: accounts = [] } = useQuery<Account[]>({ queryKey: ["/api/inventory/gl-accounts"] });
   const text = (v: number | null | undefined) => (v == null ? "" : String(v));
   const [f, setF] = useState({
-    code: card?.code ?? "", name: card?.name ?? "", category: card?.category ?? "", unitOfMeasure: card?.unit ?? "", active: card ? card.active : true, notes: card?.notes ?? "",
+    code: card?.code ?? "", name: card?.name ?? "", category: card?.category ?? "", unitOfMeasure: card?.unit ?? "", active: card ? card.active : true, internalUse: card ? card.internalUse : null as boolean | null, loanable: card ? card.loanable : false, notes: card?.notes ?? "",
     minLevel: text(card?.minLevel), reorderLevel: text(card?.reorderLevel ?? 0), maxLevel: text(card?.maxLevel),
     lastUnitCost: text(card?.cost ?? 0), sellingPrice: text(card?.sellingPrice), barcode: card?.barcode ?? "",
     glAssetAccountId: card?.gl.assetId ?? null as number | null, glExpenseAccountId: card?.gl.expenseId ?? null as number | null, glCogsAccountId: card?.gl.cogsId ?? null as number | null,
@@ -86,12 +87,12 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
     mutationFn: async () => {
       const num = (v: string) => (v.trim() === "" ? null : Number(v));
       const body: Record<string, any> = {
-        code: f.code, name: f.name, category: f.category || null, unitOfMeasure: f.unitOfMeasure, active: f.active ? 1 : 0, notes: f.notes || null,
+        code: f.code, name: f.name, category: f.category || null, unitOfMeasure: f.unitOfMeasure, active: f.active ? 1 : 0, internalUse: f.internalUse ? 1 : 0, loanable: f.loanable ? 1 : 0, notes: f.notes || null,
         minLevel: num(f.minLevel), maxLevel: num(f.maxLevel), reorderLevel: num(f.reorderLevel) ?? 0, barcode: f.barcode || null,
         glAssetAccountId: f.glAssetAccountId, glExpenseAccountId: f.glExpenseAccountId, glCogsAccountId: f.glCogsAccountId, codes, locations: places.map(({ storeId, shelf, bin }) => ({ storeId, shelf, bin })),
       };
       if (!card?.costLocked) body.lastUnitCost = num(f.lastUnitCost) ?? 0;
-      if (!card || f.sellingPrice !== text(card.sellingPrice)) body.sellingPrice = num(f.sellingPrice);
+      if (!f.internalUse && (!card || f.sellingPrice !== text(card.sellingPrice))) body.sellingPrice = num(f.sellingPrice);
       return (await apiRequest(card ? "PATCH" : "POST", card ? `/api/inventory/items/${card.id}` : "/api/inventory/items", body)).json() as Promise<{ id: number }>;
     },
     onSuccess: (item) => {
@@ -104,7 +105,7 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
   });
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); e.stopPropagation();
-    const missing = !f.code.trim() ? "Enter the item code." : !f.name.trim() ? "Enter the item name." : !f.unitOfMeasure ? "Choose the unit of measure." : "";
+    const missing = f.internalUse === null ? "Tick For sale or Internal use." : !f.code.trim() ? "Enter the item code." : !f.name.trim() ? "Enter the item name." : !f.unitOfMeasure ? "Choose the unit of measure." : "";
     setProblem(missing);
     if (missing) setStep("item");
     if (!missing) save.mutate();
@@ -134,6 +135,10 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
       </div>
       <div className="space-y-3 sm:space-y-4 sm:min-h-[15rem]" role="tabpanel">
         {step === "item" && <>
+        <div className="space-y-1.5">
+          <StockUse id="item" internal={f.internalUse} loanable={f.loanable} onChange={(u) => { set("internalUse", u.internalUse); set("loanable", u.loanable); }} />
+          <p className="text-xs text-muted-foreground">Internal use stock is never sold. Loans need approval before issue.</p>
+        </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-4">
           <Field className="sm:col-span-3" label="Stock code (SKU)" id="item-code"><Input id="item-code" placeholder="e.g. INV-0001" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-item-code" /></Field>
           <Field className="sm:col-span-3" label="Item name" id="item-name"><Input id="item-name" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-item-name" /></Field>
@@ -155,7 +160,7 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
               <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
             </Select>
           </Field>
-          <Field className="sm:col-span-6" label="Notes (optional)" id="item-notes"><Textarea id="item-notes" rows={phone ? 1 : 2} className="min-h-0 resize-none" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-item-notes" /></Field>
+          <Field className="sm:col-span-6" label="Notes (optional)" id="item-notes"><Textarea id="item-notes" rows={1} className="min-h-0 resize-none" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-item-notes" /></Field>
         </div>
         </>}
         {step === "levels" && <>
@@ -167,7 +172,7 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
         <p className="text-xs text-muted-foreground">Levels are hotel-wide. Automatic reordering tops up to the maximum.</p>
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <Field label="Purchase cost (KES)" id="item-lastUnitCost" hint={card?.costLocked ? "Set by the last goods receipt." : "Internal issues use this. Goods receipts update it."}>{number("lastUnitCost", "input-item-unit-cost", card?.costLocked)}</Field>
-          <Field label="Selling price (KES)" id="item-sellingPrice" hint={card && !card.mayPrice ? "On sale in the Hotel Shop. Changing it needs the right \"Shop products & services\"." : card?.inShop ? "This is the Hotel Shop price." : "Used when the item is put on sale in the Hotel Shop."}>{number("sellingPrice", "input-item-selling-price", card ? !card.mayPrice : false)}</Field>
+          <Field label="Selling price (KES)" id="item-sellingPrice" hint={f.internalUse ? "For internal use, so it is never sold." : card && !card.mayPrice ? "On sale in the Hotel Shop. Changing it needs the right \"Shop products & services\"." : card?.inShop ? "This is the Hotel Shop price." : "Used when the item is put on sale in the Hotel Shop."}>{number("sellingPrice", "input-item-selling-price", !!f.internalUse || (card ? !card.mayPrice : false))}</Field>
         </div>
         </>}
         {step === "codes" && <>
@@ -203,8 +208,11 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
         </div>
         </>}
       </div>
-      {problem && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="text-item-problem">{problem}</p>}
-      <DialogFooter><Button type="submit" disabled={save.isPending} data-testid="button-save-item">{save.isPending ? "Saving..." : "Save item"}</Button></DialogFooter>
+      {/* The warning sits beside the button, so it never makes the form taller than the screen. */}
+      <div className="flex items-center justify-end gap-3">
+        {problem && <p role="alert" className="min-w-0 flex-1 rounded-md bg-destructive/10 px-3 py-2 text-[13px] leading-snug text-destructive" data-testid="text-item-problem">{problem}</p>}
+        <Button type="submit" className="shrink-0" disabled={save.isPending} data-testid="button-save-item">{save.isPending ? "Saving..." : "Save item"}</Button>
+      </div>
     </form>
   );
 }
