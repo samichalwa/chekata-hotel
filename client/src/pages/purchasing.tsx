@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
-import { PO_AWAITING, PO_CANCELLABLE, openChange, poHeld, poLabel, prChanges, type OrderExtra } from "@shared/orders";
+import { PO_AWAITING, PO_CANCELLABLE, dateChanges, openChange, poHeld, poLabel, prChanges, type OrderExtra } from "@shared/orders";
 import { lateText, loanDate } from "@shared/loans";
 import { supplierStatus, supplies } from "@shared/supplier-card";
 import type {
@@ -277,22 +277,18 @@ const usualAccounts = (s: Supplier | undefined, offered: { expense: ChartOfAccou
   const e = offered.expense.find((a) => a.id === s?.expenseAccountId);
   setExpense(e ? String(e.id) : "");
 };
-/** When to expect the goods, from the supplier's usual lead time. */
+/** Today at the hotel, or a number of days from now. */
+const hotelDay = (days = 0) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
 function LeadTime({ supplier }: { supplier?: Supplier }) {
   if (supplier?.leadDays == null) return null;
-  return <p className="mt-1 text-xs text-muted-foreground" data-testid="text-lead-time">Usually delivers in {supplier.leadDays} day{supplier.leadDays === 1 ? "" : "s"}, about {new Date(Date.now() + supplier.leadDays * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" })}.</p>;
-}
-/** Under each order line: the account it will be charged to, or why it can't be ordered yet. */
-function LineAccount({ item, itemId, accounts, idx }: { item?: InventoryItem; itemId: string; accounts: ChartOfAccount[]; idx: number }) {
-  if (!itemId || itemId === "none") return null;
-  const a = accounts.find((x) => x.id === item?.glAssetAccountId);
-  return <p className={`col-span-full -mt-1 text-xs ${item?.glAssetAccountId ? "text-muted-foreground" : "text-destructive"}`} data-testid={`text-po-line-account-${idx}`}>{item?.glAssetAccountId ? `Account: ${a ? `${a.code} ${a.name}` : "set on the item card"}` : "No stock account. Choose one under GL mapping on the item card first."}</p>;
+  return <p className="mt-1 text-xs text-muted-foreground" data-testid="text-lead-time">{supplier.name} usually delivers in {supplier.leadDays} day{supplier.leadDays === 1 ? "" : "s"}.</p>;
 }
 export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }: { pr: Pick<PurchaseRequisition, "id" | "prNumber" | "type">; suppliers: Supplier[]; accounts: ChartOfAccount[]; trigger: React.ReactNode; onApproved?: () => void }) {
   const [open, setOpen] = useState(false);
   const [supplierId, setSupplierId] = useState<string>("");
   const [payableAccountId, setPayableAccountId] = useState<string>("");
   const [expenseAccountId, setExpenseAccountId] = useState<string>("");
+  const [expectedDate, setExpectedDate] = useState("");
   const offered = useOrderAccounts(open, payableAccountId, setPayableAccountId);
   const { toast } = useToast();
   const mutation = useMutation({
@@ -300,6 +296,7 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
       supplierId: Number(supplierId),
       payableAccountId: Number(payableAccountId),
       expenseAccountId: pr.type === "direct" ? Number(expenseAccountId) : undefined,
+      expectedDate,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/purchasing/requisitions"] });
@@ -307,15 +304,15 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
       queryClient.invalidateQueries({ queryKey: ["/api/director/summary"] });
       onApproved?.();
       toast({ title: "Requisition approved", description: held ? `${held.poNumber} is back on order.` : "A purchase order has been generated." });
-      setOpen(false); setSupplierId(""); setPayableAccountId(""); setExpenseAccountId("");
+      setOpen(false); setSupplierId(""); setPayableAccountId(""); setExpenseAccountId(""); setExpectedDate("");
     },
     onError: (err: Error) => toast({ title: "Couldn't approve requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   // A changed requisition starts from the supplier and accounts its order already has.
   const orders = useQuery<PurchaseOrder[]>({ queryKey: ["/api/purchasing/orders"], enabled: open });
   const held = orders.data?.find((o) => o.requisitionId === pr.id && poHeld(o));
-  useEffect(() => { if (open && held) { setSupplierId(String(held.supplierId)); setPayableAccountId(String(held.payableAccountId)); setExpenseAccountId(held.expenseAccountId ? String(held.expenseAccountId) : ""); } }, [open, held?.id]);
-  const canSubmit = supplierId && payableAccountId && (pr.type !== "direct" || expenseAccountId);
+  useEffect(() => { if (open && held) { setSupplierId(String(held.supplierId)); setPayableAccountId(String(held.payableAccountId)); setExpenseAccountId(held.expenseAccountId ? String(held.expenseAccountId) : ""); setExpectedDate(held.expectedDate && held.expectedDate >= hotelDay() ? held.expectedDate : ""); } }, [open, held?.id]);
+  const canSubmit = supplierId && payableAccountId && expectedDate >= hotelDay() && (pr.type !== "direct" || expenseAccountId);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -324,11 +321,15 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
         <div className="space-y-4">
           <div>
             <label className="text-sm font-medium">Supplier</label>
-            <Select value={supplierId} onValueChange={(v) => { setSupplierId(v); usualAccounts(suppliers.find((s) => String(s.id) === v), offered, setPayableAccountId, setExpenseAccountId); }}>
+            <Select value={supplierId} onValueChange={(v) => { const s = suppliers.find((x) => String(x.id) === v); setSupplierId(v); usualAccounts(s, offered, setPayableAccountId, setExpenseAccountId); if (s?.leadDays != null) setExpectedDate(hotelDay(s.leadDays)); }}>
               <SelectTrigger data-testid="select-approve-pr-supplier"><SelectValue placeholder="Select supplier" /></SelectTrigger>
               <SelectContent>{suppliers.filter((s) => s.active && supplies(s.supplierType, pr.type)).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
             </Select>
-              <LeadTime supplier={suppliers.find((s) => String(s.id) === supplierId)} />
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor="approve-expected">Expected delivery date</label>
+            <Input id="approve-expected" type="date" min={hotelDay()} value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} data-testid="input-approve-pr-expected" />
+            <LeadTime supplier={suppliers.find((s) => String(s.id) === supplierId)} />
           </div>
           <div>
             <label className="text-sm font-medium">Payable account</label>
@@ -521,127 +522,6 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
 }
 
 // ================= Purchase Orders =================
-type PoLineForm = { itemId: string; description: string; quantity: string; unitOfMeasure: string; unitCost: string };
-
-function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; suppliers: Supplier[]; accounts: ChartOfAccount[] }) {
-  const [open, setOpen] = useState(false);
-  const [supplierId, setSupplierId] = useState("");
-  const [type, setType] = useState<"stock" | "direct">("stock");
-  const [payableAccountId, setPayableAccountId] = useState("");
-  const [expenseAccountId, setExpenseAccountId] = useState("");
-  const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<PoLineForm[]>([{ itemId: "", description: "", quantity: "", unitOfMeasure: "", unitCost: "" }]);
-  const offered = useOrderAccounts(open, payableAccountId, setPayableAccountId);
-  const { toast } = useToast();
-
-  const updateLine = (idx: number, patch: Partial<PoLineForm>) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
-
-  const mutation = useMutation({
-    mutationFn: async () => apiRequest("POST", "/api/purchasing/orders", {
-      supplierId: Number(supplierId),
-      type,
-      payableAccountId: Number(payableAccountId),
-      expenseAccountId: type === "direct" ? Number(expenseAccountId) : undefined,
-      notes: notes || undefined,
-      lines: lines.filter((l) => l.description).map((l) => ({
-        itemId: l.itemId && l.itemId !== "none" ? Number(l.itemId) : undefined,
-        description: l.description,
-        quantity: Number(l.quantity) || 0,
-        unitOfMeasure: l.unitOfMeasure || undefined,
-        unitCost: Number(l.unitCost) || 0,
-        lineTotal: (Number(l.quantity) || 0) * (Number(l.unitCost) || 0),
-      })),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] });
-      toast({ title: "Purchase order created as draft" });
-      setOpen(false);
-      setSupplierId(""); setType("stock"); setPayableAccountId(""); setExpenseAccountId(""); setNotes("");
-      setLines([{ itemId: "", description: "", quantity: "", unitOfMeasure: "", unitCost: "" }]);
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-
-  const canSubmit = supplierId && payableAccountId && (type !== "direct" || expenseAccountId) && lines.some((l) => l.description)
-    && (type === "direct" || lines.filter((l) => l.description).every((l) => items.some((i) => String(i.id) === l.itemId && i.glAssetAccountId)));
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" variant="outline" data-testid="button-new-po"><Plus className="h-4 w-4 mr-1" /> New purchase order</Button></DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-3xl">
-        <DialogHeader><DialogTitle>New purchase order</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium">Supplier</label>
-              <Select value={supplierId} onValueChange={(v) => { setSupplierId(v); usualAccounts(suppliers.find((s) => String(s.id) === v), offered, setPayableAccountId, setExpenseAccountId); }}>
-                <SelectTrigger data-testid="select-po-supplier"><SelectValue placeholder="Select supplier" /></SelectTrigger>
-                <SelectContent>{suppliers.filter((s) => s.active && supplies(s.supplierType, type)).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
-              </Select>
-              <LeadTime supplier={suppliers.find((s) => String(s.id) === supplierId)} />
-            </div>
-            <div>
-              <label className="text-sm font-medium">Type</label>
-              <Select value={type} onValueChange={(v) => { setType(v as "stock" | "direct"); if (!supplies(suppliers.find((s) => String(s.id) === supplierId)?.supplierType, v)) setSupplierId(""); }}>
-                <SelectTrigger data-testid="select-po-type"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="stock">Stock</SelectItem><SelectItem value="direct">Direct expense</SelectItem></SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium">Payable account</label>
-              {offered.payable.length === 1 ? <Input readOnly value={`${offered.payable[0].code} — ${offered.payable[0].name}`} data-testid="text-po-payable" /> : <Select value={payableAccountId} onValueChange={setPayableAccountId}>
-                <SelectTrigger data-testid="select-po-payable"><SelectValue placeholder="Select account" /></SelectTrigger>
-                <SelectContent>{offered.payable.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
-              </Select>}
-            </div>
-            {type === "direct" && (
-              <div>
-                <label className="text-sm font-medium">Expense account</label>
-                <Select value={expenseAccountId} onValueChange={setExpenseAccountId}>
-                  <SelectTrigger data-testid="select-po-expense"><SelectValue placeholder="Select account" /></SelectTrigger>
-                  <SelectContent>{offered.expense.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-            )}
-          </div>
-          <div className="space-y-2">
-            {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[0.85fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
-                <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
-                  <SelectTrigger className="col-span-full sm:col-span-1" data-testid={`select-po-line-item-${idx}`}><SelectValue placeholder={type === "stock" ? "Choose the item" : "Catalogue item (optional)"} /></SelectTrigger>
-                  <SelectContent>
-                    {type === "direct" && <SelectItem value="none">None (custom description)</SelectItem>}
-                    {items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-po-line-desc-${idx}`} />
-                <Input type="number" className="px-2 sm:px-3" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-po-line-qty-${idx}`} />
-                <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-po-line-unit-${idx}`} />
-                <Input type="number" className="px-2 sm:px-3" placeholder="Unit cost" value={line.unitCost} onChange={(e) => updateLine(idx, { unitCost: e.target.value })} data-testid={`input-po-line-cost-${idx}`} />
-                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-po-line-${idx}`}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-                {type === "stock" && <LineAccount idx={idx} itemId={line.itemId} item={items.find((i) => String(i.id) === line.itemId)} accounts={accounts} />}
-              </div>
-            ))}
-            <Button variant="outline" size="sm" onClick={() => setLines((prev) => [...prev, { itemId: "", description: "", quantity: "", unitOfMeasure: "", unitCost: "" }])} data-testid="button-add-po-line">
-              <Plus className="h-4 w-4 mr-1" /> Add line
-            </Button>
-          </div>
-          <Textarea placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="input-po-notes" />
-        </div>
-        <DialogFooter>
-          <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending} data-testid="button-save-po">
-            {mutation.isPending ? "Saving..." : "Create draft order"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores: Store[]; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [storeId, setStoreId] = useState("");
@@ -745,7 +625,13 @@ function PoLinesPreview({ po }: { po: Order }) {
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
   return (
     <div className="overflow-x-auto">
-      {po.prNumber && <p className="px-3 pt-2 text-sm text-muted-foreground">From requisition {po.prNumber}</p>}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 pt-2 text-sm">
+        {po.prNumber && <span><span className="text-muted-foreground">Requisition</span> {po.prNumber}</span>}
+        <span><span className="text-muted-foreground">Supplier</span> {po.supplierName}</span>
+        <span className={po.daysLeft != null && po.daysLeft < 0 ? "font-medium text-destructive" : ""}><span className="font-normal text-muted-foreground">Expected delivery date</span> {po.due ?? po.expectedDate ? loanDate((po.due ?? po.expectedDate)!) : "Not set"}</span>
+        {PO_AWAITING.includes(po.status) && <ChangeDate po={po} />}
+      </div>
+      {dateChanges(po.dateChanges).map((c) => <p key={c.at} className="px-3 pt-1 text-xs text-muted-foreground">{c.from ? `Moved from ${loanDate(c.from)} to` : "Set to"} {loanDate(c.to)} by {c.by}: {c.reason}</p>)}
       {po.cancelReason && <p className="px-3 pt-2 text-sm" data-testid={`text-po-cancelled-${po.id}`}>{closed ? "Balance cancelled" : "Cancelled"}{po.cancelledBy ? ` by ${po.cancelledBy}` : ""}{po.cancelledAt ? ` on ${new Date(po.cancelledAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}: {po.cancelReason}</p>}
       <Table>
         <TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Received</TableHead>{closed && <TableHead className="text-right">Cancelled</TableHead>}<TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Line total</TableHead></TableRow></TableHeader>
@@ -777,6 +663,30 @@ function OrderStatus({ po }: { po: Order }) {
   );
 }
 
+/** Moves the expected delivery date. The reason and the old date stay on the order. */
+function ChangeDate({ po }: { po: Order }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false), [date, setDate] = useState(""), [reason, setReason] = useState("");
+  const save = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/purchasing/orders/${po.id}/expected-date`, { expectedDate: date, reason: reason.trim() }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); setOpen(false); toast({ title: "Expected delivery date changed" }); },
+    onError: (err: Error) => toast({ title: "Couldn't change the date", description: extractErrorMessage(err.message), variant: "destructive" }),
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDate(po.due ?? ""); setReason(""); } }}>
+      <DialogTrigger asChild><Button size="sm" variant="outline" data-testid={`button-change-date-${po.id}`}>Change date</Button></DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Expected delivery of {po.poNumber}</DialogTitle><DialogDescription>{po.supplierName}{po.due ? `, now ${loanDate(po.due)}` : ""}</DialogDescription></DialogHeader>
+        <div className="space-y-4">
+          <div><label className="text-sm font-medium" htmlFor="new-date">Expected delivery date</label><Input id="new-date" type="date" min={hotelDay()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-new-date" /></div>
+          <div><label className="text-sm font-medium" htmlFor="date-reason">Reason</label><Input id="date-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-date-reason" /></div>
+        </div>
+        <DialogFooter><Button onClick={() => save.mutate()} disabled={!reason.trim() || date < hotelDay() || date === po.due || save.isPending} data-testid="button-save-date">{save.isPending ? "Saving..." : "Save"}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CancelOrder({ po, canAdjust }: { po: Order; canAdjust: boolean }) {
   const { toast } = useToast();
   const part = po.status === "partially_received", label = part ? "Cancel balance" : "Cancel";
@@ -799,7 +709,7 @@ function LateBanner({ orders, onShow }: { orders: Order[]; onShow?: () => void }
   if (!late.length) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive" data-testid="banner-late-deliveries">
-      <span className="font-medium">{late.length === 1 ? `${late[0].poNumber} from ${late[0].supplierName} is overdue` : `${late.length} deliveries are overdue`}</span>
+      <span className="font-medium">{late.length === 1 ? `${late[0].poNumber} from ${late[0].supplierName} is overdue. It was expected on ${loanDate(late[0].due!)}` : `${late.length} purchase orders are overdue`}</span>
       {onShow && <Button size="sm" variant="outline" className="text-foreground" onClick={onShow} data-testid="button-show-late">Show deliveries</Button>}
     </div>
   );
@@ -808,32 +718,9 @@ function LateBanner({ orders, onShow }: { orders: Order[]; onShow?: () => void }
 function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
   const { toast } = useToast();
   const { data: orders = [], isLoading } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
-  const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
-  const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
-  const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const submitPo = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/submit`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Purchase order submitted for approval" }); },
-    onError: (err: Error) => toast({ title: "Couldn't submit order", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  const reviewPo = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/review`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Purchase order marked as reviewed" }); },
-    onError: (err: Error) => toast({ title: "Couldn't review order", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  const approvePo = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/approve`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Approved. The order is now on order." }); },
-    onError: (err: Error) => toast({ title: "Couldn't approve order", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-  const rejectPo = useMutation({
-    mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/purchasing/orders/${id}/reject`, { reason }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Purchase order rejected" }); },
-    onError: (err: Error) => toast({ title: "Couldn't reject order", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
   const receiveDirect = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/receive-direct`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Direct expense posted" }); },
@@ -844,19 +731,18 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="text-sm text-muted-foreground">{orders.length} order{orders.length === 1 ? "" : "s"}</div>
-        <NewPoDialog items={items} suppliers={suppliers} accounts={accounts} />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading purchase orders…</div>
       ) : sorted.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No purchase orders yet.</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">No purchase orders yet. One is made when a purchase requisition is approved.</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>PO #</TableHead><TableHead>Supplier</TableHead><TableHead>Type</TableHead>
-                <TableHead className="text-right">Total</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-right">Total</TableHead><TableHead>Expected delivery</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -871,42 +757,10 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                     <TableCell>{po.supplierName}</TableCell>
                     <TableCell className="capitalize">{po.type}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(po.totalAmount)}</TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-po-expected-${po.id}`}>{po.due ?? po.expectedDate ? loanDate((po.due ?? po.expectedDate)!) : "Not set"}</TableCell>
                     <TableCell><OrderStatus po={po} /></TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end items-center gap-1">
-                        {po.status === "draft" && (
-                          <Button size="sm" variant="outline" onClick={() => submitPo.mutate(po.id)} disabled={submitPo.isPending} data-testid={`button-submit-po-${po.id}`}>
-                            <Send className="h-3.5 w-3.5 mr-1" /> Submit
-                          </Button>
-                        )}
-                        {po.status === "pending_review" && !poHeld(po) && (
-                          <>
-                            <Button size="sm" variant="outline" onClick={() => reviewPo.mutate(po.id)} disabled={reviewPo.isPending} data-testid={`button-review-po-${po.id}`}>
-                              <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Mark reviewed
-                            </Button>
-                            <ReasonDialog
-                              title={`Reject ${po.poNumber}?`}
-                              label="Reason for rejection"
-                              confirmLabel="Reject order"
-                              onConfirm={(reason) => rejectPo.mutate({ id: po.id, reason })}
-                              trigger={<Button size="icon" variant="ghost" title="Reject" data-testid={`button-reject-po-${po.id}`}><Ban className="h-4 w-4" /></Button>}
-                            />
-                          </>
-                        )}
-                        {po.status === "pending_approval" && !poHeld(po) && (
-                          <>
-                            <Button size="sm" variant="outline" onClick={() => approvePo.mutate(po.id)} disabled={approvePo.isPending} data-testid={`button-approve-po-${po.id}`}>
-                              <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve
-                            </Button>
-                            <ReasonDialog
-                              title={`Reject ${po.poNumber}?`}
-                              label="Reason for rejection"
-                              confirmLabel="Reject order"
-                              onConfirm={(reason) => rejectPo.mutate({ id: po.id, reason })}
-                              trigger={<Button size="icon" variant="ghost" title="Reject" data-testid={`button-reject-po-${po.id}`}><Ban className="h-4 w-4" /></Button>}
-                            />
-                          </>
-                        )}
                         {(po.status === "approved" || po.status === "partially_received") && po.type === "stock" && (
                           <ReceiveGoodsDialog po={po} stores={stores} trigger={
                             <Button size="sm" variant="outline" data-testid={`button-receive-po-${po.id}`}><PackageCheck className="h-3.5 w-3.5 mr-1" /> Receive</Button>
@@ -923,7 +777,7 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                   </TableRow>
                   {expandedId === po.id && (
                     <TableRow>
-                      <TableCell colSpan={6} className="bg-muted/30">
+                      <TableCell colSpan={7} className="bg-muted/30">
                         <PoLinesPreview po={po} />
                       </TableCell>
                     </TableRow>
@@ -974,7 +828,7 @@ function AwaitingDelivery() {
             <div className="min-w-0 flex-1 basis-56">
               <p className="text-sm font-medium"><span className="font-mono">{o.poNumber}</span> · {o.supplierName}</p>
               <p className="line-clamp-2 break-words text-sm text-muted-foreground" title={o.outstanding}>{o.outstanding}</p>
-              {o.due && <p className="text-xs text-muted-foreground">Due {loanDate(o.due)}</p>}
+              {o.due && <p className="text-xs text-muted-foreground">Expected {loanDate(o.due)}</p>}
             </div>
             <OrderStatus po={o} />
             <ReceiveGoodsDialog po={o} stores={stores} trigger={<Button size="sm" data-testid={`button-receive-awaiting-${o.id}`}><PackageCheck className="h-3.5 w-3.5 mr-1" /> Receive</Button>} />
@@ -1069,7 +923,7 @@ export default function Purchasing() {
           <TabsTrigger value="suppliers" data-testid="tab-suppliers">Suppliers</TabsTrigger>
         </TabsList>
         <TabsContent value="requisitions" className="mt-4"><PurchaseRequisitionsTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={() => setPageTab("receipts")} /><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={orders.some((o) => o.type === "stock" && o.daysLeft != null && o.daysLeft < 0) ? () => setPageTab("receipts") : undefined} /><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
         <TabsContent value="receipts" className="mt-4 space-y-4"><LateBanner orders={orders} /><AwaitingDelivery /><GoodsReceiptsTab /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><SuppliersTab canAdjust={canAdjust} /></TabsContent>
       </Tabs>

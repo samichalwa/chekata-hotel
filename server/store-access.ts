@@ -45,6 +45,7 @@ export function registerStoreAccess(app: Express) {
   app.get("/api/inventory/stores/:id/card", guard((req) => req.params.id));
   app.post("/api/inventory/stores", (req, res, next) => parseStoreAccess(userOf(req)) === null ? next()
     : void res.status(403).json({ error: "Only a user with access to all stores can add a store. Ask an administrator to turn on All stores under Store access in Users & access." }));
+  app.get("/api/inventory/stock-take/:file", guard((req) => req.query.store));
   app.get("/api/inventory/stock-ledger", guard((req) => req.query.storeId));
   app.post("/api/inventory/stock-adjustments", guard(sent));
   app.post("/api/purchasing/orders/:id/receive", guard(sent));

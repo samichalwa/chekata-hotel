@@ -10,7 +10,10 @@ import { registerItemRoutes } from "./item-card";
 import { registerSupplierRoutes } from "./supplier-card";
 import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
-import { registerOrderRoutes } from "./orders";
+import { registerStockTakeRoutes } from "./stock-take";
+import { deliveryDate, registerOrderRoutes } from "./orders";
+import { PO_NEEDS_PR } from "@shared/orders";
+import { MAX_FAVORITES, favoriteUrls } from "@shared/favorites";
 import { billOwning, billSettings, recheckBills, registerBillRoutes } from "./bills";
 import { billable, supplierPayable } from "@shared/bills";
 import { registerVoucherRoutes } from "./vouchers";
@@ -52,7 +55,6 @@ import {
   PERMISSION_TABLE_KEYS, type PermissionTableKey,
   insertInventoryItemSchema,
   insertPurchaseRequisitionSchema, insertPurchaseRequisitionLineSchema,
-  insertPurchaseOrderSchema, insertPurchaseOrderLineSchema,
   insertInternalRequisitionSchema, insertInternalRequisitionLineSchema,
   PR_TYPES, IR_TYPES,
   insertGuestIdentityDocumentSchema, ID_DOCUMENT_TYPES,
@@ -210,6 +212,25 @@ export async function registerRoutes(
     // active environment was resolved by environmentMiddleware from the
     // stored session rather than from this request's own req.session.
     res.json({ ...toSafeUser(user), environment: getCurrentEnvironment() });
+  });
+
+  // Everyone's own starred menu pages. A star only saves a shortcut, it never opens a page the user has no right to.
+  app.put("/api/auth/favorites", async (req, res) => {
+    const userId = req.session.userId ?? (await resolveUserIdFromHeaderToken(req));
+    const user = userId ? await storage.getUser(userId) : undefined;
+    if (!user || !user.active) return res.status(401).json({ error: "Not signed in" });
+    const url = req.body?.url, on = req.body?.on;
+    if (typeof url !== "string" || !/^\/[a-z0-9/-]{0,80}$/.test(url) || typeof on !== "boolean") return res.status(400).json({ error: "Choose a page from the menu." });
+    // Changed in one step, so two quick taps can't undo each other.
+    const favorites = await sql.begin(async (tx: any) => {
+      const [u] = await tx`SELECT favorites FROM users WHERE id = ${user.id} FOR UPDATE`;
+      const rest = favoriteUrls(u.favorites).filter((x) => x !== url), next = on ? [...rest, url] : rest;
+      if (next.length > MAX_FAVORITES) return null;
+      await tx`UPDATE users SET favorites = ${JSON.stringify(next)} WHERE id = ${user.id}`;
+      return next;
+    });
+    if (!favorites) return res.status(409).json({ error: `You can have up to ${MAX_FAVORITES} favorites. Remove one first.` });
+    res.json({ favorites: JSON.stringify(favorites) });
   });
 
   const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -2370,7 +2391,8 @@ export async function registerRoutes(
       const user = (req as any).user;
       const { supplierId, payableAccountId, expenseAccountId } = req.body as { supplierId: number; payableAccountId: number; expenseAccountId?: number };
       if (!supplierId || !payableAccountId) return res.status(400).json({ error: "supplierId and payableAccountId are required" });
-      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, expenseAccountId: expenseAccountId ?? null });
+      const expectedDate = await deliveryDate(req.body.expectedDate, supplierId);
+      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, expenseAccountId: expenseAccountId ?? null, expectedDate });
       res.json(result);
       try {
         const settings = await storage.getSettings();
@@ -2413,33 +2435,8 @@ export async function registerRoutes(
   app.get("/api/purchasing/orders/:id/lines", requireModule("purchasing"), async (req, res) => {
     res.json(await storage.getPurchaseOrderLines(Number(req.params.id)));
   });
-  app.post("/api/purchasing/orders", requireModule("purchasing"), async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const { lines, ...body } = req.body as { lines: any[] } & Record<string, any>;
-      if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "At least one order line is required" });
-      const data = insertPurchaseOrderSchema.omit({ requisitionId: true, poNumber: true, createdBy: true, createdAt: true, status: true, approvedBy: true, approvedAt: true, cancelReason: true, cancelledBy: true, cancelledAt: true, totalAmount: true }).parse(body);
-      if (data.type === "direct" && !data.expenseAccountId) return res.status(400).json({ error: "expenseAccountId is required for a direct-type purchase order" });
-      const parsedLines = lines.map((l) => insertPurchaseOrderLineSchema.omit({ poId: true, quantityReceived: true }).parse(l));
-      const totalAmount = parsedLines.reduce((sum, l: any) => sum + (l.lineTotal ?? l.quantity * l.unitCost), 0);
-      const created = await storage.createPurchaseOrder(
-        { ...data, createdBy: user.fullName ?? user.username, createdAt: Date.now(), status: "draft", totalAmount } as any,
-        parsedLines as any,
-      );
-      res.status(201).json(created);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/purchasing/orders/:id", requireModule("purchasing"), async (req, res) => {
-    try {
-      const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
-      // Status and sign-off are set only by the submit, review, approve, receive and cancel steps.
-      const data = insertPurchaseOrderSchema.omit({ requisitionId: true, poNumber: true, createdBy: true, createdAt: true, status: true, approvalRuleId: true, reviewedBy: true, reviewedAt: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true, cancelledBy: true, cancelledAt: true, totalAmount: true }).partial().parse(body);
-      const parsedLines = Array.isArray(lines) ? lines.map((l) => insertPurchaseOrderLineSchema.omit({ poId: true, quantityReceived: true }).parse(l)) : undefined;
-      const updated = await storage.updatePurchaseOrder(Number(req.params.id), data, parsedLines as any);
-      if (!updated) return res.status(404).json({ error: "Purchase order not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to update purchase order" }); }
-  });
+  // Orders are only made by approving a requisition, and changed through it.
+  app.post("/api/purchasing/orders", requireModule("purchasing"), (_req, res) => { res.status(409).json({ error: PO_NEEDS_PR }); });
   app.post("/api/purchasing/orders/:id/submit", requireModule("purchasing"), async (req, res) => {
     try {
       const updated = await storage.submitPurchaseOrder(Number(req.params.id));
@@ -2610,6 +2607,7 @@ export async function registerRoutes(
   // Pages opened before picking slips existed still have this button.
   app.post("/api/internal-requisitions/:id/issue", requireModule("internal-requisitions"), (_req, res) => void res.status(409).json({ error: "Stock is now issued by posting the picking slip. Refresh the page and open Picking slips." }));
   registerPickingRoutes(app);
+  registerStockTakeRoutes(app);
   app.post("/api/internal-requisition-lines/:lineId/return", requireModule("internal-requisitions"), async (req, res) => {
     try {
       const user = (req as any).user;

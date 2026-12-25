@@ -8,6 +8,7 @@ import {
 import type { ModuleKey, SafeUser } from "@shared/schema";
 import { canAccess, permissionsOf } from "@/hooks/use-auth";
 import { MODULE_FUNCTIONS, holdsAny } from "@shared/functions";
+import { favoriteUrls } from "@shared/favorites";
 import { TENANCY_SECTIONS, tenancyUrl } from "@/lib/tenancy";
 
 /** `key`: the access right the page needs (any one of them, when several). `needs`: a second right, so a shortcut never opens a menu by itself. */
@@ -81,6 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Stock items", url: "/inventory/items", icon: Tags, key: "inventory" },
     { title: "Stores", url: "/inventory/stores", icon: Warehouse, key: "inventory" },
     { title: "Stock ledger", url: "/inventory/ledger", icon: ScrollText, key: "inventory" },
+    { title: "Stock take sheets", url: "/inventory/stock-take", icon: ClipboardList, key: "inventory" },
     { title: "Stock adjustment", url: "/inventory/adjustment", icon: SlidersHorizontal, key: "inventory" },
   ] },
   { label: "Finance", block: "Support services", icon: Wallet, items: [
@@ -152,6 +154,19 @@ export const canOpen = (user: SafeUser | null | undefined, i: NavItem) => {
   return keys.some(holds) && (!i.needs || holdsAny(user?.isAdmin ? [i.needs] : mine, i.needs)) && (!keys.includes("settings") || user?.username === "admin");
 };
 const all = NAV_GROUPS.flatMap((g) => g.items);
+
+/** Outside its own menu a page needs its full name: "Sales" becomes "Shop sales". */
+const FULL_NAME: Record<string, string> = { "/shop": "Shop till", "/shop/orders": "Shop online orders", "/shop/sales": "Shop sales", "/shop/products": "Shop items & services", "/shop/stock": "Shop stock & restocking", "/wifi/vouchers": "Wi-Fi vouchers", "/wifi": "Wi-Fi devices", "/wifi/tables": "Wi-Fi table QR codes", "/bar-restaurant/menu": "Restaurant menu", "/water-sales/pricing": "Water bucket pricing", "/water-sales/metered": "Metered water customers" };
+export type Favorite = { title: string; url: string; icon: any };
+/** The user's starred pages, in the order added, leaving out any they can no longer open. */
+export function favoritesOf(user: SafeUser | null | undefined): Favorite[] {
+  return favoriteUrls(user?.favorites).flatMap((url) => {
+    const g = NAV_GROUPS.find((x) => x.items.some((i) => i.url === url && canOpen(user, i))), i = g?.items.find((x) => x.url === url && canOpen(user, x));
+    if (!g || !i) return [];
+    const title = FULL_NAME[url] ?? (g.label === "Reports" && !/report/i.test(i.title) ? `${i.title} report` : g.label === "Tenants" && !/tenant|electricity/i.test(i.title) ? `Tenants: ${i.title.toLowerCase()}` : i.title);
+    return [{ title, url, icon: i.icon }];
+  });
+}
 
 /** The menu entry for an address: the exact page, or the page its tab belongs to. */
 export function activeUrl(location: string): string {

@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useFocusedRoute } from "@/lib/desk";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical } from "lucide-react";
+import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical, Star } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -16,12 +16,38 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import chekataLogo from "@/assets/chekata-logo.jpg";
 import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
-import type { Settings } from "@shared/schema";
-import { NAV_GROUPS, activeUrl, canOpen } from "@/lib/menu";
+import type { SafeUser, Settings } from "@shared/schema";
+import { favoriteUrls } from "@shared/favorites";
+import { NAV_GROUPS, activeUrl, canOpen, favoritesOf } from "@/lib/menu";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
+
+/** Stars a page or takes the star off. The menu changes at once and goes back if it couldn't be saved. */
+function useStar(user: SafeUser | null | undefined) {
+  const { toast } = useToast(), KEY = ["/api/auth/me"];
+  const put = (favorites: string | null) => queryClient.setQueryData<SafeUser | null>(KEY, (u) => u && { ...u, favorites });
+  const save = useMutation({
+    mutationFn: async (v: { url: string; on: boolean }) => (await (await apiRequest("PUT", "/api/auth/favorites", v)).json()) as { favorites: string },
+    onMutate: ({ url, on }) => { const rest = favoriteUrls(user?.favorites).filter((x) => x !== url); put(JSON.stringify(on ? [...rest, url] : rest)); },
+    onSuccess: (r) => put(r.favorites),
+    onError: (e: Error) => { queryClient.invalidateQueries({ queryKey: KEY }); let why = "Try again."; try { why = JSON.parse(e.message.replace(/^\d+:\s*/, "")).error ?? why; } catch { /* not a message for people */ } toast({ title: "Favorite not saved", description: why, variant: "destructive" }); },
+  });
+  const urls = favoriteUrls(user?.favorites);
+  return { starred: (url: string) => urls.includes(url), toggle: (url: string) => save.mutate({ url, on: !urls.includes(url) }) };
+}
+function StarButton({ title, on, onClick, testId }: { title: string; on: boolean; onClick: () => void; testId: string }) {
+  const label = on ? `Remove ${title} from favorites` : `Add ${title} to favorites`;
+  return (
+    <button type="button" onClick={onClick} title={label} aria-label={label} aria-pressed={on} data-testid={testId}
+      className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-md text-sidebar-foreground/35 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden">
+      <Star className={`h-3.5 w-3.5 ${on ? "fill-amber-400 text-amber-400" : ""}`} />
+    </button>
+  );
+}
 
 export function AppSidebar() {
   const [mainLocation] = useLocation();
@@ -61,6 +87,7 @@ export function AppSidebar() {
 
   // One menu per area of work; a person sees only the pages they have rights to, and no empty menus.
   const groupedMenu = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(user, i)) })).filter((g) => g.items.length > 0);
+  const favorites = favoritesOf(user), star = useStar(user);
   const hotelName = settings?.hotelName || "The Chekata";
   const copyrightYear = new Date().getFullYear();
 
@@ -92,7 +119,23 @@ export function AppSidebar() {
           </div>
         </div>
       </SidebarHeader>
-      <SidebarContent className="gap-0">
+      <SidebarContent className="gap-0 group-data-[collapsible=icon]:overflow-y-auto group-data-[collapsible=icon]:[scrollbar-width:none]">
+        {groupedMenu.length > 0 && (
+          <SidebarGroup className="p-0 px-2 py-0.5" data-testid="menu-favorites">
+            <SidebarGroupLabel className="h-7 px-2 text-xs">Favorites</SidebarGroupLabel>
+            {favorites.length === 0 && <p className="px-2 pb-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">Tap the star beside a page below to keep it here.</p>}
+            <SidebarMenu className="gap-0">
+              {favorites.map((f) => (
+                <SidebarMenuItem key={f.url}>
+                  <SidebarMenuButton size="sm" className="pr-8 text-[13px]" asChild tooltip={f.title} isActive={location === f.url} data-testid={`favorite-${f.url.slice(1).replace(/\//g, "-")}`}>
+                    <Link href={f.url} onClick={closeMobileNav}><f.icon /><span>{f.title}</span></Link>
+                  </SidebarMenuButton>
+                  <StarButton title={f.title} on onClick={() => star.toggle(f.url)} testId={`unstar-${f.url.slice(1).replace(/\//g, "-")}`} />
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
         {(showDashboardShortcut || showApprovals || showAllBookings || showOnlineBookings || showDailyClose) && (
           <SidebarGroup className="p-0 px-2 pt-1 pb-0.5">
             <SidebarGroupContent>
@@ -112,7 +155,7 @@ export function AppSidebar() {
                   <SidebarMenuButton asChild isActive={location === "/approvals"} data-testid="link-approvals">
                     <Link href="/approvals" onClick={closeMobileNav}>
                       <CheckSquare />
-                      <span>Approvals</span>
+                      <span className="group-data-[collapsible=icon]:hidden">Approvals</span>
                       {approvalsCount > 0 && (
                         <span className="ml-auto min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] font-semibold leading-5 text-destructive-foreground tabular-nums group-data-[collapsible=icon]:hidden" data-testid="badge-sidebar-approvals">
                           {approvalsCount > 99 ? "99+" : approvalsCount}
@@ -164,12 +207,12 @@ export function AppSidebar() {
         {groupedMenu.map((group, n) => {
           const isOpen = openGroup === group.label;
           return (
-            <SidebarGroup key={group.label} className={`p-0 px-2 py-0.5 ${n > 0 && groupedMenu[n - 1].block !== group.block ? "mt-1 border-t border-sidebar-border pt-1.5" : ""}`}>
+            <SidebarGroup key={group.label} className={`p-0 px-2 py-0.5 ${n === 0 || groupedMenu[n - 1].block !== group.block ? "mt-1 border-t border-sidebar-border pt-1.5" : ""}`}>
               <Collapsible open={isOpen} onOpenChange={() => toggleGroup(group.label)}>
                 <CollapsibleTrigger asChild>
                   <SidebarMenuButton title={group.label} className={isOpen ? "font-semibold" : ""} data-testid={`button-group-toggle-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
                     <group.icon />
-                    <span>{group.label}</span>
+                    <span className="group-data-[collapsible=icon]:hidden">{group.label}</span>
                     {isOpen ? <Minus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" /> : <Plus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" />}
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
@@ -178,12 +221,13 @@ export function AppSidebar() {
                     <SidebarMenu className="ml-4 w-auto gap-0 border-l border-sidebar-border pl-2">
                       {group.items.map((item) => (
                         <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton size="sm" className="text-[13px]" asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
+                          <SidebarMenuButton size="sm" className="pr-8 text-[13px]" asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
                             <Link href={item.url} onClick={closeMobileNav}>
                               <item.icon />
                               <span>{item.title}</span>
                             </Link>
                           </SidebarMenuButton>
+                          <StarButton title={item.title} on={star.starred(item.url)} onClick={() => star.toggle(item.url)} testId={`star-${item.url.slice(1).replace(/\//g, "-")}`} />
                         </SidebarMenuItem>
                       ))}
                     </SidebarMenu>

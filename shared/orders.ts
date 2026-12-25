@@ -8,6 +8,11 @@ export const poLabel = (s: string) => PO_LABELS[s] ?? s;
 export const poPlain = (s: string) => poLabel(s).toLowerCase();
 /** Orders that can still be cancelled. Once something has arrived, only the balance is. */
 export const PO_CANCELLABLE = ["draft", "pending_review", "pending_approval", "approved", "partially_received"];
+/** Every order comes from an approved purchase requisition. */
+export const PO_NEEDS_PR = "A purchase order needs an approved purchase requisition. Raise one under Purchase Requisitions. The order is made when it is approved.";
+/** A moved delivery date: who moved it, from what to what, and why. */
+export type DateChange = { at: number; by: string; from: string | null; to: string; reason: string };
+export const dateChanges = (raw?: string | null): DateChange[] => { try { return JSON.parse(raw ?? "[]") ?? []; } catch { return []; } };
 export const PO_AWAITING = ["approved", "partially_received"];
 export type OrderExtra = { supplierName: string; due: string | null; daysLeft: number | null; outstanding: string; prNumber: string | null };
 

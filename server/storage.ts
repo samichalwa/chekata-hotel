@@ -18,7 +18,7 @@ import {
   temporaryLaborRequisitions, temporaryLaborRequisitionLines,
 } from '@shared/schema';
 import { returnByProblem } from "@shared/loans";
-import { openChange, poHeld, poPlain, prChanges } from "@shared/orders";
+import { PO_NEEDS_PR, openChange, poHeld, poPlain, prChanges } from "@shared/orders";
 import type {
   Room, InsertRoom,
   AttendanceRecord, InsertAttendanceRecord,
@@ -1056,6 +1056,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "can_confirm_booking_without_payment", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "can_check_in_without_id", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "store_access", "TEXT");
+  await ensureColumn("users", "favorites", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
   await ensureColumn("internal_requisitions", "return_by", "TEXT");
   await ensureColumn("stores", "storekeeper_user_id", "INTEGER");
@@ -1077,6 +1078,8 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   // Supplier card (supplier-card.ts)
   for (const [c, t] of [["code", "TEXT"], ["supplier_type", "TEXT NOT NULL DEFAULT 'both'"], ["category", "TEXT"], ["status", "TEXT"], ["registration_number", "TEXT"], ["address", "TEXT"], ["kra_pin", "TEXT"], ["bank_name", "TEXT"], ["bank_branch", "TEXT"], ["bank_account_name", "TEXT"], ["bank_account_number", "TEXT"],
     ["expense_account_id", "INTEGER"], ["payable_account_id", "INTEGER"], ["lead_days", "INTEGER"]]) await ensureColumn("suppliers", c, t);
+  await ensureColumn("purchase_orders", "expected_date", "TEXT");
+  await ensureColumn("purchase_orders", "date_changes", "TEXT");
   await sql`UPDATE suppliers SET code = 'SUP-' || LPAD(id::text, GREATEST(3, LENGTH(id::text)), '0') WHERE code IS NULL`;
   await sql`UPDATE suppliers SET status = CASE WHEN active = 1 THEN 'active' ELSE 'inactive' END WHERE status IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_suppliers_code ON suppliers (UPPER(code))`);
@@ -2339,15 +2342,13 @@ export interface IStorage {
   updatePurchaseRequisition(id: number, data: Partial<InsertPurchaseRequisition>, lines?: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]): Promise<PurchaseRequisition | undefined>;
   submitPurchaseRequisition(id: number): Promise<PurchaseRequisition | undefined>;
   reviewPurchaseRequisition(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseRequisition | undefined>;
-  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
+  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null; expectedDate: string }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
   rejectPurchaseRequisition(id: number, actor: ApprovalActor, reason: string): Promise<PurchaseRequisition | undefined>;
   cancelPurchaseRequisition(id: number, reason: string): Promise<PurchaseRequisition | undefined>;
 
   listPurchaseOrders(): Promise<PurchaseOrder[]>;
   getPurchaseOrder(id: number): Promise<PurchaseOrder | undefined>;
   getPurchaseOrderLines(poId: number): Promise<PurchaseOrderLine[]>;
-  createPurchaseOrder(data: Omit<InsertPurchaseOrder, "poNumber">, lines: Omit<InsertPurchaseOrderLine, "poId">[]): Promise<PurchaseOrder>;
-  updatePurchaseOrder(id: number, data: Partial<InsertPurchaseOrder>, lines?: Omit<InsertPurchaseOrderLine, "poId">[]): Promise<PurchaseOrder | undefined>;
   submitPurchaseOrder(id: number): Promise<PurchaseOrder | undefined>;
   reviewPurchaseOrder(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseOrder | undefined>;
   approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string): Promise<PurchaseOrder | undefined>;
@@ -3696,7 +3697,7 @@ export class DatabaseStorage implements IStorage {
     await this.assertApprovalActor(rule, "review", actor);
     return (await db.update(purchaseRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
-  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null }) {
+  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null; expectedDate: string }) {
     const current = await this.getPurchaseRequisition(id);
     if (!current) throw new Error("Purchase requisition not found");
     if (current.status !== "pending_approval") {
@@ -3724,7 +3725,7 @@ export class DatabaseStorage implements IStorage {
       // A changed requisition brings its own order up to date under the same number. The first approval raises the order.
       const [po] = held ? await tx.update(purchaseOrders).set({
         supplierId: poDetails.supplierId, payableAccountId: poDetails.payableAccountId, expenseAccountId: poDetails.expenseAccountId ?? null,
-        status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
+        expectedDate: poDetails.expectedDate, status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
       }).where(eq(purchaseOrders.id, held.id)).returning() : await tx.insert(purchaseOrders).values({
         poNumber,
         requisitionId: id,
@@ -3733,6 +3734,7 @@ export class DatabaseStorage implements IStorage {
         status: "approved",
         payableAccountId: poDetails.payableAccountId,
         expenseAccountId: poDetails.expenseAccountId ?? null,
+        expectedDate: poDetails.expectedDate,
         totalAmount,
         createdBy: approvedBy,
         createdAt: Date.now(),
@@ -3853,45 +3855,11 @@ export class DatabaseStorage implements IStorage {
       await tx.update(purchaseOrderLines).set({ accountId: item.glAssetAccountId }).where(eq(purchaseOrderLines.id, l.id));
     }
   }
-  async createPurchaseOrder(data: Omit<InsertPurchaseOrder, "poNumber">, lines: Omit<InsertPurchaseOrderLine, "poId">[]) {
-    if (!lines || lines.length === 0) throw new Error("A purchase order needs at least one line");
-    if (data.type === "direct" && !data.expenseAccountId) {
-      throw new Error("A direct-type purchase order requires an expense account");
-    }
-    await this.mustSupply(data.supplierId, data.type ?? "stock");
-    const poNumber = await this.getNextSequenceNumber("purchase_order");
-    const totalAmount = lines.reduce((s, l) => s + l.quantity * (l.unitCost ?? 0), 0);
-    return db.transaction(async (tx) => {
-      const [created] = await tx.insert(purchaseOrders).values({ ...data, poNumber, status: "draft", totalAmount } as InsertPurchaseOrder).returning();
-      for (const line of lines) {
-        await tx.insert(purchaseOrderLines).values({ ...line, poId: created.id, lineTotal: line.quantity * (line.unitCost ?? 0), quantityReceived: 0 });
-      }
-      await this.fixOrderAccounts(tx, created.id);
-      return created;
-    });
-  }
-  async updatePurchaseOrder(id: number, data: Partial<InsertPurchaseOrder>, lines?: Omit<InsertPurchaseOrderLine, "poId">[]) {
-    const current = await this.getPurchaseOrder(id);
-    if (!current) return undefined;
-    if (current.status !== "draft") throw new Error(`Cannot edit a purchase order that is ${poPlain(current.status)}`);
-    return db.transaction(async (tx) => {
-      let totalAmount: number | undefined = data.totalAmount as number | undefined;
-      if (lines) {
-        totalAmount = lines.reduce((s, l) => s + l.quantity * (l.unitCost ?? 0), 0);
-        await tx.delete(purchaseOrderLines).where(eq(purchaseOrderLines.poId, id));
-        for (const line of lines) {
-          await tx.insert(purchaseOrderLines).values({ ...line, poId: id, lineTotal: line.quantity * (line.unitCost ?? 0), quantityReceived: 0 });
-        }
-      }
-      const [updated] = await tx.update(purchaseOrders).set({ ...data, ...(totalAmount !== undefined ? { totalAmount } : {}) }).where(eq(purchaseOrders.id, id)).returning();
-      await this.fixOrderAccounts(tx, id);
-      return updated;
-    });
-  }
   async submitPurchaseOrder(id: number) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${poPlain(current.status)})`);
+    if (current.requisitionId == null) throw new Error(PO_NEEDS_PR);
     await this.mustSupply(current.supplierId, current.type);
     await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
@@ -3903,6 +3871,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
     if (poHeld(current)) throw new Error(`${current.poNumber} is on hold until the change to its requisition is approved. Decide it on the requisition.`);
+    if (current.requisitionId == null) throw new Error(PO_NEEDS_PR);
     if (current.status !== "pending_review") throw new Error(`Cannot review a purchase order that is ${poPlain(current.status)}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
@@ -3912,6 +3881,7 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
     if (poHeld(current)) throw new Error(`${current.poNumber} is on hold until the change to its requisition is approved. Decide it on the requisition.`);
+    if (current.requisitionId == null) throw new Error(PO_NEEDS_PR);
     if (current.status !== "pending_approval") {
       throw new Error(`Cannot approve a purchase order that is ${poPlain(current.status)}`);
     }

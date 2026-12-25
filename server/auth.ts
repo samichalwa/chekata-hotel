@@ -79,6 +79,7 @@ export function toSafeUser(user: {
   canAccessLive?: number;
   canAccessTest?: number;
   storeAccess?: string | null;
+  favorites?: string | null;
   active: number;
   createdAt: number;
   staffId?: number | null;
@@ -98,6 +99,7 @@ export function toSafeUser(user: {
     canCheckInWithoutId: user.canCheckInWithoutId ?? 0,
     canAccessLive: user.canAccessLive ?? 1,
     canAccessTest: user.canAccessTest ?? 0,
+    favorites: user.favorites ?? null,
     storeAccess: user.storeAccess ?? null,
     active: user.active,
     createdAt: user.createdAt,

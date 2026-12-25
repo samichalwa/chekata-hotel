@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { StoreCardDialog, StoreFormDialog } from "@/components/inventory/store-card";
+import { StockTakeTab } from "@/components/inventory/stock-take";
 import { ItemFormDialog } from "@/components/inventory/item-form";
 import { ItemCardDialog } from "@/components/inventory/item-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -471,12 +472,14 @@ export default function Inventory() {
           <TabsTrigger value="items" data-testid="tab-items">Items</TabsTrigger>
           <TabsTrigger value="stores" data-testid="tab-stores">Stores</TabsTrigger>
           <TabsTrigger value="ledger" data-testid="tab-stock-ledger">Stock Ledger</TabsTrigger>
+          <TabsTrigger value="stock-take" data-testid="tab-stock-take">Stock Take Sheets</TabsTrigger>
           <TabsTrigger value="adjustment" data-testid="tab-stock-adjustment">Stock Adjustment</TabsTrigger>
         </TabsList>
         <TabsContent value="balances" className="mt-4"><StockBalancesTab /></TabsContent>
         <TabsContent value="items" className="mt-4"><ItemsTab canAdjust={canAdjust} /></TabsContent>
         <TabsContent value="stores" className="mt-4"><StoresTab canAdjust={canAdjust} /></TabsContent>
         <TabsContent value="ledger" className="mt-4"><StockLedgerTab /></TabsContent>
+        <TabsContent value="stock-take" className="mt-4"><StockTakeTab /></TabsContent>
         <TabsContent value="adjustment" className="mt-4"><StockAdjustmentTab canAdjust={canAdjust} /></TabsContent>
       </Tabs>
     </div>

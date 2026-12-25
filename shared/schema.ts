@@ -1180,6 +1180,7 @@ export const users = pgTable("users", {
   canAccessLive: integer("can_access_live").notNull().default(1), // Environment access: log in to the Live (production) environment
   canAccessTest: integer("can_access_test").notNull().default(0), // Environment access: log in to the Test environment. Admins always bypass both checks.
   storeAccess: text("store_access"), // stores this user may use: JSON array of store ids, null = every store
+  favorites: text("favorites"), // menu pages this user starred: JSON array of addresses, in the order added
   active: integer("active").notNull().default(1),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   // ---- Phase 7 addition (additive-only) ----
@@ -1381,7 +1382,7 @@ export type PoStatus = typeof PO_STATUSES[number];
 export const purchaseOrders = pgTable("purchase_orders", {
   id: serial("id").primaryKey(),
   poNumber: text("po_number").notNull().unique(),
-  requisitionId: integer("requisition_id"), // nullable — a PO can also be raised directly without a PR
+  requisitionId: integer("requisition_id"), // every order comes from an approved requisition; older ones may have none
   supplierId: integer("supplier_id").notNull(),
   type: text("type").notNull().default("stock"), // stock | direct
   status: text("status").notNull().default("draft"),
@@ -1399,6 +1400,8 @@ export const purchaseOrders = pgTable("purchase_orders", {
   cancelReason: text("cancel_reason"),
   cancelledBy: text("cancelled_by"),
   cancelledAt: bigint("cancelled_at", { mode: "number" }), // on a received order: only the balance was cancelled
+  expectedDate: text("expected_date"), // expected delivery, set when the requisition is approved
+  dateChanges: text("date_changes"), // JSON: who moved the expected date, from what, and why
   notes: text("notes"),
 });
 export const insertPurchaseOrderSchema = createInsertSchema(purchaseOrders).omit({ id: true });

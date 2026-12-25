@@ -5,11 +5,26 @@ import { requireCanAdjustInventory, requireModule } from "./auth";
 import { hotelToday, notifyUserByFullName, officeAlert } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { inMyStores } from "./store-access";
-import { ShopError, r2, str, who, wrap } from "./shop";
+import { isDate } from "./payables";
+import { ShopError, n, r2, str, who, wrap } from "./shop";
 import { addDaysIso } from "@shared/bills";
 import { daysTo, lateText, loanDate } from "@shared/loans";
-import { PO_AWAITING, poHeld, poPlain, prChanges, type OrderExtra } from "@shared/orders";
+import { PO_AWAITING, dateChanges, poHeld, poPlain, prChanges, type OrderExtra } from "@shared/orders";
 import type { AutomationSettings } from "@shared/automations";
+
+/** The expected delivery date for an order. If none is sent, the supplier's delivery lead time gives it. */
+export async function deliveryDate(v: unknown, supplierId: number): Promise<string> {
+  const today = hotelToday();
+  if (v == null || v === "") {
+    const [s] = await sql`SELECT lead_days FROM suppliers WHERE id = ${supplierId}` as any[];
+    if (s?.lead_days == null) throw new ShopError("Enter the expected delivery date.");
+    return addDaysIso(today, s.lead_days);
+  }
+  if (!isDate(v)) throw new ShopError("Enter the expected delivery date.");
+  if (v < today) throw new ShopError("The expected delivery date can't be in the past.");
+  if (v > addDaysIso(today, 730)) throw new ShopError("The expected delivery date is more than two years away.");
+  return v;
+}
 
 const PAGE = "/purchasing/receipts", O = "/api/purchasing/orders";
 
@@ -23,13 +38,13 @@ export const orderDone = (o: string) => sql`(${sql(o)}.status = 'received'
 
 async function listOrders() {
   const [orders, more] = await Promise.all([storage.listPurchaseOrders(), sql`SELECT p.id, s.name AS supplier, s.lead_days, (SELECT r.pr_number FROM purchase_requisitions r WHERE r.id = p.requisition_id) AS pr, ${orderDone("p")} AS done,
-      CASE WHEN p.type = 'stock' AND p.status IN ${sql(PO_AWAITING)} THEN (SELECT STRING_AGG(ROUND((l.quantity - l.quantity_received)::numeric, 2)::float8 || COALESCE(' ' || NULLIF(l.unit_of_measure, ''), '') || ' ' || l.description, ', ' ORDER BY l.id) FROM purchase_order_lines l WHERE l.po_id = p.id AND l.quantity - l.quantity_received > 0.0001) END AS outstanding
+      CASE WHEN p.status IN ${sql(PO_AWAITING)} THEN (SELECT STRING_AGG(ROUND((l.quantity - l.quantity_received)::numeric, 2)::float8 || COALESCE(' ' || NULLIF(l.unit_of_measure, ''), '') || ' ' || l.description, ', ' ORDER BY l.id) FROM purchase_order_lines l WHERE l.po_id = p.id AND l.quantity - l.quantity_received > 0.0001) END AS outstanding
     FROM purchase_orders p LEFT JOIN suppliers s ON s.id = p.supplier_id` as any]);
   const by = new Map<number, any>(more.map((m: any) => [m.id, m]));
   return orders.map((p) => {
-    const m = by.get(p.id), waiting = p.type === "stock" && PO_AWAITING.includes(p.status);
-    // Due the supplier's delivery lead time after approval. No lead time on the supplier card, no due date.
-    const due = waiting && p.approvedAt && m?.lead_days != null ? addDaysIso(hotelToday(new Date(p.approvedAt)), m.lead_days) : null;
+    const m = by.get(p.id), waiting = PO_AWAITING.includes(p.status);
+    // Orders made before the date was kept fall back on the supplier's delivery lead time.
+    const due = !waiting ? null : p.expectedDate ?? (p.approvedAt && m?.lead_days != null ? addDaysIso(hotelToday(new Date(p.approvedAt)), m.lead_days) : null);
     return { ...p, status: m?.done ? "completed" : p.status, supplierName: m?.supplier ?? "", due, daysLeft: due ? daysTo(due) : null, outstanding: m?.outstanding ?? "", prNumber: m?.pr ?? null } satisfies typeof p & OrderExtra;
   });
 }
@@ -81,6 +96,25 @@ export function registerOrderRoutes(app: Express) {
       if (was.created_by !== by) await notifyUserByFullName(was.created_by, note);
       if (was.held) await officeAlert("finance-daily", { category: "approval", linkPath: "/finance-daily/bills", title: `${was.held}: goods no longer coming`, body: `The balance of ${was.po_number} was cancelled. Change the bill to what was received, or cancel it.` }, { base: buildOriginFromRequest(req) });
     })().catch((e) => console.error("[orders] notify:", e));
+  }));
+
+  // The date moves with a reason, and the old one stays on record.
+  app.post(`${O}/:id/expected-date`, can, wrap(async (req, res) => {
+    const id = Number(req.params.id) || 0, reason = str(req.body?.reason, 300), by = who(req);
+    if (!isDate(req.body?.expectedDate)) throw new ShopError("Enter the expected delivery date.");
+    const to = await deliveryDate(req.body.expectedDate, 0);
+    if (!reason) throw new ShopError("Enter the reason for the new date.");
+    const p = await sql.begin(async (tx: any) => {
+      const [p] = await tx`SELECT p.*, s.name AS supplier, s.lead_days FROM purchase_orders p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ${id} FOR UPDATE OF p` as any[];
+      if (!p) throw new ShopError("Purchase order not found", 404);
+      if (!PO_AWAITING.includes(p.status)) throw new ShopError(`${p.po_number} is ${poPlain(p.status)}, so its delivery date can't be changed.`, 409);
+      const from = p.expected_date ?? (p.approved_at && p.lead_days != null ? addDaysIso(hotelToday(new Date(n(p.approved_at))), p.lead_days) : null);
+      if (from === to) throw new ShopError("That is already the expected delivery date.");
+      await tx`UPDATE purchase_orders SET expected_date = ${to}, date_changes = ${JSON.stringify([...dateChanges(p.date_changes), { at: Date.now(), by, from, to, reason }])} WHERE id = ${id}`;
+      return { ...p, from };
+    }) as any;
+    res.json(await storage.getPurchaseOrder(id));
+    void officeAlert("purchasing", { category: "stock", linkPath: "/purchasing/orders", title: `${p.po_number}: delivery now ${loanDate(to)}`, body: `${p.supplier}. ${p.from ? `Was ${loanDate(p.from)}. ` : ""}${by}: ${reason}` }, { excludeUserId: (req as any).user?.id, base: buildOriginFromRequest(req) }).catch((e) => console.error("[orders] notify:", e));
   }));
 
   app.get("/api/purchasing/goods-receipts", can, wrap(async (req, res) => {
