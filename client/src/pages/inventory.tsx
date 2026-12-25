@@ -85,6 +85,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
                   <TableCell><Badge variant={s.active ? "secondary" : "outline"}>{s.active ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => setCardId(s.id)} data-testid={`button-open-store-${s.id}`}>Card</Button>
                       <StoreFormDialog store={s} types={types} centres={centres} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-store-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       {canAdjust ? (
                         <AlertDialog>
@@ -174,6 +175,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
                   <TableCell><Badge variant={it.active ? "secondary" : "outline"}>{it.active ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => setCardId(it.id)} data-testid={`button-open-card-${it.id}`}>Card</Button>
                       <ItemFormDialog itemId={it.id} categories={categories} units={units} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-item-${it.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       {canAdjust ? (
                         <AlertDialog>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
+import { ClipboardList, Plus, Receipt, ShoppingCart, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
 import type { DefinitionListItem, Store } from "@shared/schema";
-import { usePage } from "./card-parts";
+import { HEAD, RecordButtons, SHEET, TITLE, usePage } from "./card-parts";
+import { ItemCardDialog } from "./item-card";
 
 type Account = { id: number; code: string; name: string; type: string };
 type Lists = { categories: DefinitionListItem[]; units: DefinitionListItem[] };
@@ -23,6 +24,7 @@ export function errorText(raw: string): string {
   try { return JSON.parse(body).error ?? body; } catch { return body; }
 }
 
+const RECORDS = [["orders", "PO history", ShoppingCart], ["sales", "Sales history", Receipt], ["internal", "Internal issue history", ClipboardList]] as const;
 const STEPS = [["item", "Item"], ["levels", "Levels & prices"], ["codes", "Codes"], ["location", "Location"], ["gl", "GL mapping"]] as const;
 
 /** A definition list, plus the present value when it isn't on the list. */
@@ -31,25 +33,27 @@ export function listOptions(list: DefinitionListItem[], now: string) {
   return now && !o.some((x) => x.value === now) ? [{ value: now, label: now }, ...o] : o;
 }
 
-export function Field({ label, hint, id, children }: { label: string; hint?: string; id: string; children: React.ReactNode }) {
-  return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>{children}{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>;
+export function Field({ label, hint, id, children, className = "" }: { className?: string; label: string; hint?: string; id: string; children: React.ReactNode }) {
+  return <div className={`min-w-0 space-y-1.5 ${className}`}><Label htmlFor={id}>{label}</Label>{children}{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>;
 }
 
 export function ItemFormDialog({ itemId, categories, units, trigger }: Lists & { itemId?: number; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [record, setRecord] = useState<string | null>(null);
   const { data: card, isError, error } = useQuery<ItemCard>({ queryKey: ["/api/inventory/items", itemId, "card"], enabled: open && !!itemId, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
   const { data: stores } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"], enabled: open });
   const ready = stores && (!itemId || card);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{itemId ? "Edit item" : "New inventory item"}</DialogTitle>
+      <DialogContent className={`${SHEET} sm:max-w-2xl`}>
+        <DialogHeader className={HEAD}>
+          <DialogTitle className={`${TITLE} truncate leading-snug`}>{itemId ? `Edit item${card ? `: ${card.name}` : ""}` : "New inventory item"}</DialogTitle>
           <DialogDescription className="sr-only">Item details, stock levels, prices, identifiers, locations and GL mapping</DialogDescription>
         </DialogHeader>
+        {itemId && <><RecordButtons screens={RECORDS} onOpen={setRecord} /><ItemCardDialog itemId={record ? itemId : null} start={record} onClose={() => setRecord(null)} categories={categories} units={units} canEdit={false} /></>}
         {ready ? <ItemForm card={itemId ? card : undefined} stores={stores} categories={categories} units={units} done={() => setOpen(false)} />
-          : <p className="py-6 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : "Loading…"}</p>}
+          : <p className="px-6 py-8 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : "Loading…"}</p>}
       </DialogContent>
     </Dialog>
   );
@@ -119,36 +123,36 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
   };
 
   return (
-    <form onSubmit={submit} className="min-w-0 space-y-3 sm:space-y-4" noValidate>
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Parts of the item">
+    <form onSubmit={submit} className="min-w-0 space-y-3 px-4 pb-4 pt-2 sm:space-y-4 sm:px-6 sm:pb-5" noValidate>
+      <div className="-mx-1 flex justify-between border-b border-border sm:mx-0 sm:justify-start sm:gap-6" role="tablist" aria-label="Parts of the item">
         {STEPS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={step === k} onClick={() => setStep(k)} data-testid={`button-form-${k}`}
-          className={`rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors ${step === k ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}>{l}</button>)}
+          className={`-mb-px whitespace-nowrap border-b-2 px-1 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[13px] ${step === k ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{l}</button>)}
       </div>
-      <div className="space-y-3 sm:space-y-4 sm:min-h-[19rem]" role="tabpanel">
+      <div className="space-y-3 sm:space-y-4 sm:min-h-[15rem]" role="tabpanel">
         {step === "item" && <>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <Field label="Stock code (SKU)" id="item-code"><Input id="item-code" placeholder="e.g. INV-0001" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-item-code" /></Field>
-          <Field label="Item name" id="item-name"><Input id="item-name" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-item-name" /></Field>
-          <Field label="Stock category" id="item-category">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-4">
+          <Field className="sm:col-span-3" label="Stock code (SKU)" id="item-code"><Input id="item-code" placeholder="e.g. INV-0001" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-item-code" /></Field>
+          <Field className="sm:col-span-3" label="Item name" id="item-name"><Input id="item-name" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-item-name" /></Field>
+          <Field className="sm:col-span-2" label="Stock category" id="item-category">
             <Select value={f.category} onValueChange={(v) => set("category", v)}>
               <SelectTrigger id="item-category" data-testid="select-item-category"><SelectValue placeholder="Select category" /></SelectTrigger>
               <SelectContent>{listOptions(categories, f.category).map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Unit of measure" id="item-unit">
+          <Field className="sm:col-span-2" label="Unit of measure" id="item-unit">
             <Select value={f.unitOfMeasure} onValueChange={(v) => set("unitOfMeasure", v)}>
               <SelectTrigger id="item-unit" data-testid="select-item-unit"><SelectValue placeholder="Select unit" /></SelectTrigger>
               <SelectContent>{listOptions(units, f.unitOfMeasure).map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="Status" id="item-active">
+          <Field className="sm:col-span-2" label="Status" id="item-active">
             <Select value={f.active ? "1" : "0"} onValueChange={(v) => set("active", v === "1")}>
               <SelectTrigger id="item-active" data-testid="select-item-active"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
             </Select>
           </Field>
+          <Field className="sm:col-span-6" label="Notes (optional)" id="item-notes"><Textarea id="item-notes" rows={phone ? 1 : 2} className="min-h-0 resize-none" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-item-notes" /></Field>
         </div>
-          <Field label="Notes (optional)" id="item-notes"><Textarea id="item-notes" rows={2} className="min-h-0" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-item-notes" /></Field>
         </>}
         {step === "levels" && <>
         <div className="grid grid-cols-3 gap-4">

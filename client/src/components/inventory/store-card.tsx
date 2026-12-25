@@ -11,16 +11,18 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { StoreCard } from "@shared/item-card";
 import type { DefinitionListItem } from "@shared/schema";
-import { amount, CardDialog, countOf, day, Fact, Guarded, labelOf, List, money, qty, type Screen, words } from "./card-parts";
+import { amount, CardDialog, countOf, DARK_BUTTON, day, Fact, Guarded, labelOf, List, money, qty, HEAD, RecordButtons, SHEET, TITLE, type Screen, words } from "./card-parts";
 import { errorText, Field, listOptions } from "./item-form";
 
 type Lists = { types: DefinitionListItem[]; centres: DefinitionListItem[] };
 type Editable = { id: number; code: string | null; name: string; type: string | null; costCentre: string | null; location: string | null; description: string | null; active: number | boolean };
 const NONE = "none";
+const RECORDS = [["items", "Items", Package], ["categories", "Stock by category", Layers], ["recent", "Last 30 days", CalendarDays], ["movements", "Movements", ArrowUpDown]] as const;
 
 export function StoreFormDialog({ store, types, centres, trigger }: Lists & { store?: Editable; trigger: React.ReactNode }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
+  const [record, setRecord] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const start = () => ({ code: store?.code ?? "", name: store?.name ?? "", type: store?.type ?? "", costCentre: store?.costCentre ?? "", location: store?.location ?? "", description: store?.description ?? "", active: store ? !!store.active : true });
   const [f, setF] = useState(start);
@@ -40,9 +42,10 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{store ? "Edit store" : "New store"}</DialogTitle><DialogDescription className="sr-only">Store ID, name, type, cost centre and location</DialogDescription></DialogHeader>
-        <form className="min-w-0 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setProblem(f.name.trim() ? "" : "Enter the store name."); if (f.name.trim()) save.mutate(); }}>
+      <DialogContent className={`${SHEET} sm:max-w-2xl`}>
+        <DialogHeader className={HEAD}><DialogTitle className={`${TITLE} truncate leading-snug`}>{store ? `Edit store: ${store.name}` : "New store"}</DialogTitle><DialogDescription className="sr-only">Store ID, name, type, cost centre and location</DialogDescription></DialogHeader>
+        {store && <><RecordButtons screens={RECORDS} onOpen={setRecord} /><StoreCardDialog storeId={record ? store.id : null} start={record} onClose={() => setRecord(null)} types={types} centres={centres} /></>}
+        <form className="min-w-0 space-y-4 px-4 py-4 sm:px-6 sm:py-5" noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setProblem(f.name.trim() ? "" : "Enter the store name."); if (f.name.trim()) save.mutate(); }}>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Store ID" id="store-code" hint={store ? undefined : "Empty: numbered for you."}><Input id="store-code" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-store-code" /></Field>
             <Field label="Store name" id="store-name"><Input id="store-name" placeholder="e.g. Main Store" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-store-name" /></Field>
@@ -67,20 +70,20 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
   );
 }
 
-export function StoreCardDialog({ storeId, onClose, types, centres }: Lists & { storeId: number | null; onClose: () => void }) {
+export function StoreCardDialog({ start, storeId, onClose, types, centres }: Lists & { start?: string | null; storeId: number | null; onClose: () => void }) {
   const { data: c, isError, error } = useQuery<StoreCard>({ queryKey: ["/api/inventory/stores", storeId, "card"], enabled: !!storeId, staleTime: 0 });
   const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"], enabled: !!storeId });
   const { data: units = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/unit_of_measure/items"], enabled: !!storeId });
   const screens: Screen[] = !c ? [] : [
-    { key: "items", label: "Items", icon: Package, count: c.items.length, note: "Value at purchase cost, in KES.", body: <List rows={c.items} find={(r) => `${r.code} ${r.name} ${labelOf(categories, r.category)} ${r.shelf} ${r.bin}`} empty="No items in this store." cols={[["Item", (r) => r.name], ["Code", (r) => r.code], ["Category", (r) => labelOf(categories, r.category)], ["Shelf", (r) => (r.shelf ? `Shelf ${r.shelf}` : "—")], ["Bin", (r) => (r.bin ? `Bin ${r.bin}` : "—")], ["Balance", (r) => <span className={r.low ? "font-medium text-destructive" : ""}>{qty(r.balance)} {labelOf(units, r.unit)}{r.low ? " (low)" : ""}</span>, true], ["Value", (r) => amount(r.value), true]]} /> },
-    { key: "categories", label: "Stock by category", icon: Layers, count: c.byCategory.length, note: "Value at purchase cost, in KES.", body: <List rows={c.byCategory} empty="No stock in this store." cols={[["Category", (r) => labelOf(categories, r.category, "No category")], ["Items", (r) => qty(r.items), true], ["Value", (r) => amount(r.value), true]]} /> },
-    { key: "recent", label: "Last 30 days", icon: CalendarDays, count: c.recent.length, note: "Value at the cost recorded on each movement, in KES.", body: <List rows={c.recent} empty="No movements in the last 30 days." cols={[["Movement", (r) => words(r.type)], ["Direction", (r) => (r.in ? "In" : "Out")], ["Entries", (r) => qty(r.entries), true], ["Value", (r) => amount(r.value), true]]} /> },
-    { key: "movements", label: "Movements", icon: ArrowUpDown, ...countOf(c.movements), note: "Amounts in KES. Latest 200 records.", body: <Guarded data={c.movements} find={(r) => `${r.item} ${words(r.type)} ${r.by}`} empty="No stock movements yet." cols={[["Item", (r) => r.item], ["Date", (r) => day(r.at)], ["Movement", (r) => words(r.type)], ["By", (r) => r.by], ["Unit cost", (r) => amount(r.unitCost), true], ["Quantity", (r) => `${r.in ? "+" : "−"}${qty(r.quantity)}`, true], ["Balance", (r) => qty(r.balance), true]]} /> },
+    { key: "items", main: true, label: "Items", icon: Package, count: c.items.length, note: "Value at purchase cost, in KES.", body: <List rows={c.items} find={(r) => `${r.code} ${r.name} ${labelOf(categories, r.category)} ${r.shelf} ${r.bin}`} empty="No items in this store." cols={[["Item", (r) => r.name], ["Code", (r) => r.code], ["Category", (r) => labelOf(categories, r.category)], ["Shelf", (r) => (r.shelf ? `Shelf ${r.shelf}` : "—")], ["Bin", (r) => (r.bin ? `Bin ${r.bin}` : "—")], ["Balance", (r) => <span className={r.low ? "font-medium text-destructive" : ""}>{qty(r.balance)} {labelOf(units, r.unit)}{r.low ? " (low)" : ""}</span>, true], ["Value", (r) => amount(r.value), true]]} /> },
+    { key: "categories", main: true, label: "Stock by category", icon: Layers, count: c.byCategory.length, note: "Value at purchase cost, in KES.", body: <List rows={c.byCategory} empty="No stock in this store." cols={[["Category", (r) => labelOf(categories, r.category, "No category")], ["Items", (r) => qty(r.items), true], ["Value", (r) => amount(r.value), true]]} /> },
+    { key: "recent", main: true, label: "Last 30 days", icon: CalendarDays, count: c.recent.length, note: "Value at the cost recorded on each movement, in KES.", body: <List rows={c.recent} empty="No movements in the last 30 days." cols={[["Movement", (r) => words(r.type)], ["Direction", (r) => (r.in ? "In" : "Out")], ["Entries", (r) => qty(r.entries), true], ["Value", (r) => amount(r.value), true]]} /> },
+    { key: "movements", main: true, label: "Movements", icon: ArrowUpDown, ...countOf(c.movements), note: "Amounts in KES. Latest 200 records.", body: <Guarded data={c.movements} find={(r) => `${r.item} ${words(r.type)} ${r.by}`} empty="No stock movements yet." cols={[["Item", (r) => r.item], ["Date", (r) => day(r.at)], ["Movement", (r) => words(r.type)], ["By", (r) => r.by], ["Unit cost", (r) => amount(r.unitCost), true], ["Quantity", (r) => `${r.in ? "+" : "−"}${qty(r.quantity)}`, true], ["Balance", (r) => qty(r.balance), true]]} /> },
   ];
   return (
-    <CardDialog key={storeId ?? 0} open={!!storeId} onClose={onClose} testId="dialog-store-card" name={c?.name ?? "Store card"} sub={c ? `${c.code} · ${labelOf(types, c.type, "No store type")}` : ""}
+    <CardDialog key={`${storeId ?? 0}-${start ?? ""}`} start={start} open={!!storeId} onClose={onClose} testId="dialog-store-card" name={c?.name ?? "Store card"} sub={c ? `${c.code} · ${labelOf(types, c.type, "No store type")}` : ""}
       waiting={c ? undefined : isError ? errorText((error as Error).message) : "Loading…"}
-      badges={c && <>{!c.active && <Badge variant="outline">Inactive</Badge>}{c.isShop && <Badge variant="secondary">Hotel Shop</Badge>}</>}
+      badges={c && <>{!c.active && <Badge variant="secondary">Inactive</Badge>}{c.isShop && <Badge variant="secondary">Hotel Shop</Badge>}</>}
       screens={screens}
       face={c && (
         <>
@@ -88,7 +91,7 @@ export function StoreCardDialog({ storeId, onClose, types, centres }: Lists & { 
             <div className="min-w-0" data-testid="card-store-value"><div className="text-xs text-muted-foreground">Stock value at purchase cost</div><div className="truncate text-3xl font-semibold leading-tight tabular-nums">{money(c.summary.value)}</div></div>
             <div className="shrink-0 text-right" data-testid="card-store-items"><div className="text-xs text-muted-foreground">Items in stock</div><div className="text-xl font-semibold tabular-nums">{qty(c.summary.items)}</div></div>
           </div>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border/70 pt-3 sm:grid-cols-3 sm:pt-4">
             <Fact label="Store ID">{c.code}</Fact>
             <Fact label="Store type">{labelOf(types, c.type, "Not set")}</Fact>
             <Fact label="Cost centre">{labelOf(centres, c.costCentre, "Not set")}</Fact>
@@ -98,7 +101,7 @@ export function StoreCardDialog({ storeId, onClose, types, centres }: Lists & { 
           </dl>
         </>
       )}
-      action={c && <StoreFormDialog store={c} types={types} centres={centres} trigger={<Button size="sm" data-testid="button-card-edit-store"><Pencil className="mr-1 h-4 w-4" /> Edit store</Button>} />}
+      action={c && <StoreFormDialog store={c} types={types} centres={centres} trigger={<Button size="sm" variant="outline" className={DARK_BUTTON} data-testid="button-card-edit-store"><Pencil className="mr-1 h-4 w-4" /> Edit store</Button>} />}
     />
   );
 }

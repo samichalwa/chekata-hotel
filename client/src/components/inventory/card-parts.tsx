@@ -62,7 +62,7 @@ export function List<T>({ rows, cols, empty, find, when, totals }: ListProps<T> 
           </Select>}
         </div>
       )}
-      {totals && <dl className="grid auto-cols-fr grid-flow-col gap-3 rounded-md bg-primary/5 px-3 py-2" data-testid="card-totals">{totals(kept).map(([l, v]) => <Fact key={l} label={l}>{v}</Fact>)}</dl>}
+      {totals && <dl className="grid auto-cols-fr grid-flow-col gap-3 rounded-lg bg-primary/[0.07] px-4 py-2.5" data-testid="card-totals">{totals(kept).map(([l, v]) => <Fact key={l} label={l}>{v}</Fact>)}</dl>}
       {!kept.length ? <p className="py-8 text-center text-sm text-muted-foreground">Nothing found.</p> : phone ? (
         <ul className="divide-y divide-border border-y border-border">
           {shown.map((r, i) => (
@@ -95,54 +95,86 @@ export const Fact = ({ label, children, sub, id }: { label: string; children: Re
   </div>
 );
 
-export type Screen = { key: string; label: string; icon: LucideIcon; count?: number | string; locked?: boolean; small?: boolean; note?: string; body: React.ReactNode };
+export type Screen = { key: string; label: string; icon: LucideIcon; count?: number | string; locked?: boolean; small?: boolean; /** One of the large buttons. */ main?: boolean; note?: string; body: React.ReactNode };
 export const countOf = (d: CardRows<unknown>) => (d.rows ? { count: d.rows.length >= CARD_ROWS ? `${CARD_ROWS}+` : d.rows.length } : { locked: true });
 
+/** Shared look of the cards, their screens and their edit forms: dark header, light body. */
+export const SHEET = "max-h-[94dvh] grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden border-0 bg-card p-0 shadow-2xl focus:outline-none sm:p-0 [&>button:last-child]:right-4 [&>button:last-child]:top-4 [&>button:last-child]:text-sidebar-foreground sm:[&>button:last-child]:right-5 sm:[&>button:last-child]:top-5";
+export const HEAD = "space-y-0 border-b-2 border-sidebar-primary bg-sidebar px-4 py-3.5 pr-12 text-left text-sidebar-foreground sm:px-6 sm:py-4 sm:pr-14";
+export const TITLE = "!font-sans font-semibold normal-case !tracking-normal text-sidebar-accent-foreground";
+/** The main button on the dark header. */
+export const DARK_BUTTON = "border-transparent bg-sidebar-primary font-semibold text-sidebar-primary-foreground hover:bg-sidebar-primary/90";
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 /** The card itself. `screens` become the buttons on its face; each opens in place of the face, with a way back. */
-export function CardDialog({ open, onClose, name, sub, badges, face, screens, action, testId, waiting }: {
-  open: boolean; onClose: () => void; name: string; sub: string; badges?: React.ReactNode; face: React.ReactNode; screens: Screen[]; action?: React.ReactNode; testId: string; waiting?: string;
+export function CardDialog({ start = null, open, onClose, name, sub, badges, face, screens, action, testId, waiting }: {
+  /** Opens one screen straight away; Back then closes. */
+  start?: string | null; open: boolean; onClose: () => void; name: string; sub: string; badges?: React.ReactNode; face: React.ReactNode; screens: Screen[]; action?: React.ReactNode; testId: string; waiting?: string;
 }) {
-  const [at, setAt] = useState<string | null>(null);
+  const [at, setAt] = useState<string | null>(start);
   const screen = screens.find((s) => s.key === at);
-  const close = () => { setAt(null); onClose(); };
+  const close = () => { setAt(start); onClose(); };
+  const back = () => (start ? close() : setAt(null));
+  const main = screens.filter((s) => s.main), more = screens.filter((s) => !s.main);
+  const count = (s: Screen) => (s.locked ? <Lock className="h-3.5 w-3.5" aria-label="No access" /> : s.count);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className={`max-h-[94dvh] grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden p-0 focus:outline-none sm:p-0 ${screen && !screen.small ? "sm:max-w-5xl" : "sm:max-w-2xl"}`} data-testid={testId} tabIndex={-1} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
-        onEscapeKeyDown={(e) => { if (screen) { e.preventDefault(); setAt(null); } }}>
-        <DialogHeader className="space-y-0.5 border-b border-border px-4 py-3 pr-12 text-left sm:px-6 sm:py-4 sm:pr-14">
-          {screen ? (
-            <div className="flex min-w-0 items-center gap-3">
-              <Button type="button" size="sm" variant="outline" onClick={() => setAt(null)} data-testid="button-card-back"><ArrowLeft className="mr-1 h-4 w-4" /> Back</Button>
-              <div className="min-w-0"><DialogTitle className="truncate text-base sm:text-lg">{screen.label}</DialogTitle><DialogDescription className="truncate text-xs">{name} · {sub}</DialogDescription></div>
+      <DialogContent className={`${SHEET} ${(screen && !screen.small) || (start && !screen) ? "sm:max-w-5xl" : "sm:max-w-2xl"}`} data-testid={testId} tabIndex={-1} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
+        onEscapeKeyDown={(e) => { if (screen) { e.preventDefault(); back(); } }}>
+        <DialogHeader className={HEAD}>
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            {screen && <Button type="button" size="sm" variant="outline" className="shrink-0 border-transparent bg-sidebar-foreground/15 text-sidebar-accent-foreground hover:bg-sidebar-foreground/25" onClick={back} data-testid="button-card-back"><ArrowLeft className="mr-1 h-4 w-4" /> Back</Button>}
+            <div className="min-w-0 flex-1">
+              <DialogTitle className={`${TITLE} line-clamp-2 text-base leading-snug sm:text-lg sm:leading-snug`}>{screen ? screen.label : name}</DialogTitle>
+              <div className="mt-0.5 flex min-w-0 items-center gap-2"><DialogDescription className="min-w-0 truncate text-xs text-sidebar-foreground/70 sm:text-[13px]">{screen ? `${name} · ${sub}` : sub}</DialogDescription>{!screen && badges && <span className="flex shrink-0 gap-1.5">{badges}</span>}</div>
             </div>
-          ) : (
-            <div className="flex min-w-0 items-center justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-              <DialogTitle className="line-clamp-2 text-base leading-snug sm:text-xl sm:leading-snug">{name}</DialogTitle>
-              <div className="flex min-w-0 items-center gap-2"><DialogDescription className="min-w-0 truncate">{sub}</DialogDescription>{badges && <span className="flex shrink-0 gap-1.5">{badges}</span>}</div>
-              </div>
-              {action && <div className="shrink-0">{action}</div>}
-            </div>
-          )}
+            {!screen && action && <div className="shrink-0">{action}</div>}
+          </div>
         </DialogHeader>
         {waiting ? <p className="px-6 py-10 text-sm text-muted-foreground">{waiting}</p> : screen ? (
-          <div className="min-w-0 px-4 py-4 sm:min-h-[16rem] sm:px-6" data-testid={`screen-${screen.key}`}>{screen.body}{screen.note && <p className="mt-3 text-xs text-muted-foreground">{screen.note}</p>}</div>
+          <div className="min-w-0 px-4 py-4 sm:min-h-[16rem] sm:px-6 sm:py-5" data-testid={`screen-${screen.key}`}>{screen.body}{screen.note && <p className="mt-3 text-xs text-muted-foreground">{screen.note}</p>}</div>
         ) : (
-          <div className="min-w-0 space-y-3 px-4 py-3 sm:space-y-5 sm:px-6 sm:py-5">
+          <div className="min-w-0 space-y-3 px-4 py-3.5 sm:space-y-5 sm:px-6 sm:py-5">
             {face}
-            <div className={`grid gap-2 ${screens.length % 3 ? "grid-cols-2" : "grid-cols-3"}`}>
-              {screens.map((s) => (
+            <div className={`grid gap-2 sm:gap-3 ${main.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+              {main.map((s) => (
                 <button key={s.key} type="button" onClick={() => setAt(s.key)} data-testid={`button-open-${s.key}`}
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-1 rounded-md border border-border px-2.5 py-1.5 text-left transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-nowrap sm:px-3 sm:py-3">
-                  <s.icon className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="order-last w-full min-w-0 text-[13px] font-medium leading-tight sm:order-none sm:w-auto sm:flex-1">{s.label}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{s.locked ? <Lock className="h-3.5 w-3.5" aria-label="No access" /> : s.count}</span>
+                  className={`group min-w-0 rounded-lg bg-primary/[0.07] p-2.5 text-left transition-colors hover:bg-primary/[0.14] sm:p-3.5 ${FOCUS}`}>
+                  <span className="flex items-center justify-between gap-2"><s.icon className="h-[18px] w-[18px] text-primary" /><span className="text-base font-semibold leading-none tabular-nums sm:text-lg">{count(s)}</span></span>
+                  <span className="mt-2 block text-[13px] font-medium leading-tight sm:mt-3">{s.label}</span>
                 </button>
               ))}
             </div>
+            {more.length > 0 && (
+              <div className="grid grid-cols-2 gap-x-4 border-t border-border/70 pt-1 sm:grid-cols-3 sm:gap-x-6 sm:pt-2">
+                {more.map((s) => (
+                  <button key={s.key} type="button" onClick={() => setAt(s.key)} data-testid={`button-open-${s.key}`}
+                    className={`group flex min-w-0 items-center gap-2 rounded-md py-1.5 text-left text-[13px] transition-colors hover:text-primary sm:py-2 ${FOCUS}`}>
+                    <s.icon className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+                    <span className="min-w-0 flex-1 leading-tight">{s.label}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{count(s)}</span>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The records buttons on an edit form, so history is one click away from either the card or the form. */
+export function RecordButtons({ screens, onOpen }: { screens: readonly (readonly [key: string, label: string, icon: LucideIcon])[]; onOpen: (key: string) => void }) {
+  return (
+    <div className={`grid gap-2 bg-primary/[0.07] px-4 py-2 sm:px-6 ${screens.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="Records">
+      {screens.map(([key, label, Icon]) => (
+        <button key={key} type="button" onClick={() => onOpen(key)} data-testid={`button-record-${key}`}
+          className={`flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md bg-card px-2 py-1.5 text-[13px] font-medium leading-tight shadow-sm transition-colors hover:text-primary ${FOCUS}`}>
+          <Icon className="hidden h-4 w-4 shrink-0 text-primary sm:block" /><span className="min-w-0">{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
