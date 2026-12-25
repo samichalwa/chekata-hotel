@@ -1,3 +1,5 @@
+/** How far back each list on the item and store cards goes, in records. */
+export const CARD_ROWS = 200;
 export const ITEM_CODE_KINDS = ["Barcode", "Supplier code", "Part number", "Model number", "Other"] as const;
 
 /** Rows, or the right someone needs to see them. */

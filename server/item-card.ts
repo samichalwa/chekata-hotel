@@ -3,7 +3,7 @@
 import type { Express, Request } from "express";
 import { insertInventoryItemSchema, MODULE_LABELS } from "@shared/schema";
 import { functionsAllow } from "@shared/functions";
-import { ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
+import { CARD_ROWS, ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { parsePermissions, requireModule } from "./auth";
 import { sql, storage } from "./storage";
@@ -120,25 +120,25 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
     sql`SELECT store_id, SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END) AS q FROM stock_ledger WHERE item_id = ${id} AND store_id IN ${sql(ids)} GROUP BY store_id`,
     sql`SELECT id, price, barcode, active FROM shop_products WHERE inventory_item_id = ${id}`,
     sql`SELECT g.grn_number, g.received_at, g.store_id, g.received_by, l.quantity_received AS q, l.unit_cost, o.po_number, s.name AS supplier FROM goods_receipt_lines l JOIN goods_receipts g ON g.id = l.grn_id
-      LEFT JOIN purchase_orders o ON o.id = g.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} AND g.status <> 'cancelled' AND g.store_id IN ${sql(ids)} ORDER BY g.received_at DESC, l.id DESC LIMIT 100`,
+      LEFT JOIN purchase_orders o ON o.id = g.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} AND g.status <> 'cancelled' AND g.store_id IN ${sql(ids)} ORDER BY g.received_at DESC, l.id DESC LIMIT ${CARD_ROWS}`,
     sql`SELECT COALESCE(SUM(GREATEST(l.quantity - l.quantity_received, 0)), 0) AS q FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id WHERE l.item_id = ${id} AND o.type = 'stock' AND o.status IN ${sql(OPEN_PO)}`,
     sql`SELECT o.order_no, o.sold_at, o.voided_at, o.customer_name, o.room_name, l.store_id, l.quantity, l.unit_price, l.amount, l.unit_cost, l.unit FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
-      WHERE l.inventory_item_id = ${id} AND o.sold_at IS NOT NULL AND l.store_id IN ${sql(ids)} ORDER BY o.sold_at DESC, l.id DESC LIMIT 100`,
-    sql`SELECT created_at, store_id, transaction_type, direction, quantity, balance_after, unit_cost, notes, created_by FROM stock_ledger WHERE item_id = ${id} AND store_id IN ${sql(ids)} ORDER BY id DESC LIMIT 100`,
+      WHERE l.inventory_item_id = ${id} AND o.sold_at IS NOT NULL AND l.store_id IN ${sql(ids)} ORDER BY o.sold_at DESC, l.id DESC LIMIT ${CARD_ROWS}`,
+    sql`SELECT created_at, store_id, transaction_type, direction, quantity, balance_after, unit_cost, notes, created_by FROM stock_ledger WHERE item_id = ${id} AND store_id IN ${sql(ids)} ORDER BY id DESC LIMIT ${CARD_ROWS}`,
     sql`SELECT id, code, name FROM chart_of_accounts`, shopSettings(), storage.getSettings(),
   ]) as any[];
 
   const purchasing = MODULE_LABELS.purchasing;
   const purchaseOrders = !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", purchasing) : { rows: (await sql`SELECT o.po_number, o.created_at, o.status, s.name AS supplier, l.quantity, l.quantity_received, l.unit_cost
-      FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} ORDER BY o.created_at DESC, l.id DESC LIMIT 100` as any[])
+      FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} ORDER BY o.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.po_number, at: num(r.created_at)!, status: r.status, supplier: r.supplier, quantity: n(r.quantity), received: n(r.quantity_received), unitCost: n(r.unit_cost) })) };
   const purchaseRequisitions = !mayRead(req, "purchasing", "/api/purchasing/requisitions") ? needs("Purchase requisitions", purchasing) : { rows: (await sql`SELECT r.pr_number, r.created_at, r.status, r.requested_by, l.quantity, l.estimated_unit_cost
-      FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT 100` as any[])
+      FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.pr_number, at: num(r.created_at)!, status: r.status, by: r.requested_by, quantity: n(r.quantity), unitCost: n(r.estimated_unit_cost) })) };
   const internalLabel = MODULE_LABELS["internal-requisitions"];
   const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued,
         (SELECT k.unit_cost FROM stock_ledger k WHERE k.reference_type = 'internal_requisition' AND k.reference_id = r.id AND k.item_id = l.item_id AND k.direction = 'out' ORDER BY k.id DESC LIMIT 1) AS unit_cost
-      FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.store_id IN ${sql(ids)} ORDER BY r.created_at DESC, l.id DESC LIMIT 100` as any[])
+      FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.store_id IN ${sql(ids)} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), unitCost: num(r.unit_cost) })) };
 
   const perStore = stores.map((s) => { const p = places.find((x: any) => x.store_id === s.id); return { storeId: s.id, store: s.name, location: s.location, shelf: p?.shelf ?? null, bin: p?.bin ?? null, balance: r2(n(balances.find((b: any) => b.store_id === s.id)?.q)) }; });

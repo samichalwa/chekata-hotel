@@ -1,7 +1,7 @@
 // Stores: ID, type, cost centre, and a card with a summary of the stock each one holds.
 import type { Express, Request } from "express";
 import { insertStoreSchema, MODULE_LABELS } from "@shared/schema";
-import type { StoreCard } from "@shared/item-card";
+import { CARD_ROWS, type StoreCard } from "@shared/item-card";
 import { requireModule } from "./auth";
 import { mayRead, needs } from "./item-card";
 import { n, r2, ShopError, shopSettings, wrap } from "./shop";
@@ -41,7 +41,7 @@ async function storeCard(req: Request, id: number): Promise<StoreCard> {
       WHERE b.seen OR p.id IS NOT NULL ORDER BY i.name`,
     sql`SELECT transaction_type, direction, COUNT(*)::int AS entries, SUM(quantity * unit_cost) AS value FROM stock_ledger WHERE store_id = ${id} AND created_at >= ${Date.now() - 30 * 86400000} GROUP BY 1, 2 ORDER BY 2, 1`,
     sql`SELECT MAX(created_at) AS at FROM stock_ledger WHERE store_id = ${id}`,
-    sql`SELECT l.created_at, l.transaction_type, l.direction, l.quantity, l.balance_after, l.unit_cost, l.created_by, i.name FROM stock_ledger l LEFT JOIN inventory_items i ON i.id = l.item_id WHERE l.store_id = ${id} ORDER BY l.id DESC LIMIT 100`,
+    sql`SELECT l.created_at, l.transaction_type, l.direction, l.quantity, l.balance_after, l.unit_cost, l.created_by, i.name FROM stock_ledger l LEFT JOIN inventory_items i ON i.id = l.item_id WHERE l.store_id = ${id} ORDER BY l.id DESC LIMIT ${CARD_ROWS}`,
     shopSettings(),
   ]) as any[];
   const items = rows.map((r: any) => {

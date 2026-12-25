@@ -1,126 +1,84 @@
 import { useQuery } from "@tanstack/react-query";
-import { Pencil } from "lucide-react";
+import { ArrowUpDown, Barcode, BookOpen, ClipboardList, FileText, MapPin, Pencil, Receipt, ShoppingCart, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { CardRows, ItemCard } from "@shared/item-card";
+import type { ItemCard } from "@shared/item-card";
 import type { DefinitionListItem } from "@shared/schema";
+import { amount, CardDialog, countOf, day, Fact, Guarded, labelOf, List, money, qty, type Screen, words } from "./card-parts";
 import { errorText, ItemFormDialog } from "./item-form";
 
-export const money = (v: number | null | undefined) => (v == null ? "—" : `KES ${v.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-export const qty = (v: number) => v.toLocaleString("en-KE", { maximumFractionDigits: 3 });
-export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" });
-export const words = (s: string) => { const t = s.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const KES = "Amounts in KES. Latest 200 records.";
+const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((t, r) => t + f(r), 0);
+const DEAD = ["cancelled", "rejected"];
 
-type Col<T> = [head: string, cell: (r: T) => React.ReactNode, right?: boolean];
-export function List<T>({ rows, cols, empty, limit = 100 }: { limit?: number | null; rows: T[]; cols: Col<T>[]; empty: string }) {
-  if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
+/** Where the balance sits between empty and the maximum, with the reorder level marked. */
+function LevelBar({ c, low }: { c: ItemCard; low: boolean }) {
+  const top = c.maxLevel ?? Math.max(c.balance, c.reorderLevel * 2);
+  if (!(top > 0)) return null;
+  const at = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
-      <Table>
-        <TableHeader><TableRow>{cols.map(([h, , r]) => <TableHead key={h} className={`whitespace-nowrap ${r ? "text-right" : ""}`}>{h}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{rows.map((x, i) => <TableRow key={i}>{cols.map(([h, c, r]) => <TableCell key={h} className={`whitespace-nowrap ${r ? "text-right tabular-nums" : ""}`}>{c(x)}</TableCell>)}</TableRow>)}</TableBody>
-      </Table>
-      {limit && rows.length >= limit && <p className="px-4 py-2 text-xs text-muted-foreground">Showing the latest 100.</p>}
+    <div className="relative h-1.5 rounded-full bg-border" role="img" aria-label={`Balance ${qty(c.balance)}, reorder level ${qty(c.reorderLevel)}, maximum ${c.maxLevel == null ? "not set" : qty(c.maxLevel)}`}>
+      <div className={`h-full rounded-full ${low ? "bg-destructive" : "bg-primary"}`} style={{ width: at(c.balance) }} />
+      {c.reorderLevel > 0 && <div className="absolute -top-1 h-3.5 w-0.5 bg-foreground" style={{ left: at(c.reorderLevel) }} />}
     </div>
   );
 }
-export function Guarded<T>({ data, ...rest }: { data: CardRows<T>; cols: Col<T>[]; empty: string }) {
-  return data.rows ? <List rows={data.rows} {...rest} /> : <p className="py-6 text-center text-sm text-muted-foreground">You can't see these records. {data.needs}</p>;
-}
-export const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words text-sm">{children}</dd></div>;
-export const Tile = ({ label, value, sub, id }: { label: string; value: string; sub: string; id: string }) => (
-  <div className="min-w-0 rounded-md border border-border p-3" data-testid={`card-${id}`}><div className="text-xs text-muted-foreground">{label}</div><div className="truncate text-base font-semibold tabular-nums">{value}</div><div className="text-xs text-muted-foreground">{sub}</div></div>
-);
 
 export function ItemCardDialog({ itemId, onClose, categories, units, canEdit }: { itemId: number | null; onClose: () => void; categories: DefinitionListItem[]; units: DefinitionListItem[]; canEdit: boolean }) {
   const { data: c, isError, error } = useQuery<ItemCard>({ queryKey: ["/api/inventory/items", itemId, "card"], enabled: !!itemId, staleTime: 0 });
-  const label = (list: DefinitionListItem[], v: string | null) => list.find((x) => x.code === v)?.label ?? v ?? "—";
-  const unit = c ? label(units, c.unit) : "";
+  const unit = c ? labelOf(units, c.unit) : "";
   const low = !!c && c.active && c.balance <= Math.max(c.reorderLevel, c.minLevel ?? 0) && (c.reorderLevel > 0 || !!c.minLevel);
+  const kept = c ? c.stores.filter((s) => s.balance !== 0 || s.shelf || s.bin) : [];
+  const place = kept.length === 1 ? [kept[0].shelf && `Shelf ${kept[0].shelf}`, kept[0].bin && `Bin ${kept[0].bin}`].filter(Boolean).join(", ") : "";
+  const warning = !c ? "" : !c.gl.assetId ? "No stock account. Set one in Edit item, GL mapping." : c.cost <= 0 ? "No purchase cost. Issues go out at zero." : "";
+
+  const screens: Screen[] = !c ? [] : [
+    { key: "orders", label: "PO history", icon: ShoppingCart, ...countOf(c.purchaseOrders), note: `${KES} Totals leave out cancelled and rejected orders.`, body: <Guarded data={c.purchaseOrders} when={(r) => r.at} totals={(l) => { const k = l.filter((r) => !DEAD.includes(r.status)); return [["Ordered", qty(sum(k, (r) => r.quantity))], ["Received", qty(sum(k, (r) => r.received))], ["Order value", amount(sum(k, (r) => r.quantity * r.unitCost))]]; }} find={(r) => `${r.number} ${r.supplier} ${r.status}`} empty="No purchase orders for this item." cols={[["Order", (r) => r.number], ["Date", (r) => day(r.at)], ["Supplier", (r) => r.supplier ?? "—"], ["Status", (r) => words(r.status)], ["Ordered", (r) => qty(r.quantity), true], ["Received", (r) => qty(r.received), true], ["Unit cost", (r) => amount(r.unitCost), true]]} /> },
+    { key: "purchases", label: "Goods received", icon: Truck, ...countOf(c.purchases), note: KES, body: <Guarded data={c.purchases} when={(r) => r.at} find={(r) => `${r.number} ${r.supplier} ${r.order} ${r.store}`} empty="Nothing received yet." cols={[["Goods receipt", (r) => r.number], ["Date", (r) => day(r.at)], ["Supplier", (r) => r.supplier ?? "—"], ["Order", (r) => r.order ?? "—"], ["Store", (r) => r.store], ["Quantity", (r) => qty(r.quantity), true], ["Unit cost", (r) => amount(r.unitCost), true]]} /> },
+    { key: "requisitions", label: "Purchase requisitions", icon: FileText, ...countOf(c.purchaseRequisitions), note: KES, body: <Guarded data={c.purchaseRequisitions} when={(r) => r.at} find={(r) => `${r.number} ${r.by} ${r.status}`} empty="No purchase requisitions for this item." cols={[["Requisition", (r) => r.number], ["Date", (r) => day(r.at)], ["Requested by", (r) => r.by], ["Status", (r) => words(r.status)], ["Quantity", (r) => qty(r.quantity), true], ["Estimated cost", (r) => amount(r.unitCost), true]]} /> },
+    { key: "internal", label: "Internal issue history", icon: ClipboardList, ...countOf(c.internal), note: `Issued at purchase cost, loans included. ${KES}`, body: <Guarded data={c.internal} when={(r) => r.at} totals={(l) => [["Requested", qty(sum(l, (r) => r.requested))], ["Issued", qty(sum(l, (r) => r.issued))], ["Value issued", amount(sum(l, (r) => r.issued * (r.unitCost ?? 0)))]]} find={(r) => `${r.number} ${r.department} ${r.by} ${r.store} ${r.status}`} empty="No internal requisitions for this item." cols={[["Requisition", (r) => r.number], ["Date", (r) => day(r.at)], ["For", (r) => r.department ?? r.by], ["Store", (r) => r.store], ["Status", (r) => (r.type === "loan" ? `${words(r.status)} (loan)` : words(r.status))], ["Issued", (r) => `${qty(r.issued)} of ${qty(r.requested)}`, true], ["Purchase cost", (r) => amount(r.unitCost), true], ["Value", (r) => (r.unitCost == null ? "—" : amount(r.unitCost * r.issued)), true]]} /> },
+    { key: "sales", label: "Sales history", icon: Receipt, ...countOf(c.sales), note: `${KES} Totals leave out voided sales.`, body: <Guarded data={c.sales} when={(r) => r.at} totals={(l) => { const k = l.filter((r) => !r.voided), a = sum(k, (r) => r.amount); return [["Sold", qty(sum(k, (r) => r.quantity))], ["Amount", amount(a)], ["Profit", amount(a - sum(k, (r) => r.quantity * r.cost))]]; }} find={(r) => `${r.number} ${r.customer ?? "walk-in"}`} empty="No shop sales yet." cols={[["Sale", (r) => (r.voided ? `${r.number} (voided)` : r.number)], ["Date", (r) => day(r.at)], ["Customer", (r) => r.customer || "Walk-in"], ["Quantity", (r) => qty(r.quantity), true], ["Price", (r) => amount(r.price), true], ["Purchase cost", (r) => amount(r.cost), true], ["Amount", (r) => amount(r.amount), true]]} /> },
+    { key: "movements", label: "Movements", icon: ArrowUpDown, ...countOf(c.movements), note: KES, body: <Guarded data={c.movements} when={(r) => r.at} find={(r) => `${r.store} ${words(r.type)} ${r.by}`} empty="No stock movements yet." cols={[["Movement", (r) => words(r.type)], ["Date", (r) => day(r.at)], ["Store", (r) => r.store], ["By", (r) => r.by], ["Unit cost", (r) => amount(r.unitCost), true], ["Quantity", (r) => `${r.in ? "+" : "−"}${qty(r.quantity)}`, true], ["Balance", (r) => qty(r.balance), true]]} /> },
+    { key: "stores", label: "Stores & bins", icon: MapPin, count: kept.length, body: <List rows={[...kept, ...c.stores.filter((s) => !kept.includes(s))]} find={(s) => `${s.store} ${s.shelf} ${s.bin}`} empty="No stores available to you." cols={[["Store", (s) => s.store], ["Shelf", (s) => (s.shelf ? `Shelf ${s.shelf}` : "—")], ["Bin", (s) => (s.bin ? `Bin ${s.bin}` : "—")], ["Balance", (s) => qty(s.balance), true]]} /> },
+    { key: "gl", label: "GL mapping", icon: BookOpen, small: true, body: (
+      <dl className="grid gap-5 py-2 sm:grid-cols-2">
+        <Fact label="Stock account">{c.gl.asset ?? "Not set"}</Fact>
+        <Fact label="Internal issue account" sub="Charged at purchase cost">{c.gl.expense ?? "The requisition's account"}</Fact>
+        <Fact label="Cost of sales account" sub={!c.gl.cogs && c.gl.shopCogs ? "From Shop setup" : undefined}>{c.gl.cogs ?? c.gl.shopCogs ?? "Not set"}</Fact>
+        <Fact label="Sales income account" sub="From Settings">{c.gl.income ?? "Not set"}</Fact>
+      </dl>) },
+    { key: "codes", label: "Codes & notes", icon: Barcode, small: true, count: c.codes.length + (c.barcode ? 1 : 0), body: (
+      <div className="space-y-5 py-2">
+        <dl className="grid grid-cols-2 gap-5 sm:grid-cols-3"><Fact label="Stock code">{c.code}</Fact><Fact label="Main barcode">{c.barcode ?? "—"}</Fact>{c.codes.map((x, i) => <Fact key={i} label={x.kind}>{x.code}</Fact>)}</dl>
+        {c.notes && <p className="line-clamp-6 whitespace-pre-wrap text-sm text-muted-foreground">{c.notes}</p>}
+      </div>) },
+  ];
+
   return (
-    <Dialog open={!!itemId} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl" data-testid="dialog-item-card">
-        <DialogHeader className="pr-8 text-left">
-          <DialogTitle className="flex flex-wrap items-center gap-2">
-            <span>{c?.name ?? "Item card"}</span>
-            {c && !c.active && <Badge variant="outline">Inactive</Badge>}
-            {low && <Badge variant="destructive">Low stock</Badge>}
-            {c && c.maxLevel != null && c.balance > c.maxLevel && <Badge variant="secondary">Above maximum</Badge>}
-          </DialogTitle>
-          <DialogDescription>{c ? `${c.code} · ${label(categories, c.category)}` : isError ? errorText((error as Error).message) : "Loading…"}</DialogDescription>
-        </DialogHeader>
-        {c && (
-          <div className="min-w-0 space-y-4">
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              <Tile id="balance" label="Balance" value={`${qty(c.balance)} ${unit}`} sub={`Worth ${money(c.value)} at purchase cost`} />
-              <Tile id="price" label="Selling price" value={money(c.sellingPrice)} sub={c.onSale ? "On sale in the Hotel Shop" : c.inShop ? "In the Hotel Shop, not on sale" : "Not in the Hotel Shop"} />
-              <Tile id="last-purchase" label="Last purchase" value={c.lastPurchase ? money(c.lastPurchase.price) : "None yet"} sub={c.lastPurchase ? day(c.lastPurchase.at) : "No goods received"} />
-              <Tile id="last-sale" label="Last sale" value={c.lastSale ? money(c.lastSale.price) : "None yet"} sub={c.lastSale ? day(c.lastSale.at) : "No shop sales"} />
+    <CardDialog key={itemId ?? 0} open={!!itemId} onClose={onClose} testId="dialog-item-card" name={c?.name ?? "Item card"} sub={c ? `${c.code} · ${labelOf(categories, c.category, "No category")}` : ""}
+      waiting={c ? undefined : isError ? errorText((error as Error).message) : "Loading…"}
+      badges={c && <>{!c.active && <Badge variant="outline">Inactive</Badge>}{low && <Badge variant="destructive">Low stock</Badge>}{c.maxLevel != null && c.balance > c.maxLevel && <Badge variant="secondary">Above maximum</Badge>}</>}
+      screens={screens}
+      face={c && (
+        <>
+          <div className="space-y-2.5">
+            <div className="flex items-end justify-between gap-4">
+              <div className="min-w-0" data-testid="card-balance"><div className="text-xs text-muted-foreground">Balance</div><div className="truncate text-3xl font-semibold leading-tight tabular-nums">{qty(c.balance)} <span className="text-base font-normal text-muted-foreground">{unit}</span></div></div>
+              <div className="shrink-0 text-right" data-testid="card-price"><div className="text-xs text-muted-foreground">Selling price</div><div className="text-xl font-semibold tabular-nums">{money(c.sellingPrice)}</div></div>
             </div>
-            {!c.gl.assetId && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">No stock account, so goods can't be received or issued. Choose one under GL mapping in Edit item.</p>}
-            {c.cost <= 0 && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">No purchase cost, so internal issues go out at zero and nothing posts to the accounts.</p>}
-            <Tabs defaultValue="overview" className="min-w-0">
-              <TabsList className="flex h-auto w-full flex-wrap justify-start">
-                {[["overview", "Overview"], ["orders", "Purchase orders"], ["requisitions", "Requisitions"], ["purchases", "Purchases"], ["sales", "Sales"], ["movements", "Movements"], ["gl", "GL mapping"]].map(([v, l]) => <TabsTrigger key={v} value={v} data-testid={`tab-item-${v}`}>{l}</TabsTrigger>)}
-              </TabsList>
-              <TabsContent value="overview" className="space-y-5 pt-2">
-                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <Fact label="Stock code">{c.code}</Fact>
-                  <Fact label="Stock category">{label(categories, c.category)}</Fact>
-                  <Fact label="Unit of measure">{unit}</Fact>
-                  <Fact label="Purchase cost">{money(c.cost)}</Fact>
-                  <Fact label="Minimum">{c.minLevel == null ? "Not set" : qty(c.minLevel)}</Fact>
-                  <Fact label="Reorder level">{qty(c.reorderLevel)}</Fact>
-                  <Fact label="Maximum">{c.maxLevel == null ? "Not set" : qty(c.maxLevel)}</Fact>
-                  <Fact label="On order">{qty(c.onOrder)}</Fact>
-                  <Fact label="Main barcode">{c.barcode ?? "—"}</Fact>
-                  {c.codes.map((x, i) => <Fact key={i} label={x.kind}>{x.code}</Fact>)}
-                </dl>
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold">Location</h3>
-                  <List rows={c.stores} empty="No stores available to you." cols={[["Store", (s) => s.store], ["Shelf", (s) => s.shelf ?? "—"], ["Bin", (s) => s.bin ?? "—"], ["Balance", (s) => qty(s.balance), true]]} />
-                </div>
-                {c.notes && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{c.notes}</p>}
-              </TabsContent>
-              <TabsContent value="orders" className="pt-2">
-                <Guarded data={c.purchaseOrders} empty="No purchase orders for this item." cols={[["Order", (r) => r.number], ["Date", (r) => day(r.at)], ["Supplier", (r) => r.supplier ?? "—"], ["Status", (r) => words(r.status)], ["Ordered", (r) => qty(r.quantity), true], ["Received", (r) => qty(r.received), true], ["Unit cost", (r) => money(r.unitCost), true]]} />
-              </TabsContent>
-              <TabsContent value="requisitions" className="space-y-5 pt-2">
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold">Internal requisitions</h3>
-                  <Guarded data={c.internal} empty="No internal requisitions for this item." cols={[["Requisition", (r) => r.number], ["Date", (r) => day(r.at)], ["For", (r) => r.department ?? r.by], ["Store", (r) => r.store], ["Type", (r) => words(r.type)], ["Status", (r) => words(r.status)], ["Requested", (r) => qty(r.requested), true], ["Issued", (r) => qty(r.issued), true], ["Purchase cost", (r) => money(r.unitCost), true], ["Value", (r) => (r.unitCost == null ? "—" : money(r.unitCost * r.issued)), true]]} />
-                </div>
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold">Purchase requisitions</h3>
-                  <Guarded data={c.purchaseRequisitions} empty="No purchase requisitions for this item." cols={[["Requisition", (r) => r.number], ["Date", (r) => day(r.at)], ["Requested by", (r) => r.by], ["Status", (r) => words(r.status)], ["Quantity", (r) => qty(r.quantity), true], ["Estimated cost", (r) => money(r.unitCost), true]]} />
-                </div>
-              </TabsContent>
-              <TabsContent value="purchases" className="pt-2">
-                <Guarded data={c.purchases} empty="Nothing received yet." cols={[["Goods receipt", (r) => r.number], ["Date", (r) => day(r.at)], ["Supplier", (r) => r.supplier ?? "—"], ["Order", (r) => r.order ?? "—"], ["Store", (r) => r.store], ["Quantity", (r) => qty(r.quantity), true], ["Unit cost", (r) => money(r.unitCost), true]]} />
-              </TabsContent>
-              <TabsContent value="sales" className="pt-2">
-                <Guarded data={c.sales} empty="No shop sales yet." cols={[["Sale", (r) => r.number], ["Date", (r) => day(r.at)], ["Customer", (r) => r.customer || "Walk-in"], ["Quantity", (r) => qty(r.quantity), true], ["Price", (r) => money(r.price), true], ["Amount", (r) => money(r.amount), true], ["Purchase cost", (r) => money(r.cost), true], ["Status", (r) => (r.voided ? "Voided" : "Sold")]]} />
-              </TabsContent>
-              <TabsContent value="movements" className="pt-2">
-                <Guarded data={c.movements} empty="No stock movements yet." cols={[["Date", (r) => day(r.at)], ["Store", (r) => r.store], ["Type", (r) => words(r.type)], ["In", (r) => (r.in ? qty(r.quantity) : ""), true], ["Out", (r) => (r.in ? "" : qty(r.quantity)), true], ["Balance", (r) => qty(r.balance), true], ["Unit cost", (r) => money(r.unitCost), true], ["By", (r) => r.by]]} />
-              </TabsContent>
-              <TabsContent value="gl" className="pt-2">
-                <dl className="grid gap-4 sm:grid-cols-2">
-                  <Fact label="Stock account">{c.gl.asset ?? "Not set"}</Fact>
-                  <Fact label="Internal issue account">{c.gl.expense ?? "The requisition's account"}</Fact>
-                  <Fact label="Cost of sales account">{c.gl.cogs ?? (c.gl.shopCogs ? `${c.gl.shopCogs} (from Shop setup)` : "Not set")}</Fact>
-                  <Fact label="Sales income account">{c.gl.income ? `${c.gl.income} (from Settings)` : "Not set in Settings"}</Fact>
-                </dl>
-                <p className="mt-4 text-sm text-muted-foreground">Internal issues charge the internal issue account and credit the stock account at purchase cost, never at selling price.</p>
-              </TabsContent>
-            </Tabs>
-            {canEdit && <div className="flex justify-end"><ItemFormDialog itemId={c.id} categories={categories} units={units} trigger={<Button variant="outline" data-testid="button-card-edit"><Pencil className="mr-1 h-4 w-4" /> Edit item</Button>} /></div>}
+            <LevelBar c={c} low={low} />
+            <div className="flex justify-between gap-2 text-xs tabular-nums text-muted-foreground"><span>Min {c.minLevel == null ? "not set" : qty(c.minLevel)}</span><span>Reorder at {qty(c.reorderLevel)}</span><span>Max {c.maxLevel == null ? "not set" : qty(c.maxLevel)}</span></div>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+            <Fact id="last-purchase" label="Last purchase" sub={c.lastPurchase ? day(c.lastPurchase.at) : undefined}>{c.lastPurchase ? money(c.lastPurchase.price) : "None yet"}</Fact>
+            <Fact id="last-sale" label="Last sale" sub={c.lastSale ? day(c.lastSale.at) : undefined}>{c.lastSale ? money(c.lastSale.price) : "None yet"}</Fact>
+            <Fact id="value" label="Stock value" sub={`Cost ${money(c.cost)}`}>{money(c.value)}</Fact>
+            <Fact id="location" label="Location" sub={place || undefined}>{kept.length === 0 ? "Not set" : kept.length === 1 ? kept[0].store : `${kept.length} stores`}</Fact>
+          </dl>
+          {warning && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{warning}</p>}
+        </>
+      )}
+      action={c && canEdit && <ItemFormDialog itemId={c.id} categories={categories} units={units} trigger={<Button size="sm" data-testid="button-card-edit"><Pencil className="mr-1 h-4 w-4" /> Edit item</Button>} />}
+    />
   );
 }
