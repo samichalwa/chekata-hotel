@@ -281,7 +281,7 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
           </div>
           <div className="space-y-2">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[0.7fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[0.85fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
                   <SelectTrigger className="col-span-full sm:col-span-1" data-testid={`select-pr-line-item-${idx}`}><SelectValue placeholder={type === "stock" ? "Choose the item" : "Catalogue item (optional)"} /></SelectTrigger>
                   <SelectContent>
@@ -290,9 +290,9 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
                   </SelectContent>
                 </Select>
                 <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-pr-line-desc-${idx}`} />
-                <Input type="number" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
+                <Input type="number" className="px-2 sm:px-3" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-pr-line-unit-${idx}`} />
-                <Input type="number" placeholder="Est. unit cost" value={line.estimatedUnitCost} onChange={(e) => updateLine(idx, { estimatedUnitCost: e.target.value })} data-testid={`input-pr-line-cost-${idx}`} />
+                <Input type="number" className="px-2 sm:px-3" placeholder="Est. unit cost" value={line.estimatedUnitCost} onChange={(e) => updateLine(idx, { estimatedUnitCost: e.target.value })} data-testid={`input-pr-line-cost-${idx}`} />
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-pr-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -632,7 +632,7 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
           </div>
           <div className="space-y-2">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[0.7fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[0.85fr_0.7fr_1.6fr_auto] sm:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
                   <SelectTrigger className="col-span-full sm:col-span-1" data-testid={`select-po-line-item-${idx}`}><SelectValue placeholder={type === "stock" ? "Choose the item" : "Catalogue item (optional)"} /></SelectTrigger>
                   <SelectContent>
@@ -641,9 +641,9 @@ function NewPoDialog({ items, suppliers, accounts }: { items: InventoryItem[]; s
                   </SelectContent>
                 </Select>
                 <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-po-line-desc-${idx}`} />
-                <Input type="number" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-po-line-qty-${idx}`} />
+                <Input type="number" className="px-2 sm:px-3" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-po-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-po-line-unit-${idx}`} />
-                <Input type="number" placeholder="Unit cost" value={line.unitCost} onChange={(e) => updateLine(idx, { unitCost: e.target.value })} data-testid={`input-po-line-cost-${idx}`} />
+                <Input type="number" className="px-2 sm:px-3" placeholder="Unit cost" value={line.unitCost} onChange={(e) => updateLine(idx, { unitCost: e.target.value })} data-testid={`input-po-line-cost-${idx}`} />
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-po-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
