@@ -11,6 +11,7 @@ import { buildOriginFromRequest } from "./approvals";
 import { ShopError, kes, n, r2, str, who, wrap as shopWrap } from "./shop";
 import { accountByCode, actor, askApprovers, idOf, isDate, may, mustDecide, nextNumber, plain, postJournal, routeTo, signed, tellRequester, type JLine } from "./payables";
 import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, billable, invoiceKey, lineAmounts, matchBill, supplierPayable, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
+import { poPlain } from "@shared/orders";
 import { supplierStatus } from "@shared/supplier-card";
 import type { AutomationSettings } from "@shared/automations";
 
@@ -185,7 +186,7 @@ async function saveBill(req: Request, id: number | null) {
       if (id && !old) throw new ShopError("Bill not found.", 404);
       if (old && (old.status === "approved" || old.status === "cancelled")) throw new ShopError(`${old.bill_number} is ${old.status}, so it can't be changed.${old.status === "approved" ? " Cancel it and record it again." : ""}`, 409);
       if (poId && !po) throw new ShopError("Purchase order not found.", 404);
-      if (po && !["approved", "partially_received", "received"].includes(po.status)) throw new ShopError(`${po.po_number} is ${plain(po.status)}. Only an approved order can be billed.`, 409);
+      if (po && !["approved", "partially_received", "received"].includes(po.status)) throw new ShopError(`${po.po_number} is ${poPlain(po.status)}. Only an approved order can be billed.`, 409);
       const supplierId = po ? po.supplier_id : Number(raw.supplierId) || 0;
       const [sup] = await tx`SELECT name, status, payable_account_id FROM suppliers WHERE id = ${supplierId}` as any[];
       if (!sup) throw new ShopError("Choose the supplier.");
@@ -285,11 +286,11 @@ export function registerBillRoutes(app: Express) {
       sql`SELECT id, name, payment_terms AS "paymentTerms", expense_account_id AS "expenseAccountId" FROM suppliers WHERE active = 1 ORDER BY LOWER(name)`,
       sql`SELECT id, code, name, type, active, is_system AS "isSystem" FROM chart_of_accounts WHERE active = 1 AND type IN ('expense', 'asset') ORDER BY type DESC, code`,
       sql`SELECT p.id, p.po_number AS number, p.supplier_id AS "supplierId", s.name AS supplier, p.status, p.type, p.total_amount AS total FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('approved', 'partially_received', 'received')
-        AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = p.id AND l.quantity > 0.0001 + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status IN ('pending_review', 'pending_approval', 'approved')), 0)) ORDER BY p.id DESC LIMIT 200`,
+        AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = p.id AND (CASE WHEN p.cancelled_at IS NULL THEN l.quantity ELSE l.quantity_received END) > 0.0001 + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status IN ('pending_review', 'pending_approval', 'approved')), 0)) ORDER BY p.id DESC LIMIT 200`,
       billSettings()]);
     res.json({ suppliers, accounts: accounts.filter((a: any) => billable(a, settings.accounts)), orders, settings });
   }));
-  const choices = async () => await sql`SELECT id, code, name, type, active FROM chart_of_accounts a WHERE active = 1 AND code <> '5220' AND (type = 'expense' OR (type = 'asset' AND is_system = 0 AND id NOT IN (SELECT gl_account_id FROM bank_accounts) AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.gl_asset_account_id = a.id) AND name !~* 'inventory|stock')) ORDER BY type DESC, code` as any[];
+  const choices = async () => await sql`SELECT id, code, name, type, active FROM chart_of_accounts a WHERE active = 1 AND code NOT IN ('5220', '5230') AND (type = 'expense' OR (type = 'asset' AND is_system = 0 AND id NOT IN (SELECT gl_account_id FROM bank_accounts) AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.gl_asset_account_id = a.id) AND name !~* 'inventory|stock')) ORDER BY type DESC, code` as any[];
   /** Every account an administrator may offer on bills. Cash, receivables, VAT and stock never appear. */
   app.get(`${B}/account-choices`, requireAdmin, wrap(async (_req, res) => {
     const s = await billSettings(), all = await choices();

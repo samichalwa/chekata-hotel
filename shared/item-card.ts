@@ -21,7 +21,7 @@ export type ItemCard = {
 };
 
 export type StoreCard = {
-  id: number; code: string | null; name: string; type: string | null; costCentre: string | null; location: string | null; description: string | null; active: boolean; isShop: boolean;
+  id: number; code: string | null; name: string; type: string | null; costCentre: string | null; storekeeperUserId: number | null; storekeeper: string | null; location: string | null; description: string | null; active: boolean; isShop: boolean;
   /** Items with a balance, their worth at purchase cost, and what needs attention. */
   summary: { items: number; value: number; low: number; noCost: number; lastMovement: number | null };
   byCategory: { category: string | null; items: number; value: number }[];

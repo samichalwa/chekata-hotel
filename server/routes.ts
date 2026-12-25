@@ -9,6 +9,8 @@ import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
 import { registerSupplierRoutes } from "./supplier-card";
 import { registerLoanRoutes } from "./loans";
+import { registerPickingRoutes, sendSlip } from "./picking";
+import { registerOrderRoutes } from "./orders";
 import { billOwning, billSettings, recheckBills, registerBillRoutes } from "./bills";
 import { billable, supplierPayable } from "@shared/bills";
 import { registerVoucherRoutes } from "./vouchers";
@@ -68,7 +70,7 @@ import { buildDocumentPdf, buildMaintenanceReportPdf, buildPayslipPdf } from "./
 import { emailPayslipsForRun } from "./payroll-pdf-email";
 import { sendTransactionalEmail } from "./email";
 import { notifyApproversOfSubmission, notifyRequesterOfDecision, buildOriginFromRequest } from "./approvals";
-import { registerDirectorRoutes, notifyModuleUsers, kesText, hotelToday } from "./director";
+import { registerDirectorRoutes, notifyModuleUsers, notifyUserByFullName, officeAlert, kesText, hotelToday } from "./director";
 import { registerPushRoutes } from "./push";
 import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./daily-report";
 import ExcelJS from "exceljs";
@@ -2301,7 +2303,7 @@ export async function registerRoutes(
       const { lines, ...body } = req.body as { lines: any[] } & Record<string, any>;
       if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "At least one requisition line is required" });
       if (body.type && !(PR_TYPES as readonly string[]).includes(body.type)) return res.status(400).json({ error: "Invalid requisition type" });
-      const data = insertPurchaseRequisitionSchema.omit({ prNumber: true, requestedBy: true, createdAt: true, status: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true }).parse(body);
+      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true, type: true }).parse(body);
       const parsedLines = lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l));
       const created = await storage.createPurchaseRequisition(
         { ...data, requestedBy: user.fullName ?? user.username, createdAt: Date.now(), status: "draft" } as any,
@@ -2313,12 +2315,33 @@ export async function registerRoutes(
   app.patch("/api/purchasing/requisitions/:id", requireModule("purchasing"), async (req, res) => {
     try {
       const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
-      const data = insertPurchaseRequisitionSchema.partial().parse(body);
+      // Status and sign-off are set only by the submit, review, approve, change and cancel steps.
+      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true, type: true }).partial().parse(body);
       const parsedLines = Array.isArray(lines) ? lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l)) : undefined;
       const updated = await storage.updatePurchaseRequisition(Number(req.params.id), data, parsedLines as any);
       if (!updated) return res.status(404).json({ error: "Purchase requisition not found" });
       res.json(updated);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to update purchase requisition" }); }
+  });
+  app.post("/api/purchasing/requisitions/:id/change", requireModule("purchasing"), async (req, res) => {
+    try {
+      const user = (req as any).user, by = user.fullName ?? user.username;
+      const { lines, reason, purpose, department } = req.body as Record<string, any>;
+      if (!String(reason ?? "").trim()) return res.status(400).json({ error: "Give the reason for the change" });
+      if (!String(purpose ?? "").trim()) return res.status(400).json({ error: "Enter the purpose" });
+      if (!Array.isArray(lines) || !lines.length) return res.status(400).json({ error: "At least one requisition line is required" });
+      const parsed = lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l));
+      if (parsed.some((l) => !(l.quantity > 0) || !((l.estimatedUnitCost ?? 0) >= 0))) return res.status(400).json({ error: "Enter a quantity above zero on every line" });
+      const done = await storage.changePurchaseRequisition(Number(req.params.id), by, String(reason).trim().slice(0, 300), { purpose: String(purpose).trim(), department: String(department ?? "").trim() || null }, parsed as any);
+      if (!done) return res.status(404).json({ error: "Purchase requisition not found" });
+      res.json(done.requisition);
+      const { requisition: pr, order: po } = done, note = { category: "approval" as const, linkPath: "/purchasing/orders", title: `${po.poNumber} is on hold`, body: `${pr.prNumber} was changed by ${by}: ${String(reason).trim()}. Nothing can be received until it is approved again.` };
+      void (async () => {
+        await notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, { moduleKey: "purchasing", docType: "Changed purchase requisition", docNumber: pr.prNumber, requestedBy: by, purpose: `${reason}. ${po.poNumber} is on hold`, linkPath: "/purchasing" });
+        await officeAlert("purchasing", note, { excludeUserId: user.id, base: buildOriginFromRequest(req) });
+        if (pr.requestedBy !== by) await notifyUserByFullName(pr.requestedBy, note);
+      })().catch((e) => console.error("[requisition change] notify:", e));
+    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to change purchase requisition" }); }
   });
   app.post("/api/purchasing/requisitions/:id/submit", requireModule("purchasing"), async (req, res) => {
     try {
@@ -2386,9 +2409,7 @@ export async function registerRoutes(
   });
 
   // ---------- Purchasing: Purchase Orders ----------
-  app.get("/api/purchasing/orders", requireModule("purchasing"), async (_req, res) => {
-    res.json(await storage.listPurchaseOrders());
-  });
+  registerOrderRoutes(app); // the list, cancelling and goods receipts
   app.get("/api/purchasing/orders/:id/lines", requireModule("purchasing"), async (req, res) => {
     res.json(await storage.getPurchaseOrderLines(Number(req.params.id)));
   });
@@ -2397,7 +2418,7 @@ export async function registerRoutes(
       const user = (req as any).user;
       const { lines, ...body } = req.body as { lines: any[] } & Record<string, any>;
       if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "At least one order line is required" });
-      const data = insertPurchaseOrderSchema.omit({ poNumber: true, createdBy: true, createdAt: true, status: true, approvedBy: true, approvedAt: true, cancelReason: true, totalAmount: true }).parse(body);
+      const data = insertPurchaseOrderSchema.omit({ requisitionId: true, poNumber: true, createdBy: true, createdAt: true, status: true, approvedBy: true, approvedAt: true, cancelReason: true, cancelledBy: true, cancelledAt: true, totalAmount: true }).parse(body);
       if (data.type === "direct" && !data.expenseAccountId) return res.status(400).json({ error: "expenseAccountId is required for a direct-type purchase order" });
       const parsedLines = lines.map((l) => insertPurchaseOrderLineSchema.omit({ poId: true, quantityReceived: true }).parse(l));
       const totalAmount = parsedLines.reduce((sum, l: any) => sum + (l.lineTotal ?? l.quantity * l.unitCost), 0);
@@ -2411,7 +2432,8 @@ export async function registerRoutes(
   app.patch("/api/purchasing/orders/:id", requireModule("purchasing"), async (req, res) => {
     try {
       const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
-      const data = insertPurchaseOrderSchema.partial().parse(body);
+      // Status and sign-off are set only by the submit, review, approve, receive and cancel steps.
+      const data = insertPurchaseOrderSchema.omit({ requisitionId: true, poNumber: true, createdBy: true, createdAt: true, status: true, approvalRuleId: true, reviewedBy: true, reviewedAt: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true, cancelledBy: true, cancelledAt: true, totalAmount: true }).partial().parse(body);
       const parsedLines = Array.isArray(lines) ? lines.map((l) => insertPurchaseOrderLineSchema.omit({ poId: true, quantityReceived: true }).parse(l)) : undefined;
       const updated = await storage.updatePurchaseOrder(Number(req.params.id), data, parsedLines as any);
       if (!updated) return res.status(404).json({ error: "Purchase order not found" });
@@ -2491,31 +2513,14 @@ export async function registerRoutes(
       void recheckBills(updated.id, buildOriginFromRequest(req));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to receive purchase order" }); }
   });
-  app.post("/api/purchasing/orders/:id/cancel", requireModule("purchasing"), requireCanAdjustInventory, async (req, res) => {
-    try {
-      const { reason } = req.body as { reason?: string };
-      if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });
-      const updated = await storage.cancelPurchaseOrder(Number(req.params.id), reason);
-      if (!updated) return res.status(404).json({ error: "Purchase order not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to cancel purchase order" }); }
-  });
-
-  // ---------- Purchasing: Goods Receipts (read-only trail) ----------
-  app.get("/api/purchasing/goods-receipts", requireModule("purchasing"), async (req, res) => {
-    res.json(inMyStores(req, await storage.listGoodsReceipts()));
-  });
-  app.get("/api/purchasing/goods-receipts/:id/lines", requireModule("purchasing"), async (req, res) => {
-    res.json(await storage.getGoodsReceiptLines(Number(req.params.id)));
-  });
-
   // ---------- Internal Requisitions ----------
   // What the requester fills in. Status and sign-off are set only by the submit, review, approve and issue steps.
   const irDetails = insertInternalRequisitionSchema.omit({ irNumber: true, requestedBy: true, createdAt: true, status: true, approvalRuleId: true, reviewedBy: true, reviewedAt: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true });
   app.get("/api/internal-requisitions", requireModule("internal-requisitions"), async (req, res) => {
     const out = await sql`SELECT requisition_id AS id, SUM(quantity_issued - quantity_returned)::float8 AS q FROM internal_requisition_lines GROUP BY 1` as any[];
     const left = new Map(out.map((r) => [r.id, r.q]));
-    res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0, daysLeft: r.returnBy ? daysTo(r.returnBy) : null })));
+    const slips = new Map((await sql`SELECT DISTINCT ON (requisition_id) requisition_id, id, slip_number FROM picking_slips ORDER BY requisition_id, id DESC` as any[]).map((s) => [s.requisition_id, s]));
+    res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0, daysLeft: r.returnBy ? daysTo(r.returnBy) : null, slipId: slips.get(r.id)?.id ?? null, slipNumber: slips.get(r.id)?.slip_number ?? null })));
   });
   registerLoanRoutes(app);
   app.get("/api/internal-requisitions/:id/lines", requireModule("internal-requisitions"), async (req, res) => {
@@ -2575,6 +2580,7 @@ export async function registerRoutes(
       const updated = await storage.approveInternalRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Internal requisition not found" });
       res.json(updated);
+      void sendSlip(updated.id, buildOriginFromRequest(req));
       try {
         const settings = await storage.getSettings();
         await notifyRequesterOfDecision({ storage, settings, origin: buildOriginFromRequest(req) }, {
@@ -2601,14 +2607,9 @@ export async function registerRoutes(
       } catch (notifyErr) { console.error("Failed to send IR rejection notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to reject internal requisition" }); }
   });
-  app.post("/api/internal-requisitions/:id/issue", requireModule("internal-requisitions"), async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const updated = await storage.issueInternalRequisition(Number(req.params.id), user.fullName ?? user.username);
-      if (!updated) return res.status(404).json({ error: "Internal requisition not found" });
-      res.json(updated);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to issue internal requisition" }); }
-  });
+  // Pages opened before picking slips existed still have this button.
+  app.post("/api/internal-requisitions/:id/issue", requireModule("internal-requisitions"), (_req, res) => void res.status(409).json({ error: "Stock is now issued by posting the picking slip. Refresh the page and open Picking slips." }));
+  registerPickingRoutes(app);
   app.post("/api/internal-requisition-lines/:lineId/return", requireModule("internal-requisitions"), async (req, res) => {
     try {
       const user = (req as any).user;

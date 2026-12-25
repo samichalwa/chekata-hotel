@@ -52,6 +52,9 @@ export function registerStoreAccess(app: Express) {
   app.post("/api/internal-requisitions", guard(sent));
   app.all("/api/internal-requisitions/:id", guard(requisition, sent));
   app.all("/api/internal-requisitions/:id/:action", guard(requisition));
+  const slip: Find = async (req) => (await sql`SELECT store_id FROM picking_slips WHERE id = ${Number(req.params.id) || 0}`)[0]?.store_id;
+  app.all("/api/picking-slips/:id", guard(slip));
+  app.all("/api/picking-slips/:id/:action", guard(slip));
   app.post("/api/internal-requisition-lines/:lineId/return", guard(async (req) =>
     (await sql`SELECT r.store_id FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.id = ${Number(req.params.lineId) || 0}`)[0]?.store_id));
 

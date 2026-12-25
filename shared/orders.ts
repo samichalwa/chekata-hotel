@@ -1,0 +1,20 @@
+// How a purchase order's status reads on screen. "completed" is worked out, never stored: delivered, billed and paid in full.
+export const PO_LABELS: Record<string, string> = {
+  draft: "Draft", pending_review: "Awaiting approval", pending_approval: "Awaiting approval", approved: "On order", partially_received: "Partially delivered",
+  received: "Delivered", completed: "Completed", rejected: "Rejected", cancelled: "Cancelled",
+};
+export const poLabel = (s: string) => PO_LABELS[s] ?? s;
+/** The same, inside a sentence. */
+export const poPlain = (s: string) => poLabel(s).toLowerCase();
+/** Orders that can still be cancelled. Once something has arrived, only the balance is. */
+export const PO_CANCELLABLE = ["draft", "pending_review", "pending_approval", "approved", "partially_received"];
+export const PO_AWAITING = ["approved", "partially_received"];
+export type OrderExtra = { supplierName: string; due: string | null; daysLeft: number | null; outstanding: string; prNumber: string | null };
+
+/** A change made to an approved requisition. Its order is held until the change is decided. `before` is what was last approved. */
+export type PrChange = { at: number; by: string; reason: string; what: string[]; outcome?: "approved" | "rejected" | "cancelled"; before: Record<string, any> };
+export const prChanges = (raw?: string | null): PrChange[] => { try { return JSON.parse(raw ?? "[]") ?? []; } catch { return []; } };
+/** The change still waiting for approval, if there is one. */
+export const openChange = (raw?: string | null) => prChanges(raw).find((c) => !c.outcome);
+/** An order raised from a requisition that waits for approval is held by a change to that requisition. */
+export const poHeld = (p: { requisitionId?: number | null; status: string }) => p.requisitionId != null && (p.status === "pending_approval" || p.status === "pending_review");

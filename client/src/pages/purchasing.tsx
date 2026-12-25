@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +18,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
+import { PO_AWAITING, PO_CANCELLABLE, openChange, poHeld, poLabel, prChanges, type OrderExtra } from "@shared/orders";
+import { lateText, loanDate } from "@shared/loans";
 import { supplierStatus, supplies } from "@shared/supplier-card";
 import type {
   Supplier, InventoryItem, Store, ChartOfAccount,
@@ -42,8 +44,10 @@ const prStatusVariant: Record<string, "default" | "secondary" | "outline" | "des
   draft: "outline", pending_review: "outline", pending_approval: "default", approved: "secondary", rejected: "destructive", cancelled: "destructive",
 };
 const poStatusVariant: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
-  draft: "outline", pending_review: "outline", pending_approval: "default", approved: "secondary", rejected: "destructive", partially_received: "default", received: "secondary", cancelled: "destructive",
+  draft: "outline", pending_review: "outline", pending_approval: "default", approved: "secondary", rejected: "destructive", partially_received: "default", received: "secondary", completed: "outline", cancelled: "destructive",
 };
+type Order = PurchaseOrder & OrderExtra;
+type Receipt = GoodsReceipt & { poNumber: string; supplierName: string };
 
 function titleCase(s: string): string {
   return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -125,20 +129,20 @@ function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
 }
 
 // ================= Reason dialog (reject/cancel) =================
-function ReasonDialog({ trigger, title, label, onConfirm, confirmLabel = "Confirm", variant = "destructive" }: { trigger: React.ReactNode; title: string; label: string; onConfirm: (reason: string) => void; confirmLabel?: string; variant?: "destructive" | "default" }) {
+function ReasonDialog({ trigger, title, label, note, onConfirm, confirmLabel = "Confirm", variant = "destructive" }: { trigger: React.ReactNode; title: string; label: string; note?: string; onConfirm: (reason: string) => void; confirmLabel?: string; variant?: "destructive" | "default" }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent>
-        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{title}</DialogTitle>{note && <DialogDescription>{note}</DialogDescription>}</DialogHeader>
         <div className="space-y-2">
           <label className="text-sm font-medium">{label}</label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-reason" />
         </div>
         <DialogFooter>
-          <Button variant={variant} disabled={!reason} onClick={() => { onConfirm(reason); setOpen(false); setReason(""); }} data-testid="button-confirm-reason">
+          <Button variant={variant} disabled={!reason.trim()} onClick={() => { onConfirm(reason); setOpen(false); setReason(""); }} data-testid="button-confirm-reason">
             {confirmLabel}
           </Button>
         </DialogFooter>
@@ -150,19 +154,32 @@ function ReasonDialog({ trigger, title, label, onConfirm, confirmLabel = "Confir
 // ================= Purchase Requisitions =================
 type PrLineForm = { itemId: string; description: string; quantity: string; unitOfMeasure: string; estimatedUnitCost: string; notes: string };
 
-function NewPrDialog({ items }: { items: InventoryItem[] }) {
+/** What a change to an approved requisition altered, for whoever approves it. */
+export const changeNote = (raw?: string | null) => { const c = openChange(raw); return c ? `Changed after approval by ${c.by}: ${c.reason}. ${c.what.join("; ")}` : undefined; };
+
+/** New requisition, or the same form on an existing one: a draft is edited, an approved one is changed and goes back for approval. */
+function NewPrDialog({ items, pr, trigger }: { items: InventoryItem[]; pr?: PurchaseRequisition; trigger?: React.ReactNode }) {
+  const change = pr?.status === "approved";
+  const [reason, setReason] = useState("");
   const [open, setOpen] = useState(false);
   const [department, setDepartment] = useState("");
   const [purpose, setPurpose] = useState("");
   const [type, setType] = useState<"stock" | "direct">("stock");
   const [lines, setLines] = useState<PrLineForm[]>([{ itemId: "", description: "", quantity: "", unitOfMeasure: "", estimatedUnitCost: "", notes: "" }]);
   const { toast } = useToast();
+  const saved = useQuery<PurchaseRequisitionLine[]>({ queryKey: [`/api/purchasing/requisitions/${pr?.id}/lines`], enabled: open && !!pr, staleTime: 0 });
+  useEffect(() => {
+    if (!open || !pr || !saved.data || saved.isFetching) return;
+    setDepartment(pr.department ?? ""); setPurpose(pr.purpose); setType(pr.type as "stock" | "direct"); setReason("");
+    setLines(saved.data.map((l) => ({ itemId: l.itemId ? String(l.itemId) : "", description: l.description, quantity: String(l.quantity), unitOfMeasure: l.unitOfMeasure ?? "", estimatedUnitCost: String(l.estimatedUnitCost), notes: l.notes ?? "" })));
+  }, [open, saved.data, saved.isFetching]);
 
   const updateLine = (idx: number, patch: Partial<PrLineForm>) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
 
   const mutation = useMutation({
-    mutationFn: async () => apiRequest("POST", "/api/purchasing/requisitions", {
-      department: department || undefined,
+    mutationFn: async () => apiRequest(pr && !change ? "PATCH" : "POST", `/api/purchasing/requisitions${pr ? `/${pr.id}${change ? "/change" : ""}` : ""}`, {
+      ...(change ? { reason } : {}),
+      department: department || (pr ? null : undefined),
       purpose,
       type,
       lines: lines.filter((l) => l.description).map((l) => ({
@@ -176,8 +193,11 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/purchasing/requisitions"] });
-      toast({ title: "Purchase requisition created as draft" });
+      queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] });
+      if (pr) queryClient.invalidateQueries({ queryKey: [`/api/purchasing/requisitions/${pr.id}/lines`] });
+      toast(change ? { title: `${pr.prNumber} sent for approval again`, description: "Its order is on hold until then." } : { title: pr ? `${pr.prNumber} saved` : "Purchase requisition created as draft" });
       setOpen(false);
+      if (pr) return;
       setDepartment(""); setPurpose(""); setType("stock");
       setLines([{ itemId: "", description: "", quantity: "", unitOfMeasure: "", estimatedUnitCost: "", notes: "" }]);
     },
@@ -186,17 +206,17 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button size="sm" data-testid="button-new-pr"><Plus className="h-4 w-4 mr-1" /> New requisition</Button></DialogTrigger>
+      <DialogTrigger asChild>{trigger ?? <Button size="sm" data-testid="button-new-pr"><Plus className="h-4 w-4 mr-1" /> New requisition</Button>}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-3xl">
-        <DialogHeader><DialogTitle>New purchase requisition</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{pr ? `${change ? "Change" : "Edit"} ${pr.prNumber}` : "New purchase requisition"}</DialogTitle>{change && <DialogDescription>It needs approval again. Its order is on hold until then.</DialogDescription>}</DialogHeader>
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             <div>
               <label className="text-sm font-medium">Type</label>
-              <Select value={type} onValueChange={(v) => setType(v as "stock" | "direct")}>
+              <Select value={type} disabled={change} onValueChange={(v) => setType(v as "stock" | "direct")}>
                 <SelectTrigger data-testid="select-pr-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="stock">Stock (replenish store)</SelectItem>
+                  <SelectItem value="stock">Stock</SelectItem>
                   <SelectItem value="direct">Direct expense</SelectItem>
                 </SelectContent>
               </Select>
@@ -205,7 +225,7 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
               <label className="text-sm font-medium">Department (optional)</label>
               <Input value={department} onChange={(e) => setDepartment(e.target.value)} data-testid="input-pr-department" />
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <label className="text-sm font-medium">Purpose</label>
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="input-pr-purpose" />
             </div>
@@ -233,10 +253,11 @@ function NewPrDialog({ items }: { items: InventoryItem[] }) {
               <Plus className="h-4 w-4 mr-1" /> Add line
             </Button>
           </div>
+          {change && <div><label className="text-sm font-medium">Reason for the change</label><Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} data-testid="input-pr-change-reason" /></div>}
         </div>
         <DialogFooter>
-          <Button onClick={() => mutation.mutate()} disabled={!purpose || lines.every((l) => !l.description) || mutation.isPending} data-testid="button-save-pr">
-            {mutation.isPending ? "Saving..." : "Create draft requisition"}
+          <Button onClick={() => mutation.mutate()} disabled={!purpose || (change && !reason.trim()) || (!!pr && saved.isFetching) || lines.every((l) => !l.description) || mutation.isPending} data-testid="button-save-pr">
+            {mutation.isPending ? "Saving..." : change ? "Send for approval" : pr ? "Save" : "Create draft requisition"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -285,17 +306,21 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
       queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/director/summary"] });
       onApproved?.();
-      toast({ title: "Requisition approved", description: "A purchase order has been generated." });
+      toast({ title: "Requisition approved", description: held ? `${held.poNumber} is back on order.` : "A purchase order has been generated." });
       setOpen(false); setSupplierId(""); setPayableAccountId(""); setExpenseAccountId("");
     },
     onError: (err: Error) => toast({ title: "Couldn't approve requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
+  // A changed requisition starts from the supplier and accounts its order already has.
+  const orders = useQuery<PurchaseOrder[]>({ queryKey: ["/api/purchasing/orders"], enabled: open });
+  const held = orders.data?.find((o) => o.requisitionId === pr.id && poHeld(o));
+  useEffect(() => { if (open && held) { setSupplierId(String(held.supplierId)); setPayableAccountId(String(held.payableAccountId)); setExpenseAccountId(held.expenseAccountId ? String(held.expenseAccountId) : ""); } }, [open, held?.id]);
   const canSubmit = supplierId && payableAccountId && (pr.type !== "direct" || expenseAccountId);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent>
-        <DialogHeader><DialogTitle>Approve {pr.prNumber}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Approve {pr.prNumber}</DialogTitle>{held && <DialogDescription>{held.poNumber} is updated and goes back on order.</DialogDescription>}</DialogHeader>
         <div className="space-y-4">
           <div>
             <label className="text-sm font-medium">Supplier</label>
@@ -328,7 +353,7 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
         </div>
         <DialogFooter>
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending} data-testid="button-confirm-approve-pr">
-            {mutation.isPending ? "Approving..." : "Approve & generate PO"}
+            {mutation.isPending ? "Approving..." : held ? "Approve & update PO" : "Approve & generate PO"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -364,6 +389,7 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
+  const { data: orders = [] } = useQuery<PurchaseOrder[]>({ queryKey: ["/api/purchasing/orders"] });
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const submitPr = useMutation({
@@ -419,9 +445,12 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                     <TableCell className="capitalize">{pr.type}</TableCell>
                     <TableCell>{pr.purpose}</TableCell>
                     <TableCell>{pr.requestedBy}</TableCell>
-                    <TableCell><Badge variant={prStatusVariant[pr.status]}>{titleCase(pr.status)}</Badge></TableCell>
+                    <TableCell><Badge variant={prStatusVariant[pr.status]}>{titleCase(pr.status)}</Badge>{openChange(pr.changes) && <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">Changed, order on hold</span>}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end items-center gap-1">
+                        {(pr.status === "draft" || (pr.status === "approved" && orders.some((o) => o.requisitionId === pr.id && o.status === "approved"))) && (
+                          <NewPrDialog items={items} pr={pr} trigger={<Button size="sm" variant="outline" data-testid={`button-change-pr-${pr.id}`}><Pencil className="h-3.5 w-3.5 mr-1" /> {pr.status === "draft" ? "Edit" : "Change"}</Button>} />
+                        )}
                         {pr.status === "draft" && (
                           <Button size="sm" variant="outline" onClick={() => submitPr.mutate(pr.id)} disabled={submitPr.isPending} data-testid={`button-submit-pr-${pr.id}`}>
                             <Send className="h-3.5 w-3.5 mr-1" /> Submit
@@ -455,7 +484,7 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                             />
                           </>
                         )}
-                        {(pr.status === "draft" || pr.status === "pending_review" || pr.status === "pending_approval" || pr.status === "approved") && (
+                        {(pr.status === "draft" || pr.status === "pending_review" || pr.status === "pending_approval") && !openChange(pr.changes) && (
                           canAdjust ? (
                             <ReasonDialog
                               title={`Cancel ${pr.prNumber}?`}
@@ -474,7 +503,10 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                   {expandedId === pr.id && (
                     <TableRow>
                       <TableCell colSpan={6} className="bg-muted/30">
+                        <div className="w-full min-w-0 text-left">
                         <PrLinesPreview prId={pr.id} />
+                        {prChanges(pr.changes).map((c) => <p key={c.at} className="px-3 py-1 text-xs text-muted-foreground">Changed by {c.by}: {c.reason}. {c.what.join("; ")}. {c.outcome ? `${titleCase(c.outcome)}.` : "Awaiting approval."}</p>)}
+                        </div>
                       </TableCell>
                     </TableRow>
                   )}
@@ -618,7 +650,7 @@ function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores
   const { data: lines = [] } = useQuery<PurchaseOrderLine[]>({ queryKey: [`/api/purchasing/orders/${po.id}/lines`], enabled: open });
   const [receipts, setReceipts] = useState<Record<number, { quantityReceived: string; unitCost: string }>>({});
 
-  const outstanding = (l: PurchaseOrderLine) => l.quantity - l.quantityReceived;
+  const outstanding = (l: PurchaseOrderLine) => Math.round((l.quantity - l.quantityReceived) * 1000) / 1000;
 
   const mutation = useMutation({
     mutationFn: async () => apiRequest("POST", `/api/purchasing/orders/${po.id}/receive`, {
@@ -705,21 +737,25 @@ function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores
   );
 }
 
-function PoLinesPreview({ poId }: { poId: number }) {
+function PoLinesPreview({ po }: { po: Order }) {
+  const poId = po.id, closed = po.status !== "cancelled" && !!po.cancelledAt;
   const { data: lines = [] } = useQuery<PurchaseOrderLine[]>({ queryKey: [`/api/purchasing/orders/${poId}/lines`] });
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
   const accountOf = (id: number | null) => { const a = accounts.find((x) => x.id === id); return a && `${a.code} ${a.name}`; };
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
   return (
     <div className="overflow-x-auto">
+      {po.prNumber && <p className="px-3 pt-2 text-sm text-muted-foreground">From requisition {po.prNumber}</p>}
+      {po.cancelReason && <p className="px-3 pt-2 text-sm" data-testid={`text-po-cancelled-${po.id}`}>{closed ? "Balance cancelled" : "Cancelled"}{po.cancelledBy ? ` by ${po.cancelledBy}` : ""}{po.cancelledAt ? ` on ${new Date(po.cancelledAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}: {po.cancelReason}</p>}
       <Table>
-        <TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Received</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Line total</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Received</TableHead>{closed && <TableHead className="text-right">Cancelled</TableHead>}<TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Line total</TableHead></TableRow></TableHeader>
         <TableBody>
           {lines.map((l) => (
             <TableRow key={l.id}>
               <TableCell>{l.description}{accountOf(l.accountId) && <span className="block text-xs text-muted-foreground" data-testid={`text-order-line-account-${l.id}`}>Account: {accountOf(l.accountId)}</span>}</TableCell>
               <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
               <TableCell className="text-right tabular-nums">{l.quantityReceived}</TableCell>
+              {closed && <TableCell className="text-right tabular-nums">{Math.round((l.quantity - l.quantityReceived) * 100) / 100}</TableCell>}
               <TableCell className="text-right tabular-nums">{formatKES(l.unitCost)}</TableCell>
               <TableCell className="text-right tabular-nums">{formatKES(l.lineTotal)}</TableCell>
             </TableRow>
@@ -730,15 +766,53 @@ function PoLinesPreview({ poId }: { poId: number }) {
   );
 }
 
+function OrderStatus({ po }: { po: Order }) {
+  return (
+    <div className="space-y-0.5">
+      <Badge className="whitespace-nowrap" variant={poStatusVariant[po.status]} data-testid={`status-po-${po.id}`}>{poLabel(po.status)}</Badge>
+      {po.status !== "cancelled" && po.cancelledAt && <span className="block text-xs text-muted-foreground">Balance cancelled</span>}
+      {poHeld(po) && <span className="block text-xs text-amber-700 dark:text-amber-400">On hold: {po.prNumber} changed</span>}
+      {po.daysLeft != null && <span className={`block whitespace-nowrap text-xs ${po.daysLeft < 0 ? "font-medium text-destructive" : "text-muted-foreground"}`}>{lateText(po.daysLeft)}</span>}
+    </div>
+  );
+}
+
+function CancelOrder({ po, canAdjust }: { po: Order; canAdjust: boolean }) {
+  const { toast } = useToast();
+  const part = po.status === "partially_received", label = part ? "Cancel balance" : "Cancel";
+  const cancel = useMutation({
+    mutationFn: (reason: string) => apiRequest("POST", `/api/purchasing/orders/${po.id}/cancel`, { reason }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: part ? "Balance cancelled" : "Purchase order cancelled" }); },
+    onError: (err: Error) => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Couldn't cancel", description: extractErrorMessage(err.message), variant: "destructive" }); },
+  });
+  if (!canAdjust) return <Button size="sm" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-cancel-po-${po.id}`}><Lock className="h-3.5 w-3.5 mr-1" /> {label}</Button>;
+  return (
+    <ReasonDialog title={part ? `Cancel the balance of ${po.poNumber}?` : `Cancel ${po.poNumber}?`} label="Reason for cancellation" confirmLabel="Confirm cancellation"
+      note={part ? `Not coming: ${po.outstanding}. What was received stays in stock and still has to be paid for.` : "Nothing has been received, so stock and accounts don't change."}
+      onConfirm={(reason) => cancel.mutate(reason.trim())}
+      trigger={<Button size="sm" variant="ghost" disabled={cancel.isPending} data-testid={`button-cancel-po-${po.id}`}>{label}</Button>} />
+  );
+}
+
+function LateBanner({ orders, onShow }: { orders: Order[]; onShow?: () => void }) {
+  const late = orders.filter((o) => o.daysLeft != null && o.daysLeft < 0);
+  if (!late.length) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive" data-testid="banner-late-deliveries">
+      <span className="font-medium">{late.length === 1 ? `${late[0].poNumber} from ${late[0].supplierName} is overdue` : `${late.length} deliveries are overdue`}</span>
+      {onShow && <Button size="sm" variant="outline" className="text-foreground" onClick={onShow} data-testid="button-show-late">Show deliveries</Button>}
+    </div>
+  );
+}
+
 function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
   const { toast } = useToast();
-  const { data: orders = [], isLoading } = useQuery<PurchaseOrder[]>({ queryKey: ["/api/purchasing/orders"] });
+  const { data: orders = [], isLoading } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const supplierName = (id: number) => suppliers.find((s) => s.id === id)?.name ?? `#${id}`;
 
   const submitPo = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/submit`),
@@ -752,7 +826,7 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
   });
   const approvePo = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/purchasing/orders/${id}/approve`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Purchase order approved" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Approved. The order is now on order." }); },
     onError: (err: Error) => toast({ title: "Couldn't approve order", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const rejectPo = useMutation({
@@ -765,12 +839,6 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Direct expense posted" }); },
     onError: (err: Error) => toast({ title: "Couldn't post direct expense", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
-  const cancelPo = useMutation({
-    mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/purchasing/orders/${id}/cancel`, { reason }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Purchase order cancelled" }); },
-    onError: (err: Error) => toast({ title: "Couldn't cancel order", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-
   const sorted = [...orders].sort((a, b) => b.createdAt - a.createdAt);
   return (
     <Card>
@@ -800,10 +868,10 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                         {po.poNumber}
                       </button>
                     </TableCell>
-                    <TableCell>{supplierName(po.supplierId)}</TableCell>
+                    <TableCell>{po.supplierName}</TableCell>
                     <TableCell className="capitalize">{po.type}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(po.totalAmount)}</TableCell>
-                    <TableCell><Badge variant={poStatusVariant[po.status]}>{titleCase(po.status)}</Badge></TableCell>
+                    <TableCell><OrderStatus po={po} /></TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end items-center gap-1">
                         {po.status === "draft" && (
@@ -811,7 +879,7 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                             <Send className="h-3.5 w-3.5 mr-1" /> Submit
                           </Button>
                         )}
-                        {po.status === "pending_review" && (
+                        {po.status === "pending_review" && !poHeld(po) && (
                           <>
                             <Button size="sm" variant="outline" onClick={() => reviewPo.mutate(po.id)} disabled={reviewPo.isPending} data-testid={`button-review-po-${po.id}`}>
                               <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Mark reviewed
@@ -825,7 +893,7 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                             />
                           </>
                         )}
-                        {po.status === "pending_approval" && (
+                        {po.status === "pending_approval" && !poHeld(po) && (
                           <>
                             <Button size="sm" variant="outline" onClick={() => approvePo.mutate(po.id)} disabled={approvePo.isPending} data-testid={`button-approve-po-${po.id}`}>
                               <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve
@@ -849,26 +917,14 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                             <FileText className="h-3.5 w-3.5 mr-1" /> Post expense
                           </Button>
                         )}
-                        {(po.status === "draft" || po.status === "pending_review" || po.status === "pending_approval" || po.status === "approved" || po.status === "partially_received") && (
-                          canAdjust ? (
-                            <ReasonDialog
-                              title={`Cancel ${po.poNumber}?`}
-                              label="Reason for cancellation"
-                              confirmLabel="Confirm cancellation"
-                              onConfirm={(reason) => cancelPo.mutate({ id: po.id, reason })}
-                              trigger={<Button size="icon" variant="ghost" title="Cancel" data-testid={`button-cancel-po-${po.id}`}><Ban className="h-4 w-4" /></Button>}
-                            />
-                          ) : (
-                            <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-cancel-po-${po.id}`}><Lock className="h-4 w-4" /></Button>
-                          )
-                        )}
+                        {PO_CANCELLABLE.includes(po.status) && <CancelOrder po={po} canAdjust={canAdjust} />}
                       </div>
                     </TableCell>
                   </TableRow>
                   {expandedId === po.id && (
                     <TableRow>
                       <TableCell colSpan={6} className="bg-muted/30">
-                        <PoLinesPreview poId={po.id} />
+                        <PoLinesPreview po={po} />
                       </TableCell>
                     </TableRow>
                   )}
@@ -884,18 +940,19 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
 
 // ================= Goods Receipts (read-only trail) =================
 function GrnLinesPreview({ grnId }: { grnId: number }) {
-  const { data: lines = [] } = useQuery<GoodsReceiptLine[]>({ queryKey: [`/api/purchasing/goods-receipts/${grnId}/lines`] });
+  const { data: lines = [] } = useQuery<(GoodsReceiptLine & { itemName: string; itemCode: string; unit: string; value: number })[]>({ queryKey: [`/api/purchasing/goods-receipts/${grnId}/lines`] });
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
   return (
     <div className="overflow-x-auto">
       <Table>
-        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty received</TableHead><TableHead className="text-right">Unit cost</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty received</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
         <TableBody>
           {lines.map((l) => (
             <TableRow key={l.id}>
-              <TableCell>#{l.itemId}</TableCell>
-              <TableCell className="text-right tabular-nums">{l.quantityReceived}</TableCell>
+              <TableCell>{l.itemName} <span className="text-xs text-muted-foreground">{l.itemCode}</span></TableCell>
+              <TableCell className="text-right tabular-nums">{l.quantityReceived} {l.unit}</TableCell>
               <TableCell className="text-right tabular-nums">{formatKES(l.unitCost)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatKES(l.value)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -904,8 +961,31 @@ function GrnLinesPreview({ grnId }: { grnId: number }) {
   );
 }
 
+function AwaitingDelivery() {
+  const { data: orders = [] } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
+  const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
+  const waiting = orders.filter((o) => o.type === "stock" && PO_AWAITING.includes(o.status)).sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999) || a.id - b.id);
+  return (
+    <Card data-testid="card-awaiting-delivery">
+      <div className="flex items-center justify-between gap-2 border-b border-border p-4"><h2 className="font-semibold">Awaiting delivery</h2><span className="text-sm text-muted-foreground">{waiting.length} order{waiting.length === 1 ? "" : "s"}</span></div>
+      {waiting.length === 0 ? <div className="p-6 text-center text-sm text-muted-foreground">Nothing is on order. Orders appear here once approved.</div> : (
+        <ul className="divide-y divide-border">{waiting.map((o) => (
+          <li key={o.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-testid={`row-awaiting-${o.id}`}>
+            <div className="min-w-0 flex-1 basis-56">
+              <p className="text-sm font-medium"><span className="font-mono">{o.poNumber}</span> · {o.supplierName}</p>
+              <p className="line-clamp-2 break-words text-sm text-muted-foreground" title={o.outstanding}>{o.outstanding}</p>
+              {o.due && <p className="text-xs text-muted-foreground">Due {loanDate(o.due)}</p>}
+            </div>
+            <OrderStatus po={o} />
+            <ReceiveGoodsDialog po={o} stores={stores} trigger={<Button size="sm" data-testid={`button-receive-awaiting-${o.id}`}><PackageCheck className="h-3.5 w-3.5 mr-1" /> Receive</Button>} />
+          </li>))}</ul>
+      )}
+    </Card>
+  );
+}
+
 function GoodsReceiptsTab() {
-  const { data: receipts = [], isLoading } = useQuery<GoodsReceipt[]>({ queryKey: ["/api/purchasing/goods-receipts"] });
+  const { data: receipts = [], isLoading } = useQuery<Receipt[]>({ queryKey: ["/api/purchasing/goods-receipts"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -923,7 +1003,7 @@ function GoodsReceiptsTab() {
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow><TableHead>GRN #</TableHead><TableHead>PO</TableHead><TableHead>Store</TableHead><TableHead>Received by</TableHead><TableHead>Date</TableHead><TableHead>Status</TableHead></TableRow>
+              <TableRow><TableHead>GRN #</TableHead><TableHead>PO #</TableHead><TableHead>Supplier</TableHead><TableHead>Store</TableHead><TableHead>Received by</TableHead><TableHead>Date</TableHead><TableHead>Status</TableHead></TableRow>
             </TableHeader>
             <TableBody>
               {sorted.map((g) => (
@@ -934,7 +1014,8 @@ function GoodsReceiptsTab() {
                         {g.grnNumber}
                       </button>
                     </TableCell>
-                    <TableCell>#{g.poId}</TableCell>
+                    <TableCell className="font-mono whitespace-nowrap">{g.poNumber}</TableCell>
+                    <TableCell>{g.supplierName}</TableCell>
                     <TableCell>{storeName(g.storeId)}</TableCell>
                     <TableCell>{g.receivedBy}</TableCell>
                     <TableCell>{new Date(g.receivedAt).toLocaleString("en-KE")}</TableCell>
@@ -942,7 +1023,7 @@ function GoodsReceiptsTab() {
                   </TableRow>
                   {expandedId === g.id && (
                     <TableRow>
-                      <TableCell colSpan={6} className="bg-muted/30">
+                      <TableCell colSpan={7} className="bg-muted/30">
                         <GrnLinesPreview grnId={g.id} />
                       </TableCell>
                     </TableRow>
@@ -964,7 +1045,7 @@ export default function Purchasing() {
   const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: prs = [] } = useQuery<PurchaseRequisition[]>({ queryKey: ["/api/purchasing/requisitions"] });
-  const { data: orders = [] } = useQuery<PurchaseOrder[]>({ queryKey: ["/api/purchasing/orders"] });
+  const { data: orders = [] } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
 
   const pendingPrs = prs.filter((p) => p.status === "pending_approval").length;
   const openPos = orders.filter((o) => o.status === "approved" || o.status === "partially_received").length;
@@ -976,7 +1057,7 @@ export default function Purchasing() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Suppliers" value={String(suppliers.length)} icon={Truck} testId="stat-suppliers-count" />
         <StatCard label="PRs pending approval" value={String(pendingPrs)} icon={FileText} accent="warning" testId="stat-pending-prs" />
-        <StatCard label="Open purchase orders" value={String(openPos)} icon={ShoppingCart} testId="stat-open-pos" />
+        <StatCard label="Awaiting delivery" value={String(openPos)} icon={ShoppingCart} testId="stat-open-pos" />
         <StatCard label="Total purchase orders" value={String(orders.length)} icon={PackageCheck} accent="muted" testId="stat-total-pos" />
       </div>
 
@@ -988,8 +1069,8 @@ export default function Purchasing() {
           <TabsTrigger value="suppliers" data-testid="tab-suppliers">Suppliers</TabsTrigger>
         </TabsList>
         <TabsContent value="requisitions" className="mt-4"><PurchaseRequisitionsTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="orders" className="mt-4"><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="receipts" className="mt-4"><GoodsReceiptsTab /></TabsContent>
+        <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={() => setPageTab("receipts")} /><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="receipts" className="mt-4 space-y-4"><LateBanner orders={orders} /><AwaitingDelivery /><GoodsReceiptsTab /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><SuppliersTab canAdjust={canAdjust} /></TabsContent>
       </Tabs>
     </div>

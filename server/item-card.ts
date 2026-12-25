@@ -8,6 +8,7 @@ import { CARD_ROWS, ITEM_CODE_KINDS, type ItemCard } from "@shared/item-card";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { parsePermissions, requireModule } from "./auth";
 import { sql, storage } from "./storage";
+import { orderDone } from "./orders";
 import { holds, n, r2, ShopError, shopSettings, stockLock, str, who, wrap } from "./shop";
 import { canUseStore, storeRefusal } from "./store-access";
 
@@ -148,9 +149,9 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
   ]) as any[];
 
   const purchasing = MODULE_LABELS.purchasing;
-  const purchaseOrders = !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", purchasing) : { rows: (await sql`SELECT o.po_number, o.created_at, o.status, s.name AS supplier, l.quantity, l.quantity_received, l.unit_cost
+  const purchaseOrders = !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", purchasing) : { rows: (await sql`SELECT o.po_number, o.created_at, o.status, ${orderDone("o")} AS done, s.name AS supplier, l.quantity, l.quantity_received, l.unit_cost
       FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} ORDER BY o.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
-    .map((r) => ({ number: r.po_number, at: num(r.created_at)!, status: r.status, supplier: r.supplier, quantity: n(r.quantity), received: n(r.quantity_received), unitCost: n(r.unit_cost) })) };
+    .map((r) => ({ number: r.po_number, at: num(r.created_at)!, status: r.done ? "completed" : r.status, supplier: r.supplier, quantity: n(r.quantity), received: n(r.quantity_received), unitCost: n(r.unit_cost) })) };
   const purchaseRequisitions = !mayRead(req, "purchasing", "/api/purchasing/requisitions") ? needs("Purchase requisitions", purchasing) : { rows: (await sql`SELECT r.pr_number, r.created_at, r.status, r.requested_by, l.quantity, l.estimated_unit_cost
       FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.pr_number, at: num(r.created_at)!, status: r.status, by: r.requested_by, quantity: n(r.quantity), unitCost: n(r.estimated_unit_cost) })) };

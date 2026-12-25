@@ -1,4 +1,4 @@
-import { functionsAllow } from "@shared/functions";
+import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
 import { MODULE_LABELS } from "@shared/schema";
 import type { Request, Response, NextFunction } from "express";
 import session from "express-session";
@@ -167,6 +167,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   next();
 }
 
+/** Names the single right that covers a refused change, or the whole menu when no single right does. */
+function rightNeeded(req: Request, keys: ModuleKey[]) {
+  const ask = { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body };
+  const single = req.method === "GET" ? [] : keys.flatMap((k) => (MODULE_FUNCTIONS[k] ?? []).filter((f) => functionsAllow([`${k}:${f.id}`], ask)).map((f) => f.title === MODULE_LABELS[k] ? `"${f.title}"` : `"${f.title}" (${MODULE_LABELS[k]})`));
+  return `You don't have access to this. The right needed is ${(single.length ? single.slice(0, 2) : keys.map((k) => `"${MODULE_LABELS[k]}"`)).join(" or ")}.`;
+}
+
 // Requires the signed-in user to have access to a given module (admins always pass).
 export function requireModule(...moduleKeys: ModuleKey[]) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -177,7 +184,7 @@ export function requireModule(...moduleKeys: ModuleKey[]) {
     if (moduleKeys.some((k) => perms.includes(k))) return next();
     // Or a single function of a menu that covers this exact request.
     if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
-    return res.status(403).json({ error: `You don't have access to this. The right needed is ${moduleKeys.map((k) => `"${MODULE_LABELS[k]}"`).join(" or ")}.` });
+    return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
   };
 }
 
@@ -213,7 +220,7 @@ export function requireAnyModule(moduleKeys: ModuleKey[]) {
     if (moduleKeys.some((k) => perms.includes(k))) return next();
     // Or a single function of a menu that covers this exact request.
     if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
-    return res.status(403).json({ error: `You don't have access to this. The right needed is ${moduleKeys.map((k) => `"${MODULE_LABELS[k]}"`).join(" or ")}.` });
+    return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
   };
 }
 

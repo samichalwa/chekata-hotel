@@ -2,7 +2,7 @@
 export const BILL_DEFAULTS = { priceTolerance: 2, vatRate: 16, claimVat: false, poPricesIncludeVat: true, accounts: {} as Record<string, boolean> };
 export type BillSettings = typeof BILL_DEFAULTS;
 // Accounts the app or another module posts to itself: payroll, price differences, bank charges, depreciation.
-const OWN_POSTING = ["5000", "5010", "5020", "5220", "5400", "6100"];
+const OWN_POSTING = ["5000", "5010", "5020", "5220", "5230", "5400", "6100"];
 type Acc = { id: number; code: string; type: string; active: number; is_system?: number };
 /** Accounts a direct order or a bill with no order may be charged to. Expense accounts unless listed above; Bill settings can add or remove any. */
 export const billable = (a: Acc, chosen: Record<string, boolean>) => !!a.active && ["expense", "asset"].includes(a.type) && (chosen[a.id] ?? (a.type === "expense" && !OWN_POSTING.includes(a.code)));

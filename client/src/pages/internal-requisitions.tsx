@@ -18,10 +18,12 @@ import type {
   Store, InventoryItem, ChartOfAccount,
   InternalRequisition, InternalRequisitionLine,
 } from "@shared/schema";
+import { usePageTab } from "@/lib/page-tab";
+import { SlipDialog, SlipsBanner, SlipsTab } from "@/components/picking-slips";
 import { lateText, loanDate, nairobiToday, type LoanDateChange } from "@shared/loans";
 
 /** `onLoan`: quantity not back yet. `daysLeft`: days to the return-by date, negative once late. */
-type Ir = InternalRequisition & { onLoan: number; daysLeft: number | null };
+type Ir = InternalRequisition & { onLoan: number; daysLeft: number | null; slipId: number | null; slipNumber: string | null };
 const isLate = (r: Ir) => r.onLoan > 0 && r.daysLeft != null && r.daysLeft < 0;
 
 function extractErrorMessage(raw: string): string {
@@ -380,16 +382,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition rejected" }); },
     onError: (err: Error) => toast({ title: "Couldn't reject requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
-  const issueIr = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/internal-requisitions/${id}/issue`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-balances"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-ledger"] });
-      toast({ title: "Stock issued" });
-    },
-    onError: (err: Error) => toast({ title: "Couldn't issue stock", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
+  const [slipId, setSlipId] = useState<number | null>(null);
   const cancelIr = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/internal-requisitions/${id}/cancel`, { reason }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition cancelled" }); },
@@ -402,6 +395,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
     .sort((a, b) => (show === "all" ? 0 : (a.returnBy ?? "9999").localeCompare(b.returnBy ?? "9999")) || b.createdAt - a.createdAt);
   return (
     <Card>
+      <SlipDialog id={slipId} onClose={() => setSlipId(null)} />
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="flex items-center gap-3">
           <Select value={show} onValueChange={(v) => setShow(v as typeof show)}>
@@ -446,7 +440,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                       {ir.onLoan > 0 && ir.daysLeft != null && <span className={`block text-xs ${isLate(ir) ? "font-medium text-destructive" : "text-muted-foreground"}`}>{lateText(ir.daysLeft)}</span>}
                       {ir.type === "loan" && ir.status === "issued" && ir.onLoan <= 0 && <span className="block text-xs text-muted-foreground">Returned</span>}
                     </TableCell>
-                    <TableCell><Badge variant={irStatusVariant[ir.status]}>{titleCase(ir.status)}</Badge></TableCell>
+                    <TableCell><Badge variant={irStatusVariant[ir.status]}>{titleCase(ir.status)}</Badge>{ir.status === "approved" && ir.slipNumber && <span className="block whitespace-nowrap text-xs text-muted-foreground">{ir.slipNumber} to pick</span>}</TableCell>
                     <TableCell>{storeName(ir.storeId)}</TableCell>
                     <TableCell>{ir.purpose}</TableCell>
                     <TableCell>{ir.requestedBy}</TableCell>
@@ -485,10 +479,8 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                             />
                           </>
                         )}
-                        {ir.status === "approved" && (
-                          <Button size="sm" variant="outline" onClick={() => issueIr.mutate(ir.id)} disabled={issueIr.isPending} data-testid={`button-issue-ir-${ir.id}`}>
-                            <PackageMinus className="h-3.5 w-3.5 mr-1" /> Issue stock
-                          </Button>
+                        {ir.slipId && (ir.status === "approved" || ir.status === "issued") && (
+                          <Button size="sm" variant="outline" onClick={() => setSlipId(ir.slipId)} data-testid={`button-slip-ir-${ir.id}`}>Picking slip</Button>
                         )}
                         {(ir.status === "draft" || ir.status === "pending_review" || ir.status === "pending_approval" || ir.status === "approved") && (
                           canAdjust ? (
@@ -537,6 +529,7 @@ export default function InternalRequisitions() {
   const loanCount = irs.filter((i) => i.onLoan > 0).length;
   const lateCount = irs.filter(isLate).length;
 
+  const [tab, setTab] = usePageTab("/internal-requisitions", "requisitions");
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
       <PageHeader title="Internal Requisitions" description="Request, approve, and issue stock for internal use — permanent consumption or returnable loans." />
@@ -548,11 +541,13 @@ export default function InternalRequisitions() {
         <StatCard label="Loans outstanding" value={String(loanCount)} icon={Undo2} accent={lateCount ? "warning" : "muted"} hint={lateCount ? `${lateCount} overdue` : undefined} testId="stat-ir-loans" />
       </div>
 
-      <Tabs defaultValue="requisitions">
+      <Tabs page value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="requisitions" data-testid="tab-internal-requisitions">Requisitions</TabsTrigger>
+          <TabsTrigger value="picking" data-testid="tab-picking-slips">Picking Slips</TabsTrigger>
         </TabsList>
-        <TabsContent value="requisitions" className="mt-4"><InternalRequisitionsTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="requisitions" className="mt-4 space-y-4"><SlipsBanner onShow={() => setTab("picking")} /><InternalRequisitionsTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="picking" className="mt-4 space-y-4"><SlipsBanner /><SlipsTab /></TabsContent>
       </Tabs>
     </div>
   );

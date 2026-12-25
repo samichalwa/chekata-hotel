@@ -10,6 +10,7 @@ import { officeAlert } from "./director";
 import { mayRead, needs } from "./item-card";
 import { baseUrl, n, r2, ShopError, str, who, wrap } from "./shop";
 import { sql, storage } from "./storage";
+import { orderDone } from "./orders";
 
 const LINK = "/purchasing/suppliers";
 const TEXT: [key: string, column: string, max: number][] = [["code", "code", 30], ["name", "name", 160], ["category", "category", 60], ["registrationNumber", "registration_number", 60], ["contactPerson", "contact_person", 120], ["phone", "phone", 40], ["email", "email", 160],
@@ -102,7 +103,7 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
     sql`SELECT l.item_id, l.sku, i.code, i.name, i.unit_of_measure FROM supplier_items l JOIN inventory_items i ON i.id = l.item_id WHERE l.supplier_id = ${id} ORDER BY i.name`,
     sql`SELECT DISTINCT ON (l.item_id) l.item_id, l.unit_cost, o.created_at, i.code, i.name, i.unit_of_measure FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id JOIN inventory_items i ON i.id = l.item_id
       WHERE o.supplier_id = ${id} AND o.status IN ('approved', 'partially_received', 'received') ORDER BY l.item_id, o.created_at DESC, l.id DESC`,
-    sql`SELECT o.po_number, o.created_at, o.type, o.status, o.total_amount, COALESCE((SELECT SUM(x.quantity_received * x.unit_cost) FROM goods_receipt_lines x JOIN goods_receipts g ON g.id = x.grn_id WHERE g.po_id = o.id AND g.status <> 'cancelled'), 0) AS got
+    sql`SELECT o.po_number, o.created_at, o.type, o.status, ${orderDone("o")} AS done, o.total_amount, COALESCE((SELECT SUM(x.quantity_received * x.unit_cost) FROM goods_receipt_lines x JOIN goods_receipts g ON g.id = x.grn_id WHERE g.po_id = o.id AND g.status <> 'cancelled'), 0) AS got
       FROM purchase_orders o WHERE o.supplier_id = ${id} ORDER BY o.created_at DESC, o.id DESC LIMIT ${CARD_ROWS}`,
     money ? supplierBills(id) : null,
     money ? sql`SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(total) FILTER (WHERE invoice_date >= ${`${year}-01-01`}), 0) AS year, COALESCE(SUM(total) FILTER (WHERE invoice_date > ${`${year}-12-31`}), 0) AS later FROM supplier_bills WHERE supplier_id = ${id} AND status = 'approved'` : [null],
@@ -118,7 +119,7 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
     bank: money ? { details: { name: s.bank_name, branch: s.bank_branch, accountName: s.bank_account_name, accountNumber: s.bank_account_number } } : moneyRight(),
     money: money ? { balance: r2(bills.open.reduce((t: number, x: any) => t + x.balance, 0)), overdue: r2(bills.open.filter((x: any) => x.daysLate > 0).reduce((t: number, x: any) => t + x.balance, 0)), year: r2(n(spend.year) - n(spend.later)), total: r2(n(spend.total)) } : moneyRight(),
     orders: !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", MODULE_LABELS.purchasing)
-      : { rows: orders.map((o: any) => ({ number: o.po_number, at: Number(o.created_at), type: o.type, status: o.status, amount: r2(n(o.total_amount)), received: r2(o.type === "direct" ? (o.status === "received" ? n(o.total_amount) : 0) : n(o.got)) })) },
+      : { rows: orders.map((o: any) => ({ number: o.po_number, at: Number(o.created_at), type: o.type, status: o.done ? "completed" : o.status, amount: r2(n(o.total_amount)), received: r2(o.type === "direct" ? (o.status === "received" ? n(o.total_amount) : 0) : n(o.got)) })) },
     bills: money ? { rows: bills.all.map((x: any) => ({ number: x.number, invoice: x.invoiceNumber, date: x.invoiceDate, due: x.dueDate, status: billStatus(x), total: x.total, balance: x.balance })) } : moneyRight(),
     items: [...linked.map((x: any) => item(x, true)), ...bought.filter((x: any) => !own.has(x.item_id)).map((x: any) => item(x, false)).sort((a: any, b: any) => a.name.localeCompare(b.name))],
   };

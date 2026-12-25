@@ -15,7 +15,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser, canAccess } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { hasAnyApprovalModule, SUMMARY_KEY, relativeTime } from "@/lib/director";
-import { ApprovePrDialog } from "@/pages/purchasing";
+import { ApprovePrDialog, changeNote } from "@/pages/purchasing";
+import { poHeld } from "@shared/orders";
 import type { Supplier, ChartOfAccount } from "@shared/schema";
 
 // One inbox for every approval workflow the signed-in user has module access
@@ -44,6 +45,7 @@ interface Item {
   linesUrl?: string;
   pageLink: string;
   pr?: { id: number; prNumber: string; type: string };
+  note?: string;
 }
 
 function extractErrorMessage(raw: string): string {
@@ -118,10 +120,12 @@ function usePending() {
       pushRA("purchase_requisition", "Purchasing", "Purchase requisition", "/api/purchasing/requisitions", "/purchasing", r, {
         number: r.prNumber, title: r.purpose,
         subtitle: `Requested by ${r.requestedBy}${r.department ? " · " + r.department : ""} · ${r.type === "direct" ? "Direct purchase" : "Stock"}`,
+        note: changeNote(r.changes),
         pr: stageOf(r.status) === "approve" ? { id: r.id, prNumber: r.prNumber, type: r.type } : undefined,
       });
     }
     for (const r of po.data ?? []) {
+      if (poHeld(r)) continue; // decided on its requisition
       pushRA("purchase_order", "Purchasing", "Purchase order", "/api/purchasing/orders", "/purchasing", r, {
         number: r.poNumber, title: supplierName.get(r.supplierId) ?? `Purchase order ${r.poNumber}`,
         subtitle: `Raised by ${r.createdBy}${r.type ? " · " + (r.type === "direct" ? "Direct" : "Stock") : ""}`,
@@ -262,6 +266,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
           <p className="text-xs text-muted-foreground">{item.stageLabel}</p>
           <p className="font-medium leading-snug"><span className="tabular-nums">{item.number}</span>{item.title ? <span className="text-muted-foreground font-normal"> · </span> : null}{item.title}</p>
           <p className="text-xs text-muted-foreground mt-0.5">{item.subtitle}</p>
+          {item.note && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid={`text-change-${item.key}`}>{item.note}</p>}
         </div>
         <div className="text-right shrink-0">
           {typeof item.amount === "number" && <p className="font-semibold tabular-nums">{formatKES(item.amount)}</p>}

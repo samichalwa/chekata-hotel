@@ -66,16 +66,21 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "tables", title: "Table QR codes", url: "/wifi/tables", tabs: ["tables"], read: ["/api/wifi/tables", "/api/wifi/options"], write: ["/api/wifi/tables/*/new-code"] },
     { id: "reports", title: "Internet reports", url: "/wifi/reports", tabs: ["reports"], read: ["/api/wifi/report/**"] },
   ],
+  "internal-requisitions": [
+    { id: "requisitions", title: "Internal requisitions", url: "/internal-requisitions", tabs: ["requisitions"], read: ["/api/internal-requisitions/**", "/api/picking-slips/**", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/internal-requisitions/**", "/api/internal-requisition-lines/*/return"] },
+    { id: "picking", title: "Picking slips", url: "/internal-requisitions/picking", tabs: ["picking"], read: ["/api/picking-slips/**", "/api/internal-requisitions"], write: ["/api/picking-slips/*/post"] },
+    { id: "reverse", title: "Reverse picking slips", url: "/internal-requisitions/picking", tabs: ["picking"], read: ["/api/picking-slips/**", "/api/internal-requisitions"], write: ["/api/picking-slips/*/reverse"] },
+  ],
   purchasing: [
     { id: "requisitions", title: "Purchase requisitions", url: "/purchasing", tabs: ["requisitions"], read: ["/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/requisitions/**"] },
     { id: "orders", title: "Purchase orders", url: "/purchasing/orders", tabs: ["orders"], read: ["/api/purchasing/orders/**", "/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/orders/**"] },
-    { id: "receipts", title: "Goods receipts", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/orders", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"] },
+    { id: "receipts", title: "Goods receipts", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/orders/**", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"], write: ["/api/purchasing/orders/*/receive"] },
     { id: "suppliers", title: "Suppliers", url: "/purchasing/suppliers", tabs: ["suppliers"], read: ["/api/purchasing/suppliers/**"], write: ["/api/purchasing/suppliers/**"] },
   ],
   inventory: [
     { id: "balances", title: "Stock balances", url: "/inventory", tabs: ["balances"], read: ["/api/inventory/stock-balances", "/api/inventory/items", "/api/inventory/items/*/card", "/api/inventory/stores"] },
     { id: "items", title: "Stock items", url: "/inventory/items", tabs: ["items"], read: ["/api/inventory/items", "/api/inventory/items/*/card", "/api/inventory/gl-accounts", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/inventory/items/**"] },
-    { id: "stores", title: "Stores", url: "/inventory/stores", tabs: ["stores"], read: ["/api/inventory/stores", "/api/inventory/stores/*/card"], write: ["/api/inventory/stores/**"] },
+    { id: "stores", title: "Stores", url: "/inventory/stores", tabs: ["stores"], read: ["/api/inventory/stores", "/api/inventory/stores/*/card", "/api/inventory/storekeepers"], write: ["/api/inventory/stores/**"] },
     { id: "ledger", title: "Stock ledger", url: "/inventory/ledger", tabs: ["ledger"], read: ["/api/inventory/stock-ledger", "/api/inventory/items", "/api/inventory/stores"] },
     { id: "adjustment", title: "Stock adjustment", url: "/inventory/adjustment", tabs: ["adjustment"], read: ["/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/inventory/stock-adjustments"] },
   ],

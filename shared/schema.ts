@@ -1241,6 +1241,7 @@ export const stores = pgTable("stores", {
   code: text("code"), // the Store ID people see, unique
   type: text("type"), // definition list store_type
   costCentre: text("cost_centre"), // definition list cost_centre
+  storekeeperUserId: integer("storekeeper_user_id"), // gets the picking slips
   active: integer("active").notNull().default(1),
 });
 export const insertStoreSchema = createInsertSchema(stores).omit({ id: true });
@@ -1277,7 +1278,7 @@ export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 // ---------- Inventory: Stock Ledger (perpetual, one row per movement) ----------
-export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "internal_issue", "loan_issue", "loan_return", "adjustment", "shop_sale", "shop_void"] as const;
+export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void"] as const;
 export type StockTransactionType = typeof STOCK_TRANSACTION_TYPES[number];
 
 export const stockLedger = pgTable("stock_ledger", {
@@ -1353,6 +1354,7 @@ export const purchaseRequisitions = pgTable("purchase_requisitions", {
   approvedAt: bigint("approved_at", { mode: "number" }),
   rejectedReason: text("rejected_reason"),
   cancelReason: text("cancel_reason"),
+  changes: text("changes"), // JSON PrChange[]: what was changed after approval, and what stood before
 });
 export const insertPurchaseRequisitionSchema = createInsertSchema(purchaseRequisitions).omit({ id: true });
 export type InsertPurchaseRequisition = z.infer<typeof insertPurchaseRequisitionSchema>;
@@ -1395,6 +1397,8 @@ export const purchaseOrders = pgTable("purchase_orders", {
   approvedAt: bigint("approved_at", { mode: "number" }),
   rejectedReason: text("rejected_reason"),
   cancelReason: text("cancel_reason"),
+  cancelledBy: text("cancelled_by"),
+  cancelledAt: bigint("cancelled_at", { mode: "number" }), // on a received order: only the balance was cancelled
   notes: text("notes"),
 });
 export const insertPurchaseOrderSchema = createInsertSchema(purchaseOrders).omit({ id: true });

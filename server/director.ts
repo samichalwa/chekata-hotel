@@ -145,7 +145,7 @@ async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: num
     jobs.push(add("purchase_requisition", "Purchase requisitions", "/purchasing",
       sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM purchase_requisitions WHERE status IN ('pending_review','pending_approval')`));
     jobs.push(add("purchase_order", "Purchase orders", "/purchasing",
-      sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM purchase_orders WHERE status IN ('pending_review','pending_approval')`));
+      sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM purchase_orders WHERE status IN ('pending_review','pending_approval') AND requisition_id IS NULL`));
   }
   if (can("internal-requisitions")) jobs.push(add("internal_requisition", "Internal requisitions", "/internal-requisitions",
     sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM internal_requisitions WHERE status IN ('pending_review','pending_approval') AND ${stores === null ? sql`TRUE` : stores.length ? sql`store_id IN ${sql(stores)}` : sql`FALSE`}`));
@@ -389,6 +389,9 @@ export async function buildDirectorSummary(user: any, date?: string) {
     }
   }
   if (can("internal-requisitions")) {
+    const { listSlips } = await import("./picking");
+    const slips = (await listSlips()).filter((s) => s.status === "waiting" && storeAllowed(user, s.storeId));
+    if (slips.length) alerts.push({ id: "picking-waiting", severity: "warning", title: `${slips.length} picking slip${slips.length === 1 ? "" : "s"} to post`, detail: slips.slice(0, 3).map((s) => `${s.number}: ${s.items} (${s.store})`).join("; ") + (slips.length > 3 ? ` and ${slips.length - 3} more` : ""), link: "/internal-requisitions/picking" });
     const { openLoans } = await import("./loans");
     const late = (await openLoans(hotelToday())).filter((l) => l.daysLeft < 0 && storeAllowed(user, l.storeId));
     if (late.length) alerts.push({ id: "loans-overdue", severity: "warning", title: `${late.length} loan${late.length === 1 ? "" : "s"} of stock overdue`, detail: late.slice(0, 3).map((l) => `${l.items} (${l.requestedBy})`).join("; ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/internal-requisitions" });
@@ -397,6 +400,11 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const { openBills } = await import("./bills");
     const late = (await openBills()).filter((b) => b.daysLate > 0);
     if (late.length) alerts.push({ id: "bills-overdue", severity: "warning", title: `${late.length} supplier bill${late.length === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(late.reduce((t, b) => t + b.balance, 0)).toLocaleString("en-KE")} past due. ` + late.slice(0, 3).map((b) => `${b.supplier} (${b.number})`).join(", ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/finance-daily/bills" });
+  }
+  if (can("purchasing")) {
+    const { lateOrders } = await import("./orders");
+    const late = await lateOrders();
+    if (late.length) alerts.push({ id: "deliveries-overdue", severity: "warning", title: `${late.length} supplier deliver${late.length === 1 ? "y" : "ies"} overdue`, detail: late.slice(0, 3).map((o) => `${o.supplierName} (${o.poNumber})`).join(", ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/purchasing/receipts" });
   }
   if (overdueRent.count > 0) {
     alerts.push({ id: "rent-overdue", severity: "warning", title: `${overdueRent.count} rent invoice${overdueRent.count === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(overdueRent.amount).toLocaleString("en-KE")} outstanding past due date.`, link: "/tenants/invoices" });

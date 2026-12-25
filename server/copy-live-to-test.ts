@@ -83,6 +83,7 @@ export const COPY_TABLES = [
   "orders",
   "paye_bands",
   "payment_vouchers",
+  "picking_slips",
   "payroll_lines",
   "payroll_runs",
   "permission_table_rules",

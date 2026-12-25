@@ -19,7 +19,7 @@ type S = AutomationSettings;
 type Info = { settings: S; smsOn: boolean; checkIn: string; checkOut: string; approvalRule: boolean; plans: number; officeEmails: string };
 type Preview = Record<"arrival" | "checkout", { name: string; phone: string; message: string }[]>;
 type LogRow = { id: number; rule: string; status: string; detail: string | null; createdAt: number };
-const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert", review: "Review alert", loan: "Loan reminder", bill: "Bill reminder" };
+const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert", review: "Review alert", loan: "Loan reminder", bill: "Bill reminder", delivery: "Late delivery" };
 const link = "underline underline-offset-2";
 
 export default function AutomationsPage() {
@@ -120,9 +120,12 @@ export default function AutomationsPage() {
             <div className="space-y-1"><Label htmlFor="br">When overdue, repeat every (days)</Label><Input id="br" type="number" min={1} max={30} className="w-36" value={f.billRepeatDays} onChange={(e) => set({ billRepeatDays: Number(e.target.value) })} /></div>
           </div>
           <p className="text-xs text-muted-foreground">Alerts everyone with the Accounting right. {data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/finance-daily/bills" className={link}>Open Supplier bills</Link></p></>)}
+        {section("deliveries", "Late delivery reminders", "Alerts when a purchase order passes the supplier's delivery lead time, and again until it arrives or is cancelled.", "deliveryOn", ["deliveryRepeatDays"], <>
+          <div className="space-y-1"><Label htmlFor="dr">Repeat every (days)</Label><Input id="dr" type="number" min={1} max={30} className="w-36" value={f.deliveryRepeatDays} onChange={(e) => set({ deliveryRepeatDays: Number(e.target.value) })} /></div>
+          <p className="text-xs text-muted-foreground">Alerts everyone with the Purchasing right. Only suppliers with a delivery lead time are checked. {data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/purchasing/receipts" className={link}>Open Goods receipts</Link></p></>)}
       </div>
       <Card className="flex flex-wrap items-end gap-3 p-4">
-        {timeField("dailyTime", "Check stock, maintenance, expiry, loans and supplier bills at")}
+        {timeField("dailyTime", "Check stock, maintenance, expiry, loans, supplier bills and deliveries at")}
         {f.dailyTime !== data.settings.dailyTime && <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(pick(["dailyTime"]))}>Save</Button>}
       </Card>
       <Card>

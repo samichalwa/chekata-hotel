@@ -18,6 +18,7 @@ import {
   temporaryLaborRequisitions, temporaryLaborRequisitionLines,
 } from '@shared/schema';
 import { returnByProblem } from "@shared/loans";
+import { openChange, poHeld, poPlain, prChanges } from "@shared/orders";
 import type {
   Room, InsertRoom,
   AttendanceRecord, InsertAttendanceRecord,
@@ -92,7 +93,7 @@ import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
 import { supplierStatus, supplierType, supplies } from "@shared/supplier-card";
 import postgres from "postgres";
 import { getCurrentEnvironment } from "./db-context";
-import { eq, and, ne, desc, gte, lte, inArray } from "drizzle-orm";
+import { eq, and, ne, desc, gte, lte, inArray, sql as dsql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 
@@ -1057,6 +1058,11 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "store_access", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
   await ensureColumn("internal_requisitions", "return_by", "TEXT");
+  await ensureColumn("stores", "storekeeper_user_id", "INTEGER");
+  await ensureColumn("purchase_requisitions", "changes", "TEXT");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS picking_slips (id SERIAL PRIMARY KEY, slip_number TEXT NOT NULL UNIQUE, requisition_id INTEGER NOT NULL, store_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', created_at BIGINT NOT NULL,
+    posted_by TEXT, posted_at BIGINT, journal_entry_id INTEGER, reversed_by TEXT, reversed_at BIGINT, reverse_reason TEXT, reversal_journal_entry_id INTEGER)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS picking_slips_one_open ON picking_slips (requisition_id) WHERE status IN ('waiting', 'posted')`);
   await ensureColumn("purchase_order_lines", "account_id", "INTEGER");
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS loan_date_changes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, old_date TEXT, new_date TEXT NOT NULL, reason TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL)`);
   // Supplier bills (bills.ts, vouchers.ts)
@@ -1638,6 +1644,8 @@ CREATE TABLE IF NOT EXISTS notifications (
   // Approval-workflow additions: standalone purchase orders now go through the same
   // draft -> pending_approval -> approved/rejected flow as requisitions.
   await ensureColumn("purchase_orders", "rejected_reason", "TEXT");
+  await ensureColumn("purchase_orders", "cancelled_by", "TEXT");
+  await ensureColumn("purchase_orders", "cancelled_at", "BIGINT");
 
   // Payment-gated booking confirmation: pending_payment status + override audit trail.
   await ensureColumn("accommodation_bookings", "overridden_by", "TEXT");
@@ -1768,6 +1776,7 @@ CREATE TABLE IF NOT EXISTS notifications (
       { code: "5210", name: "Supplies & Consumables Expense", type: "expense" },
       { code: "1220", name: "Input VAT Claimable", type: "asset" },
       { code: "5220", name: "Purchase Price Differences", type: "expense" },
+      { code: "5230", name: "Stock Adjustment Gain/Loss", type: "expense" },
     ];
     for (const acc of coaDefaults) {
       await sql`INSERT INTO chart_of_accounts (code, name, type, active, is_system, created_at) VALUES (${acc.code}, ${acc.name}, ${acc.type}, 1, 1, ${now}) ON CONFLICT (code) DO NOTHING`;
@@ -1779,10 +1788,13 @@ CREATE TABLE IF NOT EXISTS notifications (
       { key: "internal_requisition", prefix: "IR" },
       { key: "goods_receipt", prefix: "GRN" },
       { key: "supplier_bill", prefix: "BILL" },
+      { key: "picking_slip", prefix: "PS" },
     ];
     for (const seq of seqDefaults) {
       await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES (${seq.key}, ${seq.prefix}, 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
     }
+    // Requisitions approved before picking slips existed get theirs now.
+    for (const r of await sql`SELECT id, store_id FROM internal_requisitions r WHERE status = 'approved' AND NOT EXISTS (SELECT 1 FROM picking_slips p WHERE p.requisition_id = r.id AND p.status = 'waiting') ORDER BY id` as any[]) await sql.begin((tx: any) => openSlip(tx, r.id, r.store_id));
 
     const listDefs: { key: string; label: string; items: { code: string; label: string }[] }[] = [
       {
@@ -2314,7 +2326,7 @@ export interface IStorage {
   listStockLedger(filter?: { itemId?: number; storeId?: number }): Promise<StockLedgerEntry[]>;
   getStockBalance(itemId: number, storeId: number): Promise<number>;
   getStockBalancesByItem(): Promise<{ itemId: number; storeId: number; balance: number }[]>;
-  createStockAdjustment(data: { itemId: number; storeId: number; direction: "in" | "out"; quantity: number; notes?: string; createdBy: string }): Promise<StockLedgerEntry>;
+  createStockAdjustment(data: { itemId: number; storeId: number; direction: "in" | "out"; quantity: number; notes?: string; createdBy: string }): Promise<{ id: number; value: number }>;
 
   // ---------------- Phase 2: Purchasing ----------------
   listSuppliers(): Promise<Supplier[]>;
@@ -2340,7 +2352,6 @@ export interface IStorage {
   reviewPurchaseOrder(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseOrder | undefined>;
   approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string): Promise<PurchaseOrder | undefined>;
   rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string): Promise<PurchaseOrder | undefined>;
-  cancelPurchaseOrder(id: number, reason: string): Promise<PurchaseOrder | undefined>;
   receiveGoods(poId: number, data: { storeId: number; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }): Promise<GoodsReceipt>;
   receivePurchaseOrderDirect(poId: number, receivedBy: string): Promise<PurchaseOrder | undefined>;
 
@@ -2358,7 +2369,6 @@ export interface IStorage {
   reviewInternalRequisition(id: number, actor: ApprovalActor, reviewedBy: string): Promise<InternalRequisition | undefined>;
   approveInternalRequisition(id: number, actor: ApprovalActor, approvedBy: string): Promise<InternalRequisition | undefined>;
   rejectInternalRequisition(id: number, actor: ApprovalActor, reason: string): Promise<InternalRequisition | undefined>;
-  issueInternalRequisition(id: number, issuedBy: string): Promise<InternalRequisition | undefined>;
   assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }): Promise<void>;
   assertFinalApprover(ruleId: number | null, actor: { id: number; isAdmin: number }, what: string): Promise<void>;
   returnLoanItem(lineId: number, data: { quantityReturned: number; returnedBy: string; condition?: string; notes?: string }): Promise<LoanReturn>;
@@ -2452,6 +2462,14 @@ export interface IStorage {
   createWaterSale(data: InsertWaterSale, createdBy: string): Promise<WaterSale>;
   cancelWaterSale(id: number, reason: string): Promise<WaterSale | undefined>;
   creditWaterSale(id: number, amount: number): Promise<WaterSale | undefined>;
+}
+
+/** Creates the picking slip of an approved requisition, inside the caller's transaction. */
+export async function openSlip(tx: any, requisitionId: number, storeId: number): Promise<string> {
+  const [q] = await tx`UPDATE document_sequences SET next_number = next_number + 1 WHERE sequence_key = 'picking_slip' RETURNING prefix, next_number - 1 AS used, pad_length`;
+  const number = `${q.prefix}-${String(q.used).padStart(q.pad_length, "0")}`;
+  await tx`INSERT INTO picking_slips (slip_number, requisition_id, store_id, created_at) VALUES (${number}, ${requisitionId}, ${storeId}, ${Date.now()})`;
+  return number;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -3587,26 +3605,24 @@ export class DatabaseStorage implements IStorage {
     `;
     return rows.map((r) => ({ itemId: r.item_id, storeId: r.store_id, balance: Number(r.balance) || 0 }));
   }
+  /** Changes the quantity and, in the same step, the value of stock in the accounts: at the item's last unit cost, against Stock Adjustment Gain/Loss. */
   async createStockAdjustment(data: { itemId: number; storeId: number; direction: "in" | "out"; quantity: number; notes?: string; createdBy: string }) {
-    const currentBalance = await this.getStockBalance(data.itemId, data.storeId);
-    if (data.direction === "out" && data.quantity > currentBalance + 0.0001) {
-      throw new Error(`Cannot adjust out ${data.quantity} — only ${currentBalance} in stock`);
-    }
-    const balanceAfter = data.direction === "in" ? currentBalance + data.quantity : currentBalance - data.quantity;
-    return (await db.insert(stockLedger).values({
-      itemId: data.itemId,
-      storeId: data.storeId,
-      transactionType: "adjustment",
-      quantity: data.quantity,
-      direction: data.direction,
-      unitCost: 0,
-      referenceType: "adjustment",
-      referenceId: null,
-      balanceAfter,
-      notes: data.notes,
-      createdBy: data.createdBy,
-      createdAt: Date.now(),
-    } as InsertStockLedger).returning())[0];
+    const { accountByCode, postJournal, signed } = await import("./payables");
+    const { hotelToday } = await import("./director");
+    return sql.begin(async (tx: any) => {
+      const [i] = await tx`SELECT * FROM inventory_items WHERE id = ${data.itemId} FOR UPDATE`;
+      if (!i) throw new Error("Stock item not found");
+      const [{ b }] = await tx`SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END), 0) AS b FROM stock_ledger WHERE item_id = ${data.itemId} AND store_id = ${data.storeId}`;
+      const before = Number(b) || 0, sign = data.direction === "in" ? 1 : -1, cost = Number(i.last_unit_cost) || 0, value = Math.round(data.quantity * cost * 100) / 100;
+      if (sign < 0 && data.quantity > before + 0.0001) throw new Error(`Cannot adjust out ${data.quantity}. Only ${before} in stock.`);
+      if (value && !i.gl_asset_account_id) throw new Error(`${i.name} has no stock account. Choose one under GL mapping on its item card.`);
+      const [e] = await tx`INSERT INTO stock_ledger (item_id, store_id, transaction_type, quantity, direction, unit_cost, reference_type, balance_after, notes, created_by, created_at)
+        VALUES (${data.itemId}, ${data.storeId}, 'adjustment', ${data.quantity}, ${data.direction}, ${cost}, 'adjustment', ${before + sign * data.quantity}, ${data.notes ?? null}, ${data.createdBy}, ${Date.now()}) RETURNING id`;
+      const text = `Stock adjustment: ${i.name}, ${data.quantity} ${i.unit_of_measure} ${data.direction}${data.notes ? ` (${data.notes})` : ""}`;
+      if (value) await postJournal(tx, { date: hotelToday(), description: text, source: "inventory", sourceId: e.id, by: data.createdBy },
+        [signed(i.gl_asset_account_id, sign * value, text), signed(await accountByCode(tx, "5230", "Stock Adjustment Gain/Loss"), -sign * value, text)]);
+      return { id: e.id as number, value };
+    }) as Promise<{ id: number; value: number }>;
   }
 
   // ================= Phase 2: Purchasing =================
@@ -3694,13 +3710,22 @@ export class DatabaseStorage implements IStorage {
       throw new Error("A direct-type purchase requisition requires an expense account to raise its purchase order");
     }
     await this.mustSupply(poDetails.supplierId, current.type);
-    const poNumber = await this.getNextSequenceNumber("purchase_order");
+    const changes = prChanges(current.changes), change = changes.find((c) => !c.outcome);
+    if (change) change.outcome = "approved";
+    const poNumber = change ? "" : await this.getNextSequenceNumber("purchase_order");
     const totalAmount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
     return db.transaction(async (tx) => {
+      const [held] = change ? await tx.select().from(purchaseOrders).where(eq(purchaseOrders.requisitionId, id)).for("update") : [];
+      if (change && (!held || !poHeld(held))) throw new Error("The order held for this requisition can no longer be changed");
       const [updatedPr] = await tx.update(purchaseRequisitions).set({
-        status: "approved", approvedBy, approvedAt: Date.now(),
-      }).where(eq(purchaseRequisitions.id, id)).returning();
-      const [po] = await tx.insert(purchaseOrders).values({
+        status: "approved", approvedBy, approvedAt: Date.now(), changes: change ? JSON.stringify(changes) : current.changes,
+      }).where(and(eq(purchaseRequisitions.id, id), eq(purchaseRequisitions.status, "pending_approval"))).returning();
+      if (!updatedPr) throw new Error("This purchase requisition has already been decided");
+      // A changed requisition brings its own order up to date under the same number. The first approval raises the order.
+      const [po] = held ? await tx.update(purchaseOrders).set({
+        supplierId: poDetails.supplierId, payableAccountId: poDetails.payableAccountId, expenseAccountId: poDetails.expenseAccountId ?? null,
+        status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
+      }).where(eq(purchaseOrders.id, held.id)).returning() : await tx.insert(purchaseOrders).values({
         poNumber,
         requisitionId: id,
         supplierId: poDetails.supplierId,
@@ -3714,6 +3739,7 @@ export class DatabaseStorage implements IStorage {
         approvedBy,
         approvedAt: Date.now(),
       } as InsertPurchaseOrder).returning();
+      if (held) await tx.delete(purchaseOrderLines).where(eq(purchaseOrderLines.poId, held.id));
       for (const line of lines) {
         await tx.insert(purchaseOrderLines).values({
           poId: po.id,
@@ -3738,13 +3764,62 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
+    if (openChange(current.changes)) return this.undoChange(id, reason);
     return (await db.update(purchaseRequisitions).set({ status: "rejected", rejectedReason: reason }).where(eq(purchaseRequisitions.id, id)).returning())[0];
+  }
+  /** Changing an approved requisition sends it back for approval and holds its order, which can't be received or billed until then. */
+  async changePurchaseRequisition(id: number, by: string, reason: string, data: { purpose: string; department: string | null }, lines: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]) {
+    const loose = (type: string) => type === "stock" ? lines.find((l) => !l.itemId) : undefined;
+    const amount = lines.reduce((s, l) => s + l.quantity * (l.estimatedUnitCost ?? 0), 0);
+    const rule = await this.resolveApprovalRuleByAmount("purchase_requisition", amount);
+    if (!rule) throw new Error("No approval rule is configured for a purchase requisition of this amount — ask an administrator to add one in the Approval Matrix first");
+    return db.transaction(async (tx) => {
+      const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.requisitionId, id)).for("update");
+      const [pr] = await tx.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.id, id)).for("update");
+      if (!pr) return undefined;
+      if (pr.status !== "approved") throw new Error(`Only an approved purchase requisition is changed this way (this one is ${pr.status.replace("_", " ")})`);
+      if (!po || po.status !== "approved") throw new Error(`${pr.prNumber} can't be changed: its order${po ? ` ${po.poNumber} is ${poPlain(po.status)}` : " is missing"}. Raise a new requisition for anything else needed.`);
+      const bad = loose(pr.type);
+      if (bad) throw new Error(`"${bad.description}" isn't a stock item. Choose the item.`);
+      const bills = await tx.execute(dsql`SELECT bill_number FROM supplier_bills WHERE po_id = ${po.id} AND status NOT IN ('cancelled', 'rejected') ORDER BY id LIMIT 1`) as any;
+      const bill = (bills.rows ?? bills)[0];
+      if (bill) throw new Error(`${bill.bill_number} is recorded against ${po.poNumber}. Cancel the bill first.`);
+      const old = await tx.select().from(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id)).orderBy(purchaseRequisitionLines.id);
+      const show = (l: any) => `${l.description}: ${l.quantity}${l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ""} at KES ${Number(l.estimatedUnitCost ?? 0).toLocaleString("en-KE")}`;
+      const was = old.map(show), now = lines.map(show), what = [...was.filter((x) => !now.includes(x)).map((x) => `Was ${x}`), ...now.filter((x) => !was.includes(x)).map((x) => `Now ${x}`)];
+      if (pr.purpose !== data.purpose) what.push(`Purpose was ${pr.purpose}`);
+      if ((pr.department ?? "") !== (data.department ?? "")) what.push(`Department was ${pr.department || "blank"}`);
+      if (!what.length && JSON.stringify(old.map((l) => [l.itemId, l.notes])) === JSON.stringify(lines.map((l) => [l.itemId ?? null, l.notes ?? null]))) throw new Error("Nothing was changed");
+      const { purpose, department, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt } = pr;
+      const changes = [...prChanges(pr.changes), { at: Date.now(), by, reason, what, before: { purpose, department, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt, lines: old.map(({ id: _i, requisitionId: _r, ...l }) => l) } }];
+      const [updated] = await tx.update(purchaseRequisitions).set({ ...data, status: rule.reviewerUserId != null ? "pending_review" : "pending_approval", approvalRuleId: rule.id, reviewedBy: null, reviewedAt: null, approvedBy: null, approvedAt: null, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning();
+      await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
+      for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: id });
+      await tx.update(purchaseOrders).set({ status: "pending_approval" }).where(eq(purchaseOrders.id, po.id));
+      return { requisition: updated, order: po };
+    });
+  }
+  /** A rejected change leaves the requisition and its order as they were last approved. */
+  private async undoChange(id: number, reason: string) {
+    return db.transaction(async (tx) => {
+      const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.requisitionId, id)).for("update");
+      const [pr] = await tx.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.id, id)).for("update");
+      const changes = prChanges(pr.changes), change = changes.find((c) => !c.outcome);
+      if (!change || !po || !poHeld(po)) throw new Error("This change has already been decided");
+      change.outcome = "rejected";
+      const { lines, ...before } = change.before;
+      await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
+      for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: id });
+      await tx.update(purchaseOrders).set({ status: "approved" }).where(eq(purchaseOrders.id, po.id));
+      return (await tx.update(purchaseRequisitions).set({ ...before, status: "approved", rejectedReason: reason, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning())[0];
+    });
   }
   async cancelPurchaseRequisition(id: number, reason: string) {
     const current = await this.getPurchaseRequisition(id);
     if (!current) return undefined;
     if (current.status === "approved") throw new Error("Cannot cancel an approved purchase requisition — cancel its linked purchase order instead");
     if (current.status === "cancelled") throw new Error("This purchase requisition is already cancelled");
+    if (openChange(current.changes)) throw new Error("This requisition's order is on hold. Cancel the order under Purchase Orders, and the requisition is cancelled with it.");
     return (await db.update(purchaseRequisitions).set({ status: "cancelled", cancelReason: reason }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
 
@@ -3798,7 +3873,7 @@ export class DatabaseStorage implements IStorage {
   async updatePurchaseOrder(id: number, data: Partial<InsertPurchaseOrder>, lines?: Omit<InsertPurchaseOrderLine, "poId">[]) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
-    if (current.status !== "draft") throw new Error(`Cannot edit a purchase order that is ${current.status.replace("_", " ")}`);
+    if (current.status !== "draft") throw new Error(`Cannot edit a purchase order that is ${poPlain(current.status)}`);
     return db.transaction(async (tx) => {
       let totalAmount: number | undefined = data.totalAmount as number | undefined;
       if (lines) {
@@ -3816,7 +3891,7 @@ export class DatabaseStorage implements IStorage {
   async submitPurchaseOrder(id: number) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
-    if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${current.status.replace("_", " ")})`);
+    if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${poPlain(current.status)})`);
     await this.mustSupply(current.supplierId, current.type);
     await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
@@ -3827,7 +3902,8 @@ export class DatabaseStorage implements IStorage {
   async reviewPurchaseOrder(id: number, actor: ApprovalActor, reviewedBy: string) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
-    if (current.status !== "pending_review") throw new Error(`Cannot review a purchase order that is ${current.status.replace("_", " ")}`);
+    if (poHeld(current)) throw new Error(`${current.poNumber} is on hold until the change to its requisition is approved. Decide it on the requisition.`);
+    if (current.status !== "pending_review") throw new Error(`Cannot review a purchase order that is ${poPlain(current.status)}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
     return (await db.update(purchaseOrders).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
@@ -3835,8 +3911,9 @@ export class DatabaseStorage implements IStorage {
   async approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
+    if (poHeld(current)) throw new Error(`${current.poNumber} is on hold until the change to its requisition is approved. Decide it on the requisition.`);
     if (current.status !== "pending_approval") {
-      throw new Error(`Cannot approve a purchase order that is ${current.status.replace("_", " ")}`);
+      throw new Error(`Cannot approve a purchase order that is ${poPlain(current.status)}`);
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
@@ -3846,34 +3923,34 @@ export class DatabaseStorage implements IStorage {
   async rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
+    if (poHeld(current)) throw new Error(`${current.poNumber} is on hold until the change to its requisition is approved. Decide it on the requisition.`);
     if (current.status !== "pending_approval" && current.status !== "pending_review") {
-      throw new Error(`Cannot reject a purchase order that is ${current.status.replace("_", " ")}`);
+      throw new Error(`Cannot reject a purchase order that is ${poPlain(current.status)}`);
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
     return (await db.update(purchaseOrders).set({ status: "rejected", rejectedReason: reason }).where(eq(purchaseOrders.id, id)).returning())[0];
-  }
-  async cancelPurchaseOrder(id: number, reason: string) {
-    const current = await this.getPurchaseOrder(id);
-    if (!current) return undefined;
-    if (current.status === "received" || current.status === "partially_received") {
-      throw new Error("Cannot cancel a purchase order that has already received goods");
-    }
-    if (current.status === "cancelled") throw new Error("This purchase order is already cancelled");
-    return (await db.update(purchaseOrders).set({ status: "cancelled", cancelReason: reason }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
   async receiveGoods(poId: number, data: { storeId: number; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }) {
     const po = await this.getPurchaseOrder(poId);
     if (!po) throw new Error("Purchase order not found");
     if (po.type !== "stock") throw new Error("Only a stock-type purchase order can receive goods into a store — use direct receipt instead");
     if (po.status !== "approved" && po.status !== "partially_received") {
-      throw new Error(`Cannot receive goods against a purchase order that is ${po.status.replace("_", " ")}`);
+      throw new Error(`Cannot receive goods against a purchase order that is ${poPlain(po.status)}`);
     }
     if (!data.lines || data.lines.length === 0) throw new Error("At least one line must be received");
-    const poLines = await this.getPurchaseOrderLines(poId);
+    if (data.lines.some((l) => !(l.quantityReceived > 0) || !(l.unitCost >= 0))) throw new Error("Enter a quantity above zero and a unit cost for each line received");
+    if (new Set(data.lines.map((l) => l.poLineId)).size !== data.lines.length) throw new Error("Enter each order line once");
+    // Checked first, so stock never comes in without its accounting entry.
+    const today = new Date().toISOString().slice(0, 10), period = await this.findOpenPeriodForDate(today);
+    if (period?.status === "closed") throw new Error(`Accounting period "${period.name}" covering ${today} is closed. Reopen it before receiving goods.`);
     const grnNumber = await this.getNextSequenceNumber("goods_receipt");
 
     const { grn, jeLines, totalReceivedValue } = await db.transaction(async (tx) => {
+      // The order is held while goods come in, so two receipts can't share a balance and a cancellation can't slip between.
+      const [now] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId)).for("update");
+      if (now.status !== "approved" && now.status !== "partially_received") throw new Error(`Cannot receive goods against a purchase order that is ${poPlain(now.status)}`);
+      const poLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));
       const [grnRow] = await tx.insert(goodsReceipts).values({
         grnNumber, poId, storeId: data.storeId, receivedBy: data.receivedBy, receivedAt: Date.now(), status: "completed", notes: data.notes,
       } as InsertGoodsReceipt).returning();
@@ -3946,7 +4023,7 @@ export class DatabaseStorage implements IStorage {
     const po = await this.getPurchaseOrder(poId);
     if (!po) return undefined;
     if (po.type !== "direct") throw new Error("Only a direct-type purchase order can be received without stock movement — use goods receipt instead");
-    if (po.status !== "approved") throw new Error(`Cannot receive a purchase order that is ${po.status.replace("_", " ")}`);
+    if (po.status !== "approved") throw new Error(`Cannot receive a purchase order that is ${poPlain(po.status)}`);
     if (!po.expenseAccountId) throw new Error("This purchase order has no expense account configured");
     await this.postJournalEntry(
       {
@@ -4073,7 +4150,13 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
-    return (await db.update(internalRequisitions).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(internalRequisitions.id, id)).returning())[0];
+    // Approval and its picking slip are saved together. Stock moves later, when the slip is posted.
+    await sql.begin(async (tx: any) => {
+      const [r] = await tx`UPDATE internal_requisitions SET status = 'approved', approved_by = ${approvedBy}, approved_at = ${Date.now()} WHERE id = ${id} AND status = 'pending_approval' RETURNING store_id`;
+      if (!r) throw new Error("This internal requisition has already been changed. Refresh the page.");
+      await openSlip(tx, id, r.store_id);
+    });
+    return this.getInternalRequisition(id);
   }
   async rejectInternalRequisition(id: number, actor: ApprovalActor, reason: string) {
     const current = await this.getInternalRequisition(id);
@@ -4084,70 +4167,6 @@ export class DatabaseStorage implements IStorage {
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
     return (await db.update(internalRequisitions).set({ status: "rejected", rejectedReason: reason }).where(eq(internalRequisitions.id, id)).returning())[0];
-  }
-  async issueInternalRequisition(id: number, issuedBy: string) {
-    const current = await this.getInternalRequisition(id);
-    if (!current) throw new Error("Internal requisition not found");
-    if (current.status !== "approved") throw new Error(`Cannot issue an internal requisition that is ${current.status.replace("_", " ")}`);
-    const lines = await this.getInternalRequisitionLines(id);
-    if (lines.length === 0) throw new Error("Cannot issue an internal requisition with no lines");
-    await this.assertLoanable(current.type, lines);
-    if (current.type === "loan" && returnByProblem(current.returnBy)) throw new Error(current.returnBy ? "The return-by date has passed. Ask the final approver to change it before issuing." : "This loan has no return-by date. Ask the final approver to set it before issuing.");
-
-    const jeLines: { accountId: number; debit: number; credit: number; description: string }[] = [];
-    const expenses = new Map<number, number>(); // the item's own account if it has one, otherwise the requisition's
-
-    await db.transaction(async (tx) => {
-      // One approval covers one issue: a second click finds it already issued.
-      const taken = await tx.update(internalRequisitions).set({ status: "issued" }).where(and(eq(internalRequisitions.id, id), eq(internalRequisitions.status, "approved"))).returning();
-      if (!taken.length) throw new Error("This internal requisition has already been issued or changed. Refresh the page.");
-      for (const line of lines) {
-        const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, line.itemId));
-        if (!item) throw new Error(`Inventory item ${line.itemId} not found`);
-        const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, line.itemId), eq(stockLedger.storeId, current.storeId)));
-        const currentBalance = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
-        if (currentBalance < line.quantityRequested - 0.0001) {
-          throw new Error(`Insufficient stock for "${item.name}" — available ${currentBalance}, requested ${line.quantityRequested}`);
-        }
-        const balanceAfter = currentBalance - line.quantityRequested;
-        await tx.insert(stockLedger).values({
-          itemId: line.itemId, storeId: current.storeId,
-          transactionType: current.type === "loan" ? "loan_issue" : "internal_issue",
-          quantity: line.quantityRequested, direction: "out", unitCost: item.lastUnitCost,
-          referenceType: "internal_requisition", referenceId: current.id,
-          balanceAfter, notes: null, createdBy: issuedBy, createdAt: Date.now(),
-        } as InsertStockLedger);
-        await tx.update(internalRequisitionLines).set({ quantityIssued: line.quantityRequested }).where(eq(internalRequisitionLines.id, line.id));
-
-        if (current.type === "permanent") {
-          const lineValue = line.quantityRequested * item.lastUnitCost;
-          const expense = item.glExpenseAccountId ?? current.expenseAccountId;
-          if (!expense) throw new Error("This requisition has no expense account configured");
-          if (lineValue > 0) expenses.set(expense, (expenses.get(expense) ?? 0) + lineValue);
-          if (!item.glAssetAccountId) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card.`);
-          const existing = jeLines.find((l) => l.accountId === item.glAssetAccountId);
-          if (existing) existing.credit += lineValue;
-          else jeLines.push({ accountId: item.glAssetAccountId as number, debit: 0, credit: lineValue, description: `Internal requisition ${current.irNumber} — ${item.name}` });
-        }
-      }
-    });
-
-    if (current.type === "permanent" && expenses.size > 0) {
-      jeLines.unshift(...Array.from(expenses).map(([accountId, debit]) => ({ accountId, debit, credit: 0, description: `Internal requisition ${current.irNumber}` })));
-      await this.postJournalEntry(
-        {
-          entryDate: new Date().toISOString().slice(0, 10),
-          description: `Internal requisition ${current.irNumber} issued`,
-          sourceModule: "internal-requisitions",
-          sourceId: current.id,
-          createdBy: issuedBy,
-          createdAt: Date.now(),
-        } as any,
-        jeLines,
-      );
-    }
-
-    return this.getInternalRequisition(id);
   }
   async returnLoanItem(lineId: number, data: { quantityReturned: number; returnedBy: string; condition?: string; notes?: string }) {
     const [line] = await db.select().from(internalRequisitionLines).where(eq(internalRequisitionLines.id, lineId));
@@ -4161,6 +4180,10 @@ export class DatabaseStorage implements IStorage {
       throw new Error(`Cannot return ${data.quantityReturned} — only ${outstandingQty} outstanding on loan`);
     }
     return db.transaction(async (tx) => {
+      // The picking slip may have been reversed, or the item returned, since the page was opened.
+      const [held] = await tx.select().from(internalRequisitions).where(eq(internalRequisitions.id, requisition.id)).for("update");
+      const [now] = await tx.select().from(internalRequisitionLines).where(eq(internalRequisitionLines.id, lineId));
+      if (held?.status !== "issued" || now.quantityReturned !== line.quantityReturned) throw new Error("This loan has just been changed. Refresh the page.");
       const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, line.itemId), eq(stockLedger.storeId, requisition.storeId)));
       const currentBalance = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
       const balanceAfter = currentBalance + data.quantityReturned;
@@ -4183,7 +4206,12 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status === "issued") throw new Error("Cannot cancel an internal requisition that has already been issued");
     if (current.status === "cancelled") throw new Error("This internal requisition is already cancelled");
-    return (await db.update(internalRequisitions).set({ status: "cancelled", cancelReason: reason }).where(eq(internalRequisitions.id, id)).returning())[0];
+    await sql.begin(async (tx: any) => {
+      const [r] = await tx`UPDATE internal_requisitions SET status = 'cancelled', cancel_reason = ${reason} WHERE id = ${id} AND status NOT IN ('issued', 'cancelled') RETURNING id`;
+      if (!r) throw new Error("This internal requisition has already been changed. Refresh the page.");
+      await tx`UPDATE picking_slips SET status = 'cancelled' WHERE requisition_id = ${id} AND status = 'waiting'`;
+    });
+    return this.getInternalRequisition(id);
   }
 
   // ================= Phase 7: Temporary Labor Requisitions =================

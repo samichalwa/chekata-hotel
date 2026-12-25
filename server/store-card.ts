@@ -3,6 +3,7 @@ import type { Express, Request } from "express";
 import { insertStoreSchema, MODULE_LABELS } from "@shared/schema";
 import { CARD_ROWS, type StoreCard } from "@shared/item-card";
 import { requireModule } from "./auth";
+import { canPick } from "./picking";
 import { mayRead, needs } from "./item-card";
 import { n, r2, ShopError, shopSettings, wrap } from "./shop";
 import { sql, storage } from "./storage";
@@ -16,6 +17,8 @@ async function saveStore(req: Request, id: number) {
   if (d.name === "") throw new ShopError("Enter the store name.");
   if (id && !(await storage.getStore(id))) throw new ShopError("Store not found", 404);
   if (id && d.code === null) throw new ShopError("Enter the store ID.");
+  // Checked only when it changes, so other details of a store can still be edited.
+  if (d.storekeeperUserId && d.storekeeperUserId !== (id ? (await storage.getStore(id))?.storekeeperUserId : null) && !(await canPick(id || null)).some((u) => u.id === d.storekeeperUserId)) throw new ShopError('The storekeeper needs the right "Picking slips" (Internal Requisitions) and access to this store. An administrator sets both in Users & access.', 409);
   if (d.code) {
     const [x] = await sql`SELECT name FROM stores WHERE UPPER(code) = UPPER(${d.code}) AND id <> ${id}` as any[];
     if (x) throw new ShopError(`Store ID ${d.code} is already used by ${x.name}.`, 409);
@@ -51,7 +54,7 @@ async function storeCard(req: Request, id: number): Promise<StoreCard> {
   const held = items.filter((i) => i.balance !== 0), groups = new Map<string | null, { category: string | null; items: number; value: number }>();
   for (const i of held) { const g = groups.get(i.category) ?? { category: i.category, items: 0, value: 0 }; g.items++; g.value = r2(g.value + i.value); groups.set(i.category, g); }
   return {
-    id, code: s.code, name: s.name, type: s.type, costCentre: s.costCentre, location: s.location, description: s.description, active: !!s.active, isShop: shop.storeId === id,
+    id, code: s.code, name: s.name, type: s.type, costCentre: s.costCentre, storekeeperUserId: s.storekeeperUserId, storekeeper: s.storekeeperUserId ? ((await storage.listUsers()) as any[]).find((u) => u.id === s.storekeeperUserId)?.fullName ?? null : null, location: s.location, description: s.description, active: !!s.active, isShop: shop.storeId === id,
     summary: { items: held.length, value: r2(held.reduce((t, i) => t + i.value, 0)), low: items.filter((i) => i.low).length, noCost: held.filter((i) => i.cost <= 0).length, lastMovement: last.at == null ? null : Number(last.at) },
     byCategory: Array.from(groups.values()).sort((a, b) => b.value - a.value),
     recent: recent.map((r: any) => ({ type: r.transaction_type, in: r.direction === "in", entries: r.entries, value: r2(n(r.value)) })),

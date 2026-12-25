@@ -3,7 +3,7 @@ import {
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
-  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode,
+  Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode,
 } from "lucide-react";
 import type { ModuleKey, SafeUser } from "@shared/schema";
 import { canAccess, permissionsOf } from "@/hooks/use-auth";
@@ -70,6 +70,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: "Tenants", block: "Operations", icon: Building2, items: TENANCY_SECTIONS.map((s) => ({ title: s.title, url: tenancyUrl(s.slug), icon: s.icon, key: "tenants" as ModuleKey, page: s.slug ? `Tenants: ${s.title}` : "Tenants" })) },
   { label: "Supply Chain", block: "Support services", icon: Truck, items: [
     { title: "Internal requisitions", url: "/internal-requisitions", icon: ClipboardCheck, key: "internal-requisitions" },
+    { title: "Picking slips", url: "/internal-requisitions/picking", icon: PackageMinus, key: "internal-requisitions" },
     { title: "Purchase requisitions", url: "/purchasing", icon: ShoppingCart, key: "purchasing", page: "Purchasing" },
     { title: "Purchase orders", url: "/purchasing/orders", icon: FileText, key: "purchasing" },
     { title: "Goods receipts", url: "/purchasing/receipts", icon: PackageCheck, key: "purchasing" },

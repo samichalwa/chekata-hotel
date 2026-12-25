@@ -22,6 +22,7 @@ import { StoreCardDialog, StoreFormDialog } from "@/components/inventory/store-c
 import { ItemFormDialog } from "@/components/inventory/item-form";
 import { ItemCardDialog } from "@/components/inventory/item-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { money } from "@/components/inventory/card-parts";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { parseStoreAccess } from "@shared/store-access";
@@ -349,15 +350,16 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
     defaultValues: { itemId: items[0]?.id ?? 0, storeId: stores[0]?.id ?? 0, direction: "in", quantity: 0, notes: "" },
   });
   const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof adjustmentFormSchema>) => apiRequest("POST", "/api/inventory/stock-adjustments", values),
-    onSuccess: () => {
+    mutationFn: async (values: z.infer<typeof adjustmentFormSchema>) => (await apiRequest("POST", "/api/inventory/stock-adjustments", values)).json() as Promise<{ value: number }>,
+    onSuccess: ({ value }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-ledger"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-balances"] });
-      toast({ title: "Stock adjustment recorded" });
+      toast({ title: "Stock adjustment recorded", description: value ? `${money(value)} posted to the accounts.` : "The item has no unit cost, so nothing was posted to the accounts." });
       setOpen(false); form.reset();
     },
     onError: (err: Error) => toast({ title: "Couldn't record adjustment", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
+  const chosen = items.find((i) => i.id === form.watch("itemId")), out = form.watch("direction") === "out", worth = Math.round((form.watch("quantity") || 0) * (chosen?.lastUnitCost ?? 0) * 100) / 100;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" data-testid="button-new-adjustment"><ArrowUpDown className="h-4 w-4 mr-1" /> New adjustment</Button></DialogTrigger>
@@ -385,15 +387,15 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
                 <FormMessage />
               </FormItem>
             )} />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <FormField control={form.control} name="direction" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Direction</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-adjustment-direction"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
-                      <SelectItem value="in">Stock in (increase)</SelectItem>
-                      <SelectItem value="out">Stock out (decrease)</SelectItem>
+                      <SelectItem value="in">Stock in</SelectItem>
+                      <SelectItem value="out">Stock out</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -404,8 +406,9 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
               )} />
             </div>
             <FormField control={form.control} name="notes" render={({ field }) => (
-              <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-adjustment-notes" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea rows={2} className="min-h-0" {...field} value={field.value ?? ""} data-testid="input-adjustment-notes" /></FormControl><FormMessage /></FormItem>
             )} />
+            {chosen && <p className="rounded-md bg-muted px-3 py-2 text-sm" data-testid="text-adjustment-value">{!chosen.lastUnitCost ? "This item has no unit cost, so only the quantity changes." : worth ? <>Stock value goes {out ? "down" : "up"} by <b>{money(worth)}</b>, posted to 5230 Stock Adjustment Gain/Loss as a {out ? "loss" : "gain"}.</> : `Valued at ${money(chosen.lastUnitCost)} per ${chosen.unitOfMeasure}.`}</p>}
             <DialogFooter>
               <Button type="submit" disabled={mutation.isPending} data-testid="button-save-adjustment">
                 {mutation.isPending ? "Saving..." : "Record adjustment"}
@@ -424,7 +427,7 @@ function StockAdjustmentTab({ canAdjust }: { canAdjust: boolean }) {
   return (
     <Card className="p-6 space-y-4">
       <p className="text-sm text-muted-foreground max-w-2xl">
-        Manually correct stock counts (e.g. after a physical count, breakage, or spoilage). Every adjustment is recorded in the stock ledger with your name attached.
+        Manually correct stock counts (e.g. after a physical count, breakage, or spoilage). Every adjustment is recorded in the stock ledger and the accounts with your name attached.
       </p>
       {canAdjust ? (
         <StockAdjustmentDialog items={items} stores={stores} />

@@ -15,7 +15,7 @@ import { amount, CardDialog, countOf, DARK_BUTTON, day, Fact, Guarded, labelOf, 
 import { errorText, Field, listOptions } from "./item-form";
 
 type Lists = { types: DefinitionListItem[]; centres: DefinitionListItem[] };
-type Editable = { id: number; code: string | null; name: string; type: string | null; costCentre: string | null; location: string | null; description: string | null; active: number | boolean };
+type Editable = { id: number; code: string | null; name: string; type: string | null; costCentre: string | null; storekeeperUserId?: number | null; location: string | null; description: string | null; active: number | boolean };
 const NONE = "none";
 const RECORDS = [["items", "Items", Package], ["categories", "Stock by category", Layers], ["recent", "Last 30 days", CalendarDays], ["movements", "Movements", ArrowUpDown]] as const;
 
@@ -24,15 +24,16 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
   const [open, setOpen] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
-  const start = () => ({ code: store?.code ?? "", name: store?.name ?? "", type: store?.type ?? "", costCentre: store?.costCentre ?? "", location: store?.location ?? "", description: store?.description ?? "", active: store ? !!store.active : true });
+  const start = () => ({ code: store?.code ?? "", name: store?.name ?? "", type: store?.type ?? "", costCentre: store?.costCentre ?? "", storekeeperUserId: store?.storekeeperUserId ? String(store.storekeeperUserId) : "", location: store?.location ?? "", description: store?.description ?? "", active: store ? !!store.active : true });
   const [f, setF] = useState(start);
   useEffect(() => { if (open) { setF(start()); setProblem(""); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof f, v: any) => setF((x) => ({ ...x, [k]: v }));
   const save = useMutation({
-    mutationFn: () => apiRequest(store ? "PATCH" : "POST", store ? `/api/inventory/stores/${store.id}` : "/api/inventory/stores", { ...f, active: f.active ? 1 : 0 }),
+    mutationFn: () => apiRequest(store ? "PATCH" : "POST", store ? `/api/inventory/stores/${store.id}` : "/api/inventory/stores", { ...f, storekeeperUserId: Number(f.storekeeperUserId) || null, active: f.active ? 1 : 0 }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/inventory/stores"] }); toast({ title: store ? "Store updated" : "Store created" }); setOpen(false); },
     onError: (e: Error) => setProblem(errorText(e.message)),
   });
+  const { data: keepers = [] } = useQuery<{ id: number; name: string }[]>({ queryKey: [`/api/inventory/storekeepers?storeId=${store?.id ?? 0}`], enabled: open });
   const pick = (k: "type" | "costCentre", list: DefinitionListItem[], testId: string) => (
     <Select value={f[k] || NONE} onValueChange={(v) => set(k, v === NONE ? "" : v)}>
       <SelectTrigger id={`store-${k}`} data-testid={testId}><SelectValue /></SelectTrigger>
@@ -46,8 +47,8 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
         <DialogHeader className={HEAD}><DialogTitle className={`${TITLE} truncate leading-snug`}>{store ? `Edit store: ${store.name}` : "New store"}</DialogTitle><DialogDescription className="sr-only">Store ID, name, type, cost centre and location</DialogDescription></DialogHeader>
         <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={store ? undefined : "These open once the store is saved."} />
         {store && <StoreCardDialog storeId={record ? store.id : null} start={record} onClose={() => setRecord(null)} types={types} centres={centres} />}
-        <form className="min-w-0 space-y-4 px-4 py-4 sm:px-6 sm:py-5" noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setProblem(f.name.trim() ? "" : "Enter the store name."); if (f.name.trim()) save.mutate(); }}>
-          <div className="grid grid-cols-2 gap-4">
+        <form className="min-w-0 space-y-2.5 px-4 py-3 sm:space-y-3.5 sm:px-6 sm:py-4" noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setProblem(f.name.trim() ? "" : "Enter the store name."); if (f.name.trim()) save.mutate(); }}>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:gap-y-4">
             <Field label="Store ID" id="store-code" hint={store ? undefined : "Empty: numbered for you."}><Input id="store-code" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-store-code" /></Field>
             <Field label="Store name" id="store-name"><Input id="store-name" placeholder="e.g. Main Store" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-store-name" /></Field>
             <Field label="Store type" id="store-type">{pick("type", types, "select-store-type")}</Field>
@@ -62,7 +63,13 @@ export function StoreFormDialog({ store, types, centres, trigger }: Lists & { st
             </Select>
           </Field>
           </div>
-          <Field label="Description (optional)" id="store-description"><Textarea rows={2} className="min-h-0" id="store-description" value={f.description} onChange={(e) => set("description", e.target.value)} data-testid="input-store-description" /></Field>
+          <Field label="Storekeeper" id="store-keeper" hint="Gets this store's picking slips.">
+            <Select value={f.storekeeperUserId || NONE} onValueChange={(v) => set("storekeeperUserId", v === NONE ? "" : v)}>
+              <SelectTrigger id="store-keeper" data-testid="select-store-keeper"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value={NONE}>Everyone with the Picking slips right</SelectItem>{keepers.map((k) => <SelectItem key={k.id} value={String(k.id)}>{k.name}</SelectItem>)}{f.storekeeperUserId && !keepers.some((k) => String(k.id) === f.storekeeperUserId) && <SelectItem value={f.storekeeperUserId}>Current storekeeper (no Picking slips right)</SelectItem>}</SelectContent>
+            </Select>
+          </Field>
+          <Field label="Description (optional)" id="store-description"><Textarea rows={1} className="min-h-0 resize-none" id="store-description" value={f.description} onChange={(e) => set("description", e.target.value)} data-testid="input-store-description" /></Field>
           {problem && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="text-store-problem">{problem}</p>}
           <DialogFooter><Button type="submit" disabled={save.isPending} data-testid="button-save-store">{save.isPending ? "Saving..." : "Save store"}</Button></DialogFooter>
         </form>
@@ -96,6 +103,7 @@ export function StoreCardDialog({ start, storeId, onClose, types, centres }: Lis
             <Fact label="Store ID">{c.code}</Fact>
             <Fact label="Store type">{labelOf(types, c.type, "Not set")}</Fact>
             <Fact label="Cost centre">{labelOf(centres, c.costCentre, "Not set")}</Fact>
+            <Fact label="Storekeeper">{c.storekeeper || "Not set"}</Fact>
             <Fact label="Location">{c.location || "Not set"}</Fact>
             <Fact label="Low stock"><span className={c.summary.low ? "text-destructive" : ""}>{c.summary.low ? `${c.summary.low} item${c.summary.low === 1 ? "" : "s"}` : "None"}</span></Fact>
             <Fact label="Last movement">{c.summary.lastMovement ? day(c.summary.lastMovement) : "None yet"}</Fact>
