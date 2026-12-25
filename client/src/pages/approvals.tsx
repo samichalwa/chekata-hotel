@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { loanDate } from "@shared/loans";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { CheckCircle2, XCircle, ChevronDown, ChevronUp, Inbox, RefreshCw, ExternalLink } from "lucide-react";
@@ -127,7 +128,7 @@ function usePending() {
     }
     for (const r of ir.data ?? []) {
       pushRA("internal_requisition", "Internal Requisitions", "Internal requisition", "/api/internal-requisitions", "/internal-requisitions", r, {
-        number: r.irNumber, title: r.purpose, subtitle: `Requested by ${r.requestedBy}${r.department ? " · " + r.department : ""}`,
+        number: r.irNumber, title: r.purpose, subtitle: `Requested by ${r.requestedBy}${r.department ? " · " + r.department : ""}${r.type === "loan" ? ` · Loan, return by ${r.returnBy ? loanDate(r.returnBy) : "not set"}` : ""}`,
       });
     }
     for (const r of tlr.data ?? []) {

@@ -19,7 +19,7 @@ type S = AutomationSettings;
 type Info = { settings: S; smsOn: boolean; checkIn: string; checkOut: string; approvalRule: boolean; plans: number; officeEmails: string };
 type Preview = Record<"arrival" | "checkout", { name: string; phone: string; message: string }[]>;
 type LogRow = { id: number; rule: string; status: string; detail: string | null; createdAt: number };
-const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert", review: "Review alert" };
+const RULES: Record<string, string> = { arrival: "Arrival SMS", checkout: "Check-out SMS", thanks: "Thank-you SMS", reorder: "Stock request", maintenance: "Job card", expiry: "Expiry alert", review: "Review alert", loan: "Loan reminder" };
 const link = "underline underline-offset-2";
 
 export default function AutomationsPage() {
@@ -108,9 +108,15 @@ export default function AutomationsPage() {
         {section("expiry", "Expiry reminders", "Alerts the office before shop leases, permits or licences expire.", "expiryOn", ["expiryDays"], <>
           <div className="space-y-1"><Label htmlFor="ed">Days before</Label><Input id="ed" className="w-36" value={f.expiryDays} onChange={(e) => set({ expiryDays: e.target.value })} /></div>
           <p className="text-xs text-muted-foreground">{data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/expiry" className={link}>Open Expiry Reminders</Link></p></>)}
+        {section("loans", "Loan reminders", "Reminds staff when stock on loan is due back, and again until it is returned.", "loanOn", ["loanDaysBefore", "loanRepeatDays"], <>
+          <div className="flex flex-wrap gap-4">
+            <div className="space-y-1"><Label htmlFor="lb">Days before</Label><Input id="lb" type="number" min={0} max={14} className="w-36" value={f.loanDaysBefore} onChange={(e) => set({ loanDaysBefore: Number(e.target.value) })} /></div>
+            <div className="space-y-1"><Label htmlFor="lr">When overdue, repeat every (days)</Label><Input id="lr" type="number" min={1} max={30} className="w-36" value={f.loanRepeatDays} onChange={(e) => set({ loanRepeatDays: Number(e.target.value) })} /></div>
+          </div>
+          <p className="text-xs text-muted-foreground">Alerts whoever asked for the stock and everyone with the Internal Requisitions right for that store. {data.officeEmails ? `Also emailed to ${data.officeEmails}.` : "No office alert email is set in Settings."} <Link href="/internal-requisitions" className={link}>Open Internal requisitions</Link></p></>)}
       </div>
       <Card className="flex flex-wrap items-end gap-3 p-4">
-        {timeField("dailyTime", "Check stock, maintenance and expiry at")}
+        {timeField("dailyTime", "Check stock, maintenance, expiry and loans at")}
         {f.dailyTime !== data.settings.dailyTime && <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(pick(["dailyTime"]))}>Save</Button>}
       </Card>
       <Card>

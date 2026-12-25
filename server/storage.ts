@@ -17,6 +17,7 @@ import {
   waterBucketPrices, waterSales,
   temporaryLaborRequisitions, temporaryLaborRequisitionLines,
 } from '@shared/schema';
+import { returnByProblem } from "@shared/loans";
 import type {
   Room, InsertRoom,
   AttendanceRecord, InsertAttendanceRecord,
@@ -1053,6 +1054,8 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "can_check_in_without_id", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "store_access", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
+  await ensureColumn("internal_requisitions", "return_by", "TEXT");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS loan_date_changes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, old_date TEXT, new_date TEXT NOT NULL, reason TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL)`);
   for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
   await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
@@ -2328,6 +2331,7 @@ export interface IStorage {
   approveInternalRequisition(id: number, actor: ApprovalActor, approvedBy: string): Promise<InternalRequisition | undefined>;
   rejectInternalRequisition(id: number, actor: ApprovalActor, reason: string): Promise<InternalRequisition | undefined>;
   issueInternalRequisition(id: number, issuedBy: string): Promise<InternalRequisition | undefined>;
+  assertFinalApprover(ruleId: number | null, actor: { id: number; isAdmin: number }, what: string): Promise<void>;
   returnLoanItem(lineId: number, data: { quantityReturned: number; returnedBy: string; condition?: string; notes?: string }): Promise<LoanReturn>;
   cancelInternalRequisition(id: number, reason: string): Promise<InternalRequisition | undefined>;
   listTemporaryLaborRequisitions(): Promise<TemporaryLaborRequisition[]>;
@@ -3303,6 +3307,15 @@ export class DatabaseStorage implements IStorage {
   // acting user's linked staff record's role must match that position, case-
   // insensitively (e.g. "only the Director may approve", independent of who
   // currently holds that title).
+  /** For changes to something already submitted. The refusal says who can make them. */
+  async assertFinalApprover(ruleId: number | null, actor: { id: number; isAdmin: number }, what: string) {
+    if (actor.isAdmin) return;
+    const rule = ruleId ? await this.getApprovalMatrixRule(ruleId) : undefined;
+    try { if (rule?.approverPosition?.trim() || rule?.approverUserId != null) return await this.assertApprovalActor(rule, "approve", actor); } catch { /* refused below, by name */ }
+    const [person] = rule?.approverUserId != null && !rule.approverPosition?.trim() ? await db.select().from(users).where(eq(users.id, rule.approverUserId)) : [];
+    const name = rule?.approverPosition?.trim() ? `someone in the "${rule.approverPosition.trim()}" position` : person ? `the final approver, ${person.fullName ?? person.username},` : "";
+    throw Object.assign(new Error(`Only ${name ? `${name} or ` : ""}an administrator can ${what}.`), { status: 403 });
+  }
   private async assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }) {
     if (actor.isAdmin) return;
     if (!rule) throw new Error("No approval rule is linked to this request — an administrator must reconfigure the Approval Matrix");
@@ -3970,15 +3983,23 @@ export class DatabaseStorage implements IStorage {
     const not = items.find((i) => !i.loanable || !i.internalUse);
     if (not) throw new Error(`${not.name} can't be loaned. Tick "Can be loaned" on its stock card in Inventory first.`);
   }
+  /** A loan needs a date to come back by; anything else has none. */
+  private returnBy(type: string | null | undefined, date: string | null | undefined): string | null {
+    if (type !== "loan") return null;
+    const problem = returnByProblem(date);
+    if (problem) throw new Error(problem);
+    return date!;
+  }
   async createInternalRequisition(data: Omit<InsertInternalRequisition, "irNumber">, lines: Omit<InsertInternalRequisitionLine, "requisitionId">[]) {
     if (!lines || lines.length === 0) throw new Error("An internal requisition needs at least one line");
     if (data.type === "permanent" && !data.expenseAccountId) {
       throw new Error("A permanent-type internal requisition requires an expense account");
     }
     await this.assertLoanable(data.type, lines);
+    const returnBy = this.returnBy(data.type, data.returnBy);
     const irNumber = await this.getNextSequenceNumber("internal_requisition");
     return db.transaction(async (tx) => {
-      const [created] = await tx.insert(internalRequisitions).values({ ...data, irNumber, status: "draft" } as InsertInternalRequisition).returning();
+      const [created] = await tx.insert(internalRequisitions).values({ ...data, returnBy, irNumber, status: "draft" } as InsertInternalRequisition).returning();
       for (const line of lines) {
         await tx.insert(internalRequisitionLines).values({ ...line, requisitionId: created.id, quantityIssued: 0, quantityReturned: 0 });
       }
@@ -3990,6 +4011,7 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Cannot edit an internal requisition that is ${current.status.replace("_", " ")}`);
     await this.assertLoanable(data.type ?? current.type, lines ?? await this.getInternalRequisitionLines(id));
+    if (data.returnBy !== undefined || data.type !== undefined) data = { ...data, returnBy: this.returnBy(data.type ?? current.type, data.returnBy === undefined ? current.returnBy : data.returnBy) };
     return db.transaction(async (tx) => {
       const [updated] = await tx.update(internalRequisitions).set(data).where(eq(internalRequisitions.id, id)).returning();
       if (lines) {
@@ -4019,6 +4041,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "draft") throw new Error(`Only a draft internal requisition can be submitted (this one is ${current.status.replace("_", " ")})`);
     const lines = await this.getInternalRequisitionLines(id);
     await this.assertLoanable(current.type, lines);
+    this.returnBy(current.type, current.returnBy);
     const category = await this.resolveInternalRequisitionCategory(lines);
     const rule = await this.resolveApprovalRuleByCategory("internal_requisition", category);
     if (!rule) throw new Error("No approval rule is configured for this item category — ask an administrator to add one (or a catch-all rule) in the Approval Matrix before submitting");
@@ -4060,6 +4083,7 @@ export class DatabaseStorage implements IStorage {
     const lines = await this.getInternalRequisitionLines(id);
     if (lines.length === 0) throw new Error("Cannot issue an internal requisition with no lines");
     await this.assertLoanable(current.type, lines);
+    if (current.type === "loan" && returnByProblem(current.returnBy)) throw new Error(current.returnBy ? "The return-by date has passed. Ask the final approver to change it before issuing." : "This loan has no return-by date. Ask the final approver to set it before issuing.");
 
     const jeLines: { accountId: number; debit: number; credit: number; description: string }[] = [];
     const expenses = new Map<number, number>(); // the item's own account if it has one, otherwise the requisition's

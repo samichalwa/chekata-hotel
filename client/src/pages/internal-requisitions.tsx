@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Plus, Trash2, ClipboardCheck, Send, CheckCircle2, Ban, PackageMinus, Undo2, Lock } from "lucide-react";
+import { Plus, Trash2, ClipboardCheck, Send, CheckCircle2, Ban, PackageMinus, Undo2, Lock, CalendarClock } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,6 +18,11 @@ import type {
   Store, InventoryItem, ChartOfAccount,
   InternalRequisition, InternalRequisitionLine,
 } from "@shared/schema";
+import { lateText, loanDate, nairobiToday, type LoanDateChange } from "@shared/loans";
+
+/** `onLoan`: quantity not back yet. `daysLeft`: days to the return-by date, negative once late. */
+type Ir = InternalRequisition & { onLoan: number; daysLeft: number | null };
+const isLate = (r: Ir) => r.onLoan > 0 && r.daysLeft != null && r.daysLeft < 0;
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -72,6 +77,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
   const [type, setType] = useState<"permanent" | "loan">("permanent");
   const [expenseAccountId, setExpenseAccountId] = useState("");
   const [purpose, setPurpose] = useState("");
+  const [returnBy, setReturnBy] = useState("");
   const [lines, setLines] = useState<IrLineForm[]>([{ itemId: "", quantityRequested: "", notes: "" }]);
   const { toast } = useToast();
 
@@ -84,6 +90,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
       type,
       expenseAccountId: type === "permanent" ? Number(expenseAccountId) : undefined,
       purpose,
+      returnBy: type === "loan" ? returnBy : undefined,
       lines: lines.filter((l) => l.itemId).map((l) => ({
         itemId: Number(l.itemId),
         quantityRequested: Number(l.quantityRequested) || 0,
@@ -94,13 +101,13 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
       queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] });
       toast({ title: "Internal requisition created as draft" });
       setOpen(false);
-      setDepartment(""); setStoreId(""); setType("permanent"); setExpenseAccountId(""); setPurpose("");
+      setDepartment(""); setStoreId(""); setType("permanent"); setExpenseAccountId(""); setPurpose(""); setReturnBy("");
       setLines([{ itemId: "", quantityRequested: "", notes: "" }]);
     },
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const canSubmit = storeId && purpose && (type !== "permanent" || expenseAccountId) && lines.some((l) => l.itemId && Number(l.quantityRequested) > 0);
+  const canSubmit = storeId && purpose && (type === "loan" ? returnBy >= nairobiToday() : expenseAccountId) && lines.some((l) => l.itemId && Number(l.quantityRequested) > 0);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -137,7 +144,15 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="input-ir-purpose" />
             </div>
           </div>
-          {type === "loan" && <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="text-ir-loan-note">Stock goes out only after approval. The list shows items with <b>Can be loaned</b> ticked on their stock card.</p>}
+          {type === "loan" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-sm font-medium" htmlFor="ir-return-by">Return by</label>
+                <Input id="ir-return-by" type="date" min={nairobiToday()} value={returnBy} onChange={(e) => setReturnBy(e.target.value)} data-testid="input-ir-return-by" />
+              </div>
+              <p className="self-end rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="text-ir-loan-note">Stock goes out only after approval. The list shows items with <b>Can be loaned</b> ticked on their stock card.</p>
+            </div>
+          )}
           {type === "permanent" && (
             <div>
               <label className="text-sm font-medium">Expense account</label>
@@ -236,7 +251,63 @@ function LoanReturnDialog({ line, trigger }: { line: InternalRequisitionLine; tr
   );
 }
 
-function IrLinesPreview({ ir, items }: { ir: InternalRequisition; items: InventoryItem[] }) {
+// ================= Return-by date =================
+function ReturnByDialog({ ir }: { ir: Ir }) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(ir.returnBy ?? "");
+  const [reason, setReason] = useState("");
+  const { toast } = useToast();
+  const draft = ir.status === "draft";
+  const save = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/internal-requisitions/${ir.id}/return-by`, { returnBy: date, reason }),
+    onSuccess: () => {
+      for (const k of ["/api/internal-requisitions", `/api/internal-requisitions/${ir.id}/return-by`]) queryClient.invalidateQueries({ queryKey: [k] });
+      toast({ title: `Return by ${loanDate(date)}` });
+      setOpen(false); setReason("");
+    },
+    onError: (err: Error) => toast({ title: "Date not changed", description: extractErrorMessage(err.message), variant: "destructive" }),
+  });
+  return (
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (v) setDate(ir.returnBy ?? ""); }}>
+      <DialogTrigger asChild><Button size="sm" variant="outline" data-testid={`button-return-by-${ir.id}`}><CalendarClock className="h-3.5 w-3.5 mr-1" /> {ir.returnBy ? "Change date" : "Set date"}</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Return-by date for {ir.irNumber}</DialogTitle></DialogHeader>
+        <div className="space-y-4">
+          {!draft && <p className="text-sm text-muted-foreground">Only the final approver or an administrator can change this now.</p>}
+          <div>
+            <label className="text-sm font-medium" htmlFor="new-return-by">Return by</label>
+            <Input id="new-return-by" type="date" min={nairobiToday()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-new-return-by" />
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor="return-by-reason">{draft ? "Reason (optional)" : "Reason"}</label>
+            <Input id="return-by-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-return-by-reason" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || date < nairobiToday() || date === ir.returnBy || (!draft && !reason.trim())} data-testid="button-save-return-by">{save.isPending ? "Saving..." : "Save date"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LoanDates({ ir }: { ir: Ir }) {
+  const { data: changes = [] } = useQuery<LoanDateChange[]>({ queryKey: [`/api/internal-requisitions/${ir.id}/return-by`] });
+  const open = ir.status === "issued" ? ir.onLoan > 0 : ir.status !== "rejected" && ir.status !== "cancelled";
+  return (
+    <div className="space-y-1 px-3 pb-3 pt-1 text-sm" data-testid={`loan-dates-${ir.id}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span>Return by <b>{ir.returnBy ? loanDate(ir.returnBy) : "not set"}</b>{ir.onLoan > 0 && ir.daysLeft != null && <span className={isLate(ir) ? "text-destructive" : "text-muted-foreground"}> · {lateText(ir.daysLeft)}</span>}</span>
+        {open && <ReturnByDialog ir={ir} />}
+      </div>
+      {changes.map((c) => (
+        <p key={c.id} className="text-xs text-muted-foreground">{c.oldDate ? `Changed from ${loanDate(c.oldDate)} to ${loanDate(c.newDate)}` : `Set to ${loanDate(c.newDate)}`} by {c.changedBy}, {new Date(c.changedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}{c.reason ? `: ${c.reason}` : ""}</p>
+      ))}
+    </div>
+  );
+}
+
+function IrLinesPreview({ ir, items }: { ir: Ir; items: InventoryItem[] }) {
   const { data: lines = [] } = useQuery<InternalRequisitionLine[]>({ queryKey: [`/api/internal-requisitions/${ir.id}/lines`] });
   const itemName = (id: number) => { const it = items.find((i) => i.id === id); return it ? `${it.code} — ${it.name}` : `#${id}`; };
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
@@ -281,11 +352,12 @@ function IrLinesPreview({ ir, items }: { ir: InternalRequisition; items: Invento
 
 function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
   const { toast } = useToast();
-  const { data: irs = [], isLoading } = useQuery<InternalRequisition[]>({ queryKey: ["/api/internal-requisitions"] });
+  const { data: irs = [], isLoading } = useQuery<Ir[]>({ queryKey: ["/api/internal-requisitions"] });
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/purchasing/gl-accounts"] });
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [show, setShow] = useState<"all" | "loan" | "late">("all");
   const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
 
   const submitIr = useMutation({
@@ -324,40 +396,60 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
     onError: (err: Error) => toast({ title: "Couldn't cancel requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const sorted = [...irs].sort((a, b) => b.createdAt - a.createdAt);
+  const late = irs.filter(isLate).length;
+  // Loans are listed by the date they are due; everything else newest first.
+  const sorted = irs.filter((r) => show === "all" || (show === "late" ? isLate(r) : r.onLoan > 0))
+    .sort((a, b) => (show === "all" ? 0 : (a.returnBy ?? "9999").localeCompare(b.returnBy ?? "9999")) || b.createdAt - a.createdAt);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{irs.length} requisition{irs.length === 1 ? "" : "s"}</div>
+        <div className="flex items-center gap-3">
+          <Select value={show} onValueChange={(v) => setShow(v as typeof show)}>
+            <SelectTrigger className="w-40" aria-label="Show" data-testid="select-ir-show"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All requisitions</SelectItem><SelectItem value="loan">Out on loan</SelectItem><SelectItem value="late">Overdue loans</SelectItem></SelectContent>
+          </Select>
+          <span className="text-sm text-muted-foreground" data-testid="text-ir-count">{sorted.length} shown</span>
+        </div>
         <NewIrDialog items={items} stores={stores} accounts={accounts} />
       </div>
+      {late > 0 && show !== "late" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive" data-testid="banner-loans-overdue">
+          <span className="font-medium">{late} loan{late === 1 ? " is" : "s are"} overdue</span>
+          <Button size="sm" variant="outline" className="text-foreground" onClick={() => setShow("late")} data-testid="button-show-overdue">Show overdue loans</Button>
+        </div>
+      )}
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading internal requisitions…</div>
       ) : sorted.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No internal requisitions yet.</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">{show === "late" ? "No overdue loans." : show === "loan" ? "Nothing is out on loan." : "No internal requisitions yet."}</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>IR #</TableHead><TableHead>Type</TableHead><TableHead>Store</TableHead>
-                <TableHead>Purpose</TableHead><TableHead>Requested by</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
+                <TableHead>IR #</TableHead><TableHead>Type</TableHead><TableHead>Return by</TableHead><TableHead>Status</TableHead>
+                <TableHead>Store</TableHead><TableHead>Purpose</TableHead><TableHead>Requested by</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {sorted.map((ir) => (
                 <Fragment key={ir.id}>
                   <TableRow data-testid={`row-ir-${ir.id}`}>
-                    <TableCell className="font-mono">
+                    <TableCell className="whitespace-nowrap font-mono">
                       <button className="underline-offset-2 hover:underline" onClick={() => setExpandedId(expandedId === ir.id ? null : ir.id)} data-testid={`button-expand-ir-${ir.id}`}>
                         {ir.irNumber}
                       </button>
                     </TableCell>
                     <TableCell className="capitalize">{ir.type}</TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-return-by-${ir.id}`}>
+                      {ir.type !== "loan" ? "—" : !ir.returnBy ? "Not set" : loanDate(ir.returnBy)}
+                      {ir.onLoan > 0 && ir.daysLeft != null && <span className={`block text-xs ${isLate(ir) ? "font-medium text-destructive" : "text-muted-foreground"}`}>{lateText(ir.daysLeft)}</span>}
+                      {ir.type === "loan" && ir.status === "issued" && ir.onLoan <= 0 && <span className="block text-xs text-muted-foreground">Returned</span>}
+                    </TableCell>
+                    <TableCell><Badge variant={irStatusVariant[ir.status]}>{titleCase(ir.status)}</Badge></TableCell>
                     <TableCell>{storeName(ir.storeId)}</TableCell>
                     <TableCell>{ir.purpose}</TableCell>
                     <TableCell>{ir.requestedBy}</TableCell>
-                    <TableCell><Badge variant={irStatusVariant[ir.status]}>{titleCase(ir.status)}</Badge></TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end items-center gap-1">
                         {ir.status === "draft" && (
@@ -416,8 +508,11 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                   </TableRow>
                   {expandedId === ir.id && (
                     <TableRow>
-                      <TableCell colSpan={7} className="bg-muted/30">
-                        <IrLinesPreview ir={ir} items={items} />
+                      <TableCell colSpan={8} className="bg-muted/30">
+                        <div className="w-full whitespace-normal text-left sm:max-lg:max-w-[27rem]">
+                          {ir.type === "loan" && <LoanDates ir={ir} />}
+                          <IrLinesPreview ir={ir} items={items} />
+                        </div>
                       </TableCell>
                     </TableRow>
                   )}
@@ -435,11 +530,12 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
 export default function InternalRequisitions() {
   const { data: currentUser } = useCurrentUser();
   const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
-  const { data: irs = [] } = useQuery<(InternalRequisition & { onLoan: number })[]>({ queryKey: ["/api/internal-requisitions"] });
+  const { data: irs = [] } = useQuery<Ir[]>({ queryKey: ["/api/internal-requisitions"] });
 
   const pendingCount = irs.filter((i) => i.status === "pending_approval").length;
   const issuedCount = irs.filter((i) => i.status === "issued").length;
   const loanCount = irs.filter((i) => i.onLoan > 0).length;
+  const lateCount = irs.filter(isLate).length;
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
@@ -449,7 +545,7 @@ export default function InternalRequisitions() {
         <StatCard label="Total requisitions" value={String(irs.length)} icon={ClipboardCheck} testId="stat-ir-total" />
         <StatCard label="Pending approval" value={String(pendingCount)} icon={Send} accent="warning" testId="stat-ir-pending" />
         <StatCard label="Issued" value={String(issuedCount)} icon={PackageMinus} accent="success" testId="stat-ir-issued" />
-        <StatCard label="Loans outstanding" value={String(loanCount)} icon={Undo2} accent="muted" testId="stat-ir-loans" />
+        <StatCard label="Loans outstanding" value={String(loanCount)} icon={Undo2} accent={lateCount ? "warning" : "muted"} hint={lateCount ? `${lateCount} overdue` : undefined} testId="stat-ir-loans" />
       </div>
 
       <Tabs defaultValue="requisitions">

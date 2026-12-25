@@ -7,6 +7,8 @@ import { registerShopPublicRoutes } from "./shop-public";
 import { registerShopRoutes } from "./shop-routes";
 import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
+import { registerLoanRoutes } from "./loans";
+import { daysTo, loanDate } from "@shared/loans";
 import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
@@ -2553,8 +2555,9 @@ export async function registerRoutes(
   app.get("/api/internal-requisitions", requireModule("internal-requisitions"), async (req, res) => {
     const out = await sql`SELECT requisition_id AS id, SUM(quantity_issued - quantity_returned)::float8 AS q FROM internal_requisition_lines GROUP BY 1` as any[];
     const left = new Map(out.map((r) => [r.id, r.q]));
-    res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0 })));
+    res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0, daysLeft: r.returnBy ? daysTo(r.returnBy) : null })));
   });
+  registerLoanRoutes(app);
   app.get("/api/internal-requisitions/:id/lines", requireModule("internal-requisitions"), async (req, res) => {
     res.json(await storage.getInternalRequisitionLines(Number(req.params.id)));
   });
@@ -2593,7 +2596,7 @@ export async function registerRoutes(
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
           moduleKey: "internal-requisitions", docType: "Internal Requisition", docNumber: updated.irNumber,
-          requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/internal-requisitions",
+          requestedBy: updated.requestedBy, purpose: updated.returnBy ? `${updated.purpose} (loan, return by ${loanDate(updated.returnBy)})` : updated.purpose, linkPath: "/internal-requisitions",
         });
       } catch (notifyErr) { console.error("Failed to send IR submission notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to submit internal requisition" }); }

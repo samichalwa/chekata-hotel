@@ -64,6 +64,7 @@ export const COPY_TABLES = [
   "leave_balances",
   "leave_requests",
   "leave_types",
+  "loan_date_changes",
   "loan_returns",
   "lost_items",
   "maintenance_issues",

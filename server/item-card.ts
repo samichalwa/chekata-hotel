@@ -1,5 +1,6 @@
 // Stock item card: identifiers, shelf and bin per store, levels, prices, GL accounts and the item's history.
 // The selling price and main barcode of an item on sale live on its Hotel Shop product; other items keep them here.
+import { daysTo, nairobiToday } from "@shared/loans";
 import type { Express, Request } from "express";
 import { insertInventoryItemSchema, MODULE_LABELS } from "@shared/schema";
 import { functionsAllow } from "@shared/functions";
@@ -154,18 +155,18 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
       FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.pr_number, at: num(r.created_at)!, status: r.status, by: r.requested_by, quantity: n(r.quantity), unitCost: n(r.estimated_unit_cost) })) };
   const internalLabel = MODULE_LABELS["internal-requisitions"];
-  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued, l.quantity_returned,
+  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.return_by, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued, l.quantity_returned,
         (SELECT k.unit_cost FROM stock_ledger k WHERE k.reference_type = 'internal_requisition' AND k.reference_id = r.id AND k.item_id = l.item_id AND k.direction = 'out' ORDER BY k.id DESC LIMIT 1) AS unit_cost
       FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.store_id IN ${sql(ids)} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
-    .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), returned: n(r.quantity_returned), unitCost: num(r.unit_cost) })) };
+    .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), returned: n(r.quantity_returned), returnBy: r.return_by, daysLeft: r.return_by ? daysTo(r.return_by) : null, unitCost: num(r.unit_cost) })) };
 
-  const [lent] = await sql`SELECT SUM(l.quantity_issued - l.quantity_returned) AS q FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.type = 'loan' AND r.status = 'issued' AND r.store_id IN ${sql(ids)}` as any[];
+  const [lent] = await sql`SELECT SUM(l.quantity_issued - l.quantity_returned) AS q, SUM(l.quantity_issued - l.quantity_returned) FILTER (WHERE r.return_by < ${nairobiToday()}) AS late FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.type = 'loan' AND r.status = 'issued' AND r.store_id IN ${sql(ids)}` as any[];
   const perStore = stores.map((s) => { const p = places.find((x: any) => x.store_id === s.id); return { storeId: s.id, store: s.name, location: s.location, shelf: p?.shelf ?? null, bin: p?.bin ?? null, balance: r2(n(balances.find((b: any) => b.store_id === s.id)?.q)) }; });
   const balance = r2(perStore.reduce((t, s) => t + s.balance, 0)), cost = r2(n(i.last_unit_cost)), last = sales.find((s: any) => !s.voided_at);
   const account = (a: number | null | undefined) => { const x = accounts.find((y: any) => y.id === a); return x ? `${x.code} · ${x.name}` : null; };
   const income = parseReceiptPosting((settings as any).receiptPosting).income as Record<string, number>;
   return {
-    id, code: i.code, name: i.name, category: i.category, unit: i.unit_of_measure, active: !!i.active, internalUse: !!i.internal_use, loanable: !!i.loanable, onLoan: r2(n(lent.q)), notes: i.notes,
+    id, code: i.code, name: i.name, category: i.category, unit: i.unit_of_measure, active: !!i.active, internalUse: !!i.internal_use, loanable: !!i.loanable, onLoan: r2(n(lent.q)), overdue: r2(n(lent.late)), notes: i.notes,
     barcode: product ? product.barcode : i.barcode, codes, balance, value: r2(balance * cost), cost,
     minLevel: num(i.min_level), maxLevel: num(i.max_level), reorderLevel: n(i.reorder_level), onOrder: r2(n(due.q)),
     sellingPrice: product ? r2(n(product.price)) : i.selling_price == null ? null : r2(n(i.selling_price)), inShop: !!product, onSale: !!product?.active && !i.internal_use,

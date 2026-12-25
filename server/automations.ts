@@ -11,6 +11,7 @@ import { hotelToday, kesText, notifyModuleUsers, officeAlert } from "./director"
 import { notifyApproversOfSubmission } from "./approvals";
 import { normalizeKenyanPhone, sendSms } from "./sms";
 import { guestReviewLink } from "./reviews";
+import { remindLoans } from "./loans";
 import { firstName, tidyGreeting } from "@shared/names";
 import { MAINTENANCE_CATEGORIES, type AccommodationBooking } from "@shared/schema";
 import {
@@ -303,6 +304,7 @@ export async function runAutomations(log: (m: string) => void = () => {}): Promi
   await step("purchase requests", a.reorderOn && daily, () => runReorder(a, today));
   await step("job cards", a.maintenanceOn && daily, () => runMaintenance(today));
   await step("expiry alerts", a.expiryOn && daily, () => runExpiry(a, today));
+  await step("loan reminders", a.loanOn && daily, () => remindLoans(a, today, claim, BASE()));
   return out;
 }
 

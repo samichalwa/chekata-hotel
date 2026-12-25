@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Settings for the Automations screen. Everything is off until switched on there.
+// Settings for the Automations screen. Everything is off until switched on there, except the staff-only review and loan alerts.
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time as HH:MM");
 const text = z.string().trim().min(10, "The message is too short").max(480, "The message is too long");
 
@@ -27,7 +27,10 @@ export const automationSettingsSchema = z.object({
   maintenanceOn: z.boolean().default(false),
   expiryOn: z.boolean().default(false),
   expiryDays: z.string().regex(/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/, "Enter days separated by commas, e.g. 60, 30, 7").default("60, 30, 7"),
-  dailyTime: time.default("08:00"), // stock, maintenance and expiry checks
+  loanOn: z.boolean().default(true),
+  loanDaysBefore: z.number().int("Enter whole days").min(0, "Enter 0 to 14 days before").max(14, "Enter 0 to 14 days before").default(1), // 0 = no reminder before the day itself
+  loanRepeatDays: z.number().int("Enter whole days").min(1, "Enter 1 to 30 days between reminders").max(30, "Enter 1 to 30 days between reminders").default(1),
+  dailyTime: time.default("08:00"), // stock, maintenance, expiry and loan checks
 });
 export type AutomationSettings = z.infer<typeof automationSettingsSchema>;
 

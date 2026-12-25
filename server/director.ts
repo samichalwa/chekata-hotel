@@ -7,7 +7,7 @@
 // Every section of the summary is gated by the signed-in user's module
 // permissions (admins see everything), so a user never sees figures from a
 // module they haven't been granted.
-import { parseStoreAccess } from "@shared/store-access";
+import { parseStoreAccess, storeAllowed } from "@shared/store-access";
 import { holdsPage } from "@shared/functions";
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
@@ -385,6 +385,11 @@ export async function buildDirectorSummary(user: any, date?: string) {
       const names = low.slice(0, 3).map((r: any) => r.name).join(", ");
       alerts.push({ id: "stock-low", severity: "warning", title: `${low.length} stock item${low.length === 1 ? "" : "s"} at or below reorder level`, detail: names + (low.length > 3 ? ` and ${low.length - 3} more` : ""), link: "/inventory" });
     }
+  }
+  if (can("internal-requisitions")) {
+    const { openLoans } = await import("./loans");
+    const late = (await openLoans(hotelToday())).filter((l) => l.daysLeft < 0 && storeAllowed(user, l.storeId));
+    if (late.length) alerts.push({ id: "loans-overdue", severity: "warning", title: `${late.length} loan${late.length === 1 ? "" : "s"} of stock overdue`, detail: late.slice(0, 3).map((l) => `${l.items} (${l.requestedBy})`).join("; ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/internal-requisitions" });
   }
   if (overdueRent.count > 0) {
     alerts.push({ id: "rent-overdue", severity: "warning", title: `${overdueRent.count} rent invoice${overdueRent.count === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(overdueRent.amount).toLocaleString("en-KE")} outstanding past due date.`, link: "/tenants/invoices" });

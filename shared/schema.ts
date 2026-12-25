@@ -1454,6 +1454,7 @@ export const internalRequisitions = pgTable("internal_requisitions", {
   approvedAt: bigint("approved_at", { mode: "number" }),
   rejectedReason: text("rejected_reason"),
   cancelReason: text("cancel_reason"),
+  returnBy: text("return_by"), // loans only: YYYY-MM-DD the stock is due back
 });
 export const insertInternalRequisitionSchema = createInsertSchema(internalRequisitions).omit({ id: true });
 export type InsertInternalRequisition = z.infer<typeof insertInternalRequisitionSchema>;
