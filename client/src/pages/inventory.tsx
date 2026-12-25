@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
+import { parseStoreAccess } from "@shared/store-access";
 import type { Store, InventoryItem, StockLedgerEntry, DefinitionListItem } from "@shared/schema";
 
 type StockBalance = { itemId: number; storeId: number; balance: number };
@@ -108,6 +109,7 @@ function StoreFormDialog({ store, trigger }: { store?: Store; trigger: React.Rea
 }
 
 function StoresTab({ canAdjust }: { canAdjust: boolean }) {
+  const addStores = parseStoreAccess(useCurrentUser().data) === null;
   const { toast } = useToast();
   const { data: stores = [], isLoading } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const deleteStore = useMutation({
@@ -119,12 +121,12 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="text-sm text-muted-foreground">{stores.length} store{stores.length === 1 ? "" : "s"}</div>
-        <StoreFormDialog trigger={<Button size="sm" data-testid="button-new-store"><Plus className="h-4 w-4 mr-1" /> Add store</Button>} />
+        {addStores && <StoreFormDialog trigger={<Button size="sm" data-testid="button-new-store"><Plus className="h-4 w-4 mr-1" /> Add store</Button>} />}
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading stores…</div>
       ) : stores.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No stores yet. Add the first one.</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">{addStores ? "No stores yet. Add the first one." : "You don't have access to any store. Ask an administrator to tick one under Store access in Users & access."}</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -586,6 +588,8 @@ export default function Inventory() {
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: balances = [] } = useQuery<StockBalance[]>({ queryKey: ["/api/inventory/stock-balances"] });
   const lowStockCount = items.filter((it) => {
+    // Someone limited to certain stores is not warned about items kept elsewhere.
+    if (parseStoreAccess(currentUser) !== null && !balances.some((b) => b.itemId === it.id)) return false;
     const total = balances.filter((b) => b.itemId === it.id).reduce((s, b) => s + b.balance, 0);
     return it.reorderLevel > 0 && total <= it.reorderLevel;
   }).length;

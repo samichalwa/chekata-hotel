@@ -20,6 +20,15 @@ const app = express();
 const httpServer = createServer(app);
 
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Frame-Options", "SAMEORIGIN"); // split view shows our own pages in frames; other sites may not
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  next();
+});
 app.use(sessionMiddleware);
 // Routes every downstream `storage`/`db`/`sql` call in this request to Live
 // or Test based on the signed-in user's session — see server/auth.ts and

@@ -2,11 +2,13 @@
 import type { Express } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { sql, storage } from "./storage";
 import { SHOP_FILE_MAX, SHOP_FILE_TYPES, stageLabel, type ShopOrder } from "@shared/shop";
 import { firstName } from "@shared/names";
 import { notifyModuleUsers } from "./director";
+import { sendSms } from "./sms";
+import { getCurrentEnvironment } from "./db-context";
 import { lastNameKey } from "./wifi";
 import { checkMpesa, insertPayment, onePerPhone, rateLimit } from "./public-booking";
 import { cartTotal, cleanPhone, fileRoot, holdReference, insertOrder, kes, loadOrders, n, products, r2, readCart, ShopError, shopSettings, stockLock, str, text, trackUrl, wrap } from "./shop";
@@ -20,14 +22,45 @@ const SIGNATURE: Record<string, (b: Buffer) => boolean> = {
 const WAITING_LIMIT = 500 * 1024 * 1024; // files sent but not yet on an order
 
 /** Room number or booking number, plus the last name on the booking. The guest must be checked in. */
-async function findGuest(raw: any): Promise<{ id: number; guest_name: string; room: string; guest_email: string | null }> {
+async function findGuest(raw: any): Promise<{ id: number; guest_name: string; room: string; guest_email: string | null; guest_phone: string | null }> {
   const key = roomKey(raw?.room), name = lastNameKey(raw?.lastName);
   if (!key || name.length < 2) throw new ShopError("Enter your room or booking number and the last name on the booking.");
-  const rows = await sql`SELECT b.id, b.guest_name, b.booking_ref, b.guest_email, r.name AS room FROM accommodation_bookings b JOIN rooms r ON r.id = b.room_id WHERE b.status = 'checked_in' ORDER BY b.id DESC` as any[];
+  const rows = await sql`SELECT b.id, b.guest_name, b.booking_ref, b.guest_email, b.guest_phone, r.name AS room FROM accommodation_bookings b JOIN rooms r ON r.id = b.room_id WHERE b.status = 'checked_in' ORDER BY b.id DESC` as any[];
   const hit = rows.find((b) => (roomKey(b.room) === key || (/^\d+$/.test(key) && String(b.room).replace(/\D/g, "") === key) || roomKey(b.booking_ref) === key)
     && lastNameKey(String(b.guest_name).trim().split(/\s+/).pop()) === name);
   if (!hit) throw new ShopError("We couldn't match those details to a checked-in guest. Check them, or order as a visitor.", 404);
   return hit;
+}
+
+// ---------- code for charging to a room ----------
+// A room number and a last name are easy to overhear, so a room charge also needs a code sent to the phone on the booking.
+const CODE_LIFE = 10 * 60_000, HOUR = 60 * 60_000, CODE_TRIES = 5, CODES_AN_HOUR = 3;
+type RoomCode = { code: string; until: number; tries: number };
+const roomCodes = new Map<string, RoomCode>(), codesSent = new Map<string, number[]>();
+const codeKey = (bookingId: number) => `${getCurrentEnvironment()}:${bookingId}`; // Live and Test number their bookings separately
+
+async function sendRoomCode(g: { id: number; guest_name: string; room: string; guest_phone: string | null }) {
+  const digits = String(g.guest_phone ?? "").replace(/\D/g, "");
+  if (digits.length < 9) throw new ShopError("There is no phone number on your booking. Ask reception to add it, or pay another way.", 409);
+  const now = Date.now(), sent = (codesSent.get(codeKey(g.id)) ?? []).filter((t) => now - t < HOUR);
+  if (sent.length >= CODES_AN_HOUR) throw new ShopError("We have already sent several codes to your phone. Please wait an hour, or pay another way.", 429);
+  codesSent.set(codeKey(g.id), [...sent, now]); // counted first, so quick repeated taps can't pass the limit
+  const code = String(randomInt(100_000, 1_000_000)), settings = await storage.getSettings();
+  const r = await sendSms({ source: "Hotel shop", settings, to: g.guest_phone!, message: `${code} is your code to charge a Hotel Shop order to ${g.room}. It lasts 10 minutes. If you did not ask for it, do not share it${settings.hotelPhone ? ` and call ${settings.hotelPhone}` : ""}. - The Chekata` });
+  if (!r.ok) { console.error("[shop] room code not sent:", r.error); throw new ShopError("We couldn't send the code to your phone. Please pay another way.", 503); }
+  roomCodes.set(codeKey(g.id), { code, until: now + CODE_LIFE, tries: 0 });
+  return digits.slice(-3);
+}
+/** Takes the code out of use. The caller puts it back if the order is then refused for another reason. */
+function takeRoomCode(bookingId: number, given: unknown): RoomCode {
+  const c = roomCodes.get(codeKey(bookingId));
+  if (!c || c.until < Date.now()) { roomCodes.delete(codeKey(bookingId)); throw new ShopError("Your code has expired. Ask for a new one.", 409); }
+  if (String(given ?? "").replace(/\s/g, "") !== c.code) {
+    if (++c.tries >= CODE_TRIES) { roomCodes.delete(codeKey(bookingId)); throw new ShopError("Too many wrong codes. Ask for a new one.", 409); }
+    throw new ShopError("That code is not right. Check the SMS and try again.");
+  }
+  roomCodes.delete(codeKey(bookingId));
+  return c;
 }
 
 const publicOrder = (o: ShopOrder) => ({
@@ -49,7 +82,7 @@ export function registerShopPublicRoutes(app: Express) {
   app.get("/api/public/shop", rateLimit(120, FIFTEEN), wrap(async (_req, res) => {
     const s = await shopSettings(), h = await storage.getSettings(), open = s.onlineOpen && !!s.storeId;
     res.json({
-      open, note: s.onlineNote, hours: s.hours, allowRoomCharge: s.allowRoomCharge, allowPayOnCollection: s.allowPayOnCollection, deliveryFee: s.deliveryFee, hotelName: h.hotelName, hotelPhone: h.hotelPhone,
+      open, note: s.onlineNote, hours: s.hours, allowRoomCharge: s.allowRoomCharge && !!h.smsEnabled, allowPayOnCollection: s.allowPayOnCollection, deliveryFee: s.deliveryFee, hotelName: h.hotelName, hotelPhone: h.hotelPhone,
       mpesa: { type: h.mpesaPaymentType || "till", number: h.mpesaNumber, accountNumber: h.mpesaAccountNumber, businessName: h.mpesaBusinessName || h.hotelName },
       products: open ? (await products({ cost: false, onlineOnly: true })).map((p) => ({ id: p.id, kind: p.kind, name: p.name, category: p.category, price: p.price, unit: p.unit, description: p.description, imageUrl: p.imageUrl, needsFile: p.needsFile, available: p.available == null ? null : Math.min(99, Math.floor(p.available)) })) : [],
     });
@@ -57,6 +90,11 @@ export function registerShopPublicRoutes(app: Express) {
   app.post("/api/public/shop/guest", rateLimit(10, FIFTEEN), wrap(async (req, res) => {
     const g = await findGuest(req.body);
     res.json({ firstName: firstName(g.guest_name), room: g.room });
+  }));
+  app.post("/api/public/shop/room-code", rateLimit(6, FIFTEEN), wrap(async (req, res) => {
+    const s = await shopSettings();
+    if (!s.onlineOpen || !s.allowRoomCharge) throw new ShopError("Charging to a room is not available right now.", 409);
+    res.json({ phoneEnd: await sendRoomCode(await findGuest(req.body)) });
   }));
   app.post("/api/public/shop/files", rateLimit(20, FIFTEEN), wrap(async (req, res) => {
     if (!(await shopSettings()).onlineOpen) throw new ShopError("Online ordering is closed right now.", 409);
@@ -119,10 +157,14 @@ export function registerShopPublicRoutes(app: Express) {
       const check: any = await checkMpesa(b.mpesaMessage, r2(cartTotal(await readCart(b.lines, { online: true })) + fee));
       if (!check.ok) throw new ShopError(check.error);
       o = await holdReference(check.code, () => place(check));
+    } else if (pay === "room") {
+      const code = takeRoomCode(guest!.id, b.roomCode);
+      try { o = await place(null); } catch (e) { if (!roomCodes.has(codeKey(guest!.id))) roomCodes.set(codeKey(guest!.id), code); throw e; }
     } else o = await place(null);
     void notifyModuleUsers("shop", { category: "booking", title: `New shop order ${o.order_no}`, page: "/shop/orders", linkPath: "/shop/orders",
       body: `${name}${guest ? ` (${guest.room})` : ""}: ${kes(n(o.total))}, ${delivery ? "room delivery" : "pickup"}, ${pay === "mpesa" ? "check the M-Pesa payment" : pay === "room" ? "charge to room" : "pay on collection"}.` });
     void text(phone, `Hi ${firstName(name)}, we have your shop order ${o.order_no} for ${kes(n(o.total))}. Follow it here: ${trackUrl(token)} - The Chekata`);
+    if (pay === "room" && cleanPhone(guest!.guest_phone) !== phone) void text(guest!.guest_phone, `Shop order ${o.order_no} for ${kes(n(o.total))} will be charged to ${guest!.room}. If you did not order it, please tell reception. - The Chekata`);
     res.status(201).json({ token, orderNo: o.order_no });
   })));
 

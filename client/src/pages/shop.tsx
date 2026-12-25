@@ -1,6 +1,7 @@
 // Hotel Shop, staff side. Each tab is its own access right (shared/functions.ts).
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/stat-card";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canAccess, permissionsOf, useCurrentUser } from "@/hooks/use-auth";
@@ -22,6 +23,8 @@ export default function ShopPage() {
   const [tab, setTab] = usePageTab("/shop", "till");
   const { data: user } = useCurrentUser();
   const { data: waiting } = useQuery<{ count: number }>({ queryKey: ["/api/shop/orders/pending-count"], refetchInterval: 20_000, enabled: canAccess(user, "shop") || permissionsOf(user).includes("shop:orders") });
+  const { data: store } = useQuery<{ allowed: boolean; message?: string }>({ queryKey: ["/api/shop/store-access"], refetchOnMount: "always" });
+  if (store && !store.allowed) return <div className="space-y-4 p-4 md:p-6"><PageHeader title="Hotel Shop" /><Card className="p-6 text-sm" data-testid="text-no-store">{store.message}</Card></div>;
   return (
     <div className="space-y-4 p-4 md:p-6">
       <PageHeader title="Hotel Shop" />

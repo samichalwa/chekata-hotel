@@ -7,6 +7,7 @@ import { sql, storage } from "./storage";
 import { stageLabel, type ShopSettings } from "@shared/shop";
 import { firstName } from "@shared/names";
 import { notifyModuleUsers } from "./director";
+import { canUseStore } from "./store-access";
 import { periodOf, sendWorkbook } from "./area-reports";
 import { shopReport, shopWorkbook } from "./shop-report";
 import { afterSale, baseUrl, cartTotal, cleanPhone, confirmShopPayment, fileRoot, holds, insertOrder, kes, loadOrder, loadOrders, n, need, postCost, products, r2, readCart, rejectShopPayment, sell, ShopError, shopSettings, stockIn, stockLock, str, text, who, withReference, wrap } from "./shop";
@@ -287,10 +288,10 @@ export function registerShopRoutes(app: Express) {
 
   // ---------- setup ----------
   app.get("/api/shop/settings", need("setup"), wrap(async (_req, res) => { res.json(await shopSettings()); }));
-  app.get("/api/shop/settings/options", need("setup"), wrap(async (_req, res) => {
+  app.get("/api/shop/settings/options", need("setup"), wrap(async (req, res) => {
     const accounts = (type: string) => sql`SELECT id, code, name FROM chart_of_accounts WHERE type = ${type} AND active = 1 ORDER BY code`;
     const [c] = await sql`SELECT COUNT(*)::int AS c, MAX(cost_note) AS why FROM shop_orders WHERE cost_note IS NOT NULL AND voided_at IS NULL` as any[];
-    res.json({ stores: await sql`SELECT id, name FROM stores WHERE active = 1 ORDER BY name`, assets: await accounts("asset"), expenses: await accounts("expense"), costProblems: Number(c.c), costProblem: c.why });
+    res.json({ stores: (await sql`SELECT id, name FROM stores WHERE active = 1 ORDER BY name` as any[]).filter((s) => canUseStore(req, s.id)), assets: await accounts("asset"), expenses: await accounts("expense"), costProblems: Number(c.c), costProblem: c.why });
   }));
   app.post("/api/shop/settings/repost-costs", need("setup"), wrap(async (req, res) => {
     const rows = await sql`SELECT id, order_no FROM shop_orders WHERE cost_note IS NOT NULL AND journal_entry_id IS NULL AND voided_at IS NULL ORDER BY id LIMIT 500` as any[];

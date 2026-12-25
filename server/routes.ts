@@ -5,6 +5,7 @@ import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerShopPublicRoutes } from "./shop-public";
 import { registerShopRoutes } from "./shop-routes";
+import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { registerInspectionRoutes } from "./inspections";
@@ -324,6 +325,7 @@ export async function registerRoutes(
 
   // ---------- Everything below requires a signed-in, active user ----------
   app.use("/api", requireAuth);
+  registerStoreAccess(app);
   app.use("/api", tableWriteGuard);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.
   app.use("/api", paymentReferenceGuard);
@@ -409,6 +411,7 @@ export async function registerRoutes(
         canCheckInWithoutId: canCheckInWithoutId ? 1 : 0,
         canAccessLive: canAccessLive === false ? 0 : 1,
         canAccessTest: canAccessTest ? 1 : 0,
+        storeAccess: await readStoreAccess(req.body.storeAccess === undefined ? [] : req.body.storeAccess), // a new user gets only the stores chosen
         active: active === false ? 0 : 1,
         staffId: staffId != null ? Number(staffId) : null,
         createdAt: Date.now(),
@@ -454,6 +457,7 @@ export async function registerRoutes(
       if (typeof canConfirmBookingWithoutPayment === "boolean") patch.canConfirmBookingWithoutPayment = canConfirmBookingWithoutPayment ? 1 : 0;
       if (typeof canCheckInWithoutId === "boolean") patch.canCheckInWithoutId = canCheckInWithoutId ? 1 : 0;
       if (typeof canAccessLive === "boolean") patch.canAccessLive = canAccessLive ? 1 : 0;
+      if (req.body.storeAccess !== undefined) patch.storeAccess = await readStoreAccess(req.body.storeAccess);
       if (typeof canAccessTest === "boolean") patch.canAccessTest = canAccessTest ? 1 : 0;
       if (staffId !== undefined) {
         if (staffId != null && !(await storage.getStaff(Number(staffId)))) {
@@ -2237,14 +2241,14 @@ export async function registerRoutes(
   // ================= Phase 2: Inventory, Purchasing, Internal Requisitions =================
 
   // ---------- Shared read-only lookups (needed by more than one Phase 2 module) ----------
-  app.get("/api/inventory/stores", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (_req, res) => {
-    res.json(await storage.listStores());
+  app.get("/api/inventory/stores", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (req, res) => {
+    res.json((await storage.listStores()).filter((s) => canUseStore(req, s.id)));
   });
   app.get("/api/inventory/items", requireAnyModule(["inventory", "purchasing", "internal-requisitions", "fnb-costing"]), async (_req, res) => {
     res.json(await storage.listInventoryItems());
   });
-  app.get("/api/inventory/stock-balances", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (_req, res) => {
-    res.json(await storage.getStockBalancesByItem());
+  app.get("/api/inventory/stock-balances", requireAnyModule(["inventory", "purchasing", "internal-requisitions"]), async (req, res) => {
+    res.json(inMyStores(req, await storage.getStockBalancesByItem()));
   });
   app.get("/api/purchasing/gl-accounts", requireAnyModule(["purchasing", "internal-requisitions"]), async (_req, res) => {
     res.json(await storage.listChartOfAccounts());
@@ -2308,7 +2312,7 @@ export async function registerRoutes(
   app.get("/api/inventory/stock-ledger", requireModule("inventory"), async (req, res) => {
     const itemId = req.query.itemId ? Number(req.query.itemId) : undefined;
     const storeId = req.query.storeId ? Number(req.query.storeId) : undefined;
-    res.json(await storage.listStockLedger({ itemId, storeId }));
+    res.json(inMyStores(req, await storage.listStockLedger({ itemId, storeId })));
   });
   app.post("/api/inventory/stock-adjustments", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
     try {
@@ -2559,16 +2563,16 @@ export async function registerRoutes(
   });
 
   // ---------- Purchasing: Goods Receipts (read-only trail) ----------
-  app.get("/api/purchasing/goods-receipts", requireModule("purchasing"), async (_req, res) => {
-    res.json(await storage.listGoodsReceipts());
+  app.get("/api/purchasing/goods-receipts", requireModule("purchasing"), async (req, res) => {
+    res.json(inMyStores(req, await storage.listGoodsReceipts()));
   });
   app.get("/api/purchasing/goods-receipts/:id/lines", requireModule("purchasing"), async (req, res) => {
     res.json(await storage.getGoodsReceiptLines(Number(req.params.id)));
   });
 
   // ---------- Internal Requisitions ----------
-  app.get("/api/internal-requisitions", requireModule("internal-requisitions"), async (_req, res) => {
-    res.json(await storage.listInternalRequisitions());
+  app.get("/api/internal-requisitions", requireModule("internal-requisitions"), async (req, res) => {
+    res.json(inMyStores(req, await storage.listInternalRequisitions()));
   });
   app.get("/api/internal-requisitions/:id/lines", requireModule("internal-requisitions"), async (req, res) => {
     res.json(await storage.getInternalRequisitionLines(Number(req.params.id)));

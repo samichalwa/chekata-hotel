@@ -34,7 +34,7 @@ export const sessionMiddleware = session({
   cookie: {
     httpOnly: true,
     sameSite: "lax",
-    secure: false, // shared hosting is commonly proxied http->https; keep false for compatibility
+    secure: "auto", // HTTPS-only whenever the visitor came over HTTPS (told by the proxy); plain only for local use
     maxAge: 1000 * 60 * 60 * 24 * 14, // 14 days
   },
 });
@@ -78,6 +78,7 @@ export function toSafeUser(user: {
   canCheckInWithoutId?: number;
   canAccessLive?: number;
   canAccessTest?: number;
+  storeAccess?: string | null;
   active: number;
   createdAt: number;
   staffId?: number | null;
@@ -97,6 +98,7 @@ export function toSafeUser(user: {
     canCheckInWithoutId: user.canCheckInWithoutId ?? 0,
     canAccessLive: user.canAccessLive ?? 1,
     canAccessTest: user.canAccessTest ?? 0,
+    storeAccess: user.storeAccess ?? null,
     active: user.active,
     createdAt: user.createdAt,
     staffId: user.staffId ?? null,

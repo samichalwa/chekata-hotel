@@ -7,6 +7,7 @@
 // Every section of the summary is gated by the signed-in user's module
 // permissions (admins see everything), so a user never sees figures from a
 // module they haven't been granted.
+import { parseStoreAccess } from "@shared/store-access";
 import { holdsPage } from "@shared/functions";
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
@@ -133,7 +134,7 @@ export interface DirectorAlert {
 }
 
 // Counts of documents currently awaiting a decision, per workflow the user can act on.
-async function pendingApprovalCounts(can: (k: ModuleKey) => boolean) {
+async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: number[] | null) {
   const out: { key: string; label: string; count: number; oldestAt: number | null; link: string }[] = [];
   const add = async (key: string, label: string, link: string, rows: Promise<any[]>) => {
     const [r] = await rows;
@@ -147,7 +148,7 @@ async function pendingApprovalCounts(can: (k: ModuleKey) => boolean) {
       sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM purchase_orders WHERE status IN ('pending_review','pending_approval')`));
   }
   if (can("internal-requisitions")) jobs.push(add("internal_requisition", "Internal requisitions", "/internal-requisitions",
-    sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM internal_requisitions WHERE status IN ('pending_review','pending_approval')`));
+    sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM internal_requisitions WHERE status IN ('pending_review','pending_approval') AND ${stores === null ? sql`TRUE` : stores.length ? sql`store_id IN ${sql(stores)}` : sql`FALSE`}`));
   if (can("hr")) jobs.push(add("temporary_labor_requisition", "Temporary labour", "/temporary-labor-requisitions",
     sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM temporary_labor_requisitions WHERE status IN ('pending_review','pending_approval')`));
   if (can("leave")) jobs.push(add("leave_request", "Leave requests", "/leave",
@@ -342,7 +343,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   }
 
   // ---- Approvals ----
-  const approvals = await pendingApprovalCounts(can);
+  const approvals = await pendingApprovalCounts(can, parseStoreAccess(user));
   const approvalsTotal = approvals.reduce((a, x) => a + x.count, 0);
 
   // ---- Alerts (derived live — they clear themselves once the underlying issue is dealt with) ----

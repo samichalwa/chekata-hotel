@@ -22,7 +22,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
-import type { Settings, Tax, SafeUser, ModuleKey, Staff } from "@shared/schema";
+import { parseStoreAccess } from "@shared/store-access";
+import type { Settings, Tax, SafeUser, ModuleKey, Staff, Store } from "@shared/schema";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_CATEGORY_GROUPS } from "@shared/schema";
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
 import { OfficeAlertsCard } from "@/components/office-alerts-settings";
@@ -588,6 +589,21 @@ function MenuRights({ group, value, onChange }: { group: { label: string; keys: 
   );
 }
 
+/** The stores this user may use in Inventory, Supply Chain and the Hotel Shop. null = every store. */
+function StoreRights({ stores, value, onChange }: { stores: Store[]; value: number[] | null; onChange: (v: number[] | null) => void }) {
+  return (
+    <div className="rounded-md border border-border p-3" data-testid="store-access">
+      <p className="text-sm font-medium">Store access</p>
+      <p className="mt-1 text-sm text-muted-foreground">This user sees and uses only the stores ticked here. The Hotel Shop needs the store it sells from.</p>
+      <label className="mt-3 flex items-center gap-2 text-sm font-semibold"><Checkbox checked={value === null} onCheckedChange={(c) => onChange(c === true ? null : [])} data-testid="checkbox-store-all" />All stores, including any added later</label>
+      {value !== null && <div className="ml-6 mt-2 grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
+        {stores.map((s) => <label key={s.id} className="flex items-center gap-2 text-sm"><Checkbox checked={value.includes(s.id)} onCheckedChange={(c) => onChange(c === true ? [...value, s.id] : value.filter((x) => x !== s.id))} data-testid={`checkbox-store-${s.id}`} />{s.name}{!s.active && <span className="text-xs text-muted-foreground">Inactive</span>}</label>)}
+      </div>}
+      {value !== null && !value.length && <p className="mt-2 text-sm text-destructive">{stores.length ? "No store ticked. This user cannot use any store." : "No stores yet. Add one in Inventory, Stores."}</p>}
+    </div>
+  );
+}
+
 const userFormSchema = z.object({
   fullName: z.string().min(1, "Full name is required"),
   username: z.string().min(1, "Email address is required").regex(/^[a-zA-Z0-9._%+-]+@?[a-zA-Z0-9.-]*$/, "Letters, numbers, dots, dashes and underscores only"),
@@ -604,6 +620,7 @@ const userFormSchema = z.object({
   canCheckInWithoutId: z.boolean(),
   canAccessLive: z.boolean(),
   canAccessTest: z.boolean(),
+  storeAccess: z.array(z.number()).nullable(),
   staffId: z.number().nullable().optional(),
 }).refine((v) => v.isAdmin || STAFF_EMAIL_REGEX.test(v.username), {
   message: "Staff accounts must use a @thechekata.com email address",
@@ -625,9 +642,10 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
           canConfirmBookingWithoutPayment: !!user.canConfirmBookingWithoutPayment,
           canCheckInWithoutId: !!user.canCheckInWithoutId,
           canAccessLive: user.canAccessLive === undefined ? true : !!user.canAccessLive, canAccessTest: !!user.canAccessTest,
+          storeAccess: parseStoreAccess({ storeAccess: user.storeAccess }),
           staffId: user.staffId ?? null,
         }
-      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canAccessLive: true, canAccessTest: false, staffId: null };
+      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canAccessLive: true, canAccessTest: false, storeAccess: [], staffId: null };
   const form = useForm<UserFormInput, any, UserFormValues>({
     resolver: zodResolver(
       userFormSchema.refine((v) => user || (v.password && v.password.length >= 6), {
@@ -639,6 +657,7 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
   });
 
   const { data: staffList = [] } = useQuery<Staff[]>({ queryKey: ["/api/staff"] });
+  const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"], enabled: open, refetchOnMount: "always" });
 
   const isAdminWatch = form.watch("isAdmin");
   const permissionsWatch = form.watch("permissions");
@@ -790,6 +809,9 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
                   </FormControl>
                 </FormItem>
               )} />
+            )}
+            {!isAdminWatch && (hasInventoryAccess || hasPurchasingAccess || hasInternalRequisitionsAccess || holdsAny(permissionsWatch as string[], "shop")) && (
+              <FormField control={form.control} name="storeAccess" render={({ field }) => <StoreRights stores={stores} value={field.value} onChange={field.onChange} />} />
             )}
             {(hasInventoryAccess || hasPurchasingAccess || hasInternalRequisitionsAccess) && (
               <FormField control={form.control} name="canAdjustInventory" render={({ field }) => (
