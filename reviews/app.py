@@ -134,7 +134,9 @@ def hits(c, kind, window, ip=None):
 def when(ts): return datetime.fromtimestamp(ts, EAT).strftime("%d %b %Y, %H:%M")
 def stars(n): return f'<span class="st" role="img" aria-label="{n} out of 5">{"★" * n}<i>{"★" * (5 - n)}</i></span>'
 
-CSS = """*{box-sizing:border-box}html,body{margin:0;min-height:100%}
+# The watermark sits over the page like in the hotel app, stays in view while scrolling and never blocks a tap. clip-path keeps it off the photo.
+CSS = """.body,main{clip-path:inset(0)}.body::after,main::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:url(/watermark.webp) center 55%/min(62vw,300px) auto no-repeat;opacity:.09}@media print{.body::after,main::after{display:none}}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#16120e radial-gradient(ellipse at top,#3a2c1d 0%,#16120e 70%) no-repeat;color:#2a2118;padding:16px;font-size:15px;line-height:1.4}
 .card{background:#fbf7f1;border-radius:18px;overflow:hidden;max-width:420px;margin:0 auto;box-shadow:0 12px 40px rgba(0,0,0,.45)}
 .logo{display:block;width:100%;height:285px;object-fit:cover;object-position:50% 45%}.body{padding:18px}
@@ -207,7 +209,7 @@ def qr_svg(c):
     return subprocess.run(["qrencode", "-t", "SVG", "-l", "M", "-s", "8", "-m", "2", "-o", "-", f"{SITE}/?h={setting(c, 'door')}"], capture_output=True, check=True, timeout=10).stdout
 
 def poster():
-    return shell("Review code · The Chekata", '<div class="card"><img class="logo" src="/logo.jpg" alt="The Chekata Hotel"><div class="body" style="text-align:center"><h1>How was your visit?</h1><p class="sub">Scan with your phone camera to leave a review.</p><img src="/staff/qr.svg" alt="Review code" style="width:230px;height:230px"></div></div>', ".logo{height:345px}@media print{body{background:#fff;padding:0}.card{box-shadow:none;border:1px solid #b9a481;break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}")
+    return shell("Review code · The Chekata", '<div class="card"><img class="logo" src="/logo.jpg" alt="The Chekata Hotel"><div class="body" style="text-align:center"><h1>How was your visit?</h1><p class="sub">Scan with your phone camera to leave a review.</p><img src="/staff/qr.svg" alt="Review code" style="width:230px;height:230px"></div></div>', ".body::after{display:none}.logo{height:345px}@media print{body{background:#fff;padding:0}.card{box-shadow:none;border:1px solid #b9a481;break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}")
 
 def thanks(url):
     more = f'<p class="sub">You can also share your review on Google.</p><a class="btn" href="{e(url)}" rel="noopener">Review us on Google</a>' if url else ""
@@ -342,8 +344,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/thanks": return self.send(thanks(setting(c, "google")))
         if p == "/health": return self.send("ok", ctype="text/plain")
         if p in ("/favicon.ico", "/robots.txt"): return self.send("User-agent: *\nDisallow: /\n" if p == "/robots.txt" else "", 200 if p == "/robots.txt" else 204, "text/plain")
-        if p == "/logo.jpg":
-            with open(os.path.join(HERE, "logo.jpg"), "rb") as f: return self.send(f.read(), ctype="image/jpeg", headers=[("Cache-Control", "public, max-age=86400")])
+        if p in ("/logo.jpg", "/watermark.webp"):
+            with open(os.path.join(HERE, p[1:]), "rb") as f: return self.send(f.read(), ctype="image/jpeg" if p == "/logo.jpg" else "image/webp", headers=[("Cache-Control", "public, max-age=86400")])
         if p == "/staff/enter": return self.enter(c, q.get("t", [""])[0])
         if p == "/staff/export":   # the hotel app only, with a signed address that lasts a minute
             m, now = re.fullmatch(r"(\d{10})\.([0-9a-f]{40})", q.get("t", [""])[0]), int(time.time())
