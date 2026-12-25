@@ -369,6 +369,7 @@ const taxFormSchema = z.object({
   appliesRestaurant: z.coerce.number(),
   appliesTenancy: z.coerce.number(),
   appliesWater: z.coerce.number(),
+  appliesShop: z.coerce.number(),
 });
 
 type TaxFormValues = z.infer<typeof taxFormSchema>;
@@ -380,8 +381,8 @@ function TaxFormDialog({ tax, trigger }: { tax?: Tax; trigger: React.ReactNode }
   const form = useForm<TaxFormInput, any, TaxFormValues>({
     resolver: zodResolver(taxFormSchema),
     defaultValues: tax
-      ? { name: tax.name, ratePercent: tax.ratePercent, active: tax.active, appliesAccommodation: tax.appliesAccommodation, appliesFacilities: tax.appliesFacilities, appliesBar: tax.appliesBar, appliesRestaurant: tax.appliesRestaurant, appliesTenancy: tax.appliesTenancy, appliesWater: tax.appliesWater }
-      : { name: "", ratePercent: 0, active: 1, appliesAccommodation: 0, appliesFacilities: 0, appliesBar: 0, appliesRestaurant: 0, appliesTenancy: 0, appliesWater: 0 },
+      ? { name: tax.name, ratePercent: tax.ratePercent, active: tax.active, appliesAccommodation: tax.appliesAccommodation, appliesFacilities: tax.appliesFacilities, appliesBar: tax.appliesBar, appliesRestaurant: tax.appliesRestaurant, appliesTenancy: tax.appliesTenancy, appliesWater: tax.appliesWater, appliesShop: tax.appliesShop }
+      : { name: "", ratePercent: 0, active: 1, appliesAccommodation: 0, appliesFacilities: 0, appliesBar: 0, appliesRestaurant: 0, appliesTenancy: 0, appliesWater: 0, appliesShop: 0 },
   });
 
   const mutation = useMutation({
@@ -405,6 +406,7 @@ function TaxFormDialog({ tax, trigger }: { tax?: Tax; trigger: React.ReactNode }
     { key: "appliesRestaurant", label: "Restaurant" },
     { key: "appliesTenancy", label: "Tenancy" },
     { key: "appliesWater", label: "Water Sales" },
+    { key: "appliesShop", label: "Hotel Shop" },
   ];
 
   return (
@@ -507,6 +509,7 @@ function TaxesTab() {
                     t.appliesRestaurant && "Restaurant",
                     t.appliesTenancy && "Tenancy",
                     t.appliesWater && "Water Sales",
+                    t.appliesShop && "Hotel Shop",
                   ].filter(Boolean) as string[];
                   return (
                     <TableRow key={t.id} data-testid={`row-tax-${t.id}`}>

@@ -749,6 +749,7 @@ export const MODULE_KEYS = [
   "automations",
   "guest-reviews",
   "inspections",
+  "shop",
 ] as const;
 export type ModuleKey = typeof MODULE_KEYS[number];
 
@@ -790,6 +791,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   automations: "Automations",
   "guest-reviews": "Guest Reviews",
   inspections: "Inspections",
+  shop: "Hotel Shop",
 };
 
 // Groups for the Settings > Users & Access checkboxes, named after the menus in client/src/lib/menu.ts.
@@ -800,6 +802,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Housekeeping", keys: ["housekeeping"] },
   { label: "Inspections", keys: ["inspections"] },
   { label: "Food & Beverage", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
+  { label: "Hotel Shop", keys: ["shop"] },
   { label: "Internet Hotspot", keys: ["wifi"] },
   { label: "Utilities Trade", keys: ["water-sales", "meter-readings"] },
   { label: "Tenants", keys: ["tenants"] },
@@ -829,6 +832,9 @@ export const PERMISSION_TABLE_KEYS = [
   "inspections.records",
   "maintenance.plans",
   "guest-reviews.reviews",
+  "shop.sales",
+  "shop.orders",
+  "shop.products",
   "wifi.vouchers",
   "wifi.devices",
   "utilities.rates",
@@ -852,6 +858,9 @@ export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
   "inspections.records": "Inspections — Record inspections, close issues",
   "maintenance.plans": "Maintenance — Planned maintenance",
   "guest-reviews.reviews": "Guest Reviews — Handle reviews and settings",
+  "shop.sales": "Hotel Shop — Sales (sell/void)",
+  "shop.orders": "Hotel Shop — Online orders",
+  "shop.products": "Hotel Shop — Products, stock requests and setup",
   "wifi.vouchers": "Wi-Fi — Vouchers (sell/cancel)",
   "wifi.devices": "Wi-Fi — Disconnect devices, table codes",
   "utilities.rates": "Water & Electricity — Rates and billing settings",
@@ -875,6 +884,9 @@ export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> =
   "inspections.records": ["inspections"],
   "maintenance.plans": ["maintenance"],
   "guest-reviews.reviews": ["guest-reviews"],
+  "shop.sales": ["shop"],
+  "shop.orders": ["shop"],
+  "shop.products": ["shop"],
   "wifi.vouchers": ["wifi"],
   "wifi.devices": ["wifi"],
   "utilities.rates": ["water-sales", "meter-readings", "tenants"],
@@ -1206,12 +1218,13 @@ export const taxes = pgTable("taxes", {
   appliesRestaurant: integer("applies_restaurant").notNull().default(0),
   appliesTenancy: integer("applies_tenancy").notNull().default(0),
   appliesWater: integer("applies_water").notNull().default(0),
+  appliesShop: integer("applies_shop").notNull().default(0),
 });
 
 export const insertTaxSchema = createInsertSchema(taxes).omit({ id: true });
 export type InsertTax = z.infer<typeof insertTaxSchema>;
 export type Tax = typeof taxes.$inferSelect;
-export type TaxCategory = "accommodation" | "facilities" | "bar" | "restaurant" | "tenancy" | "water";
+export type TaxCategory = "accommodation" | "facilities" | "bar" | "restaurant" | "tenancy" | "water" | "shop";
 
 // ============================================================================
 // Phase 2: Inventory, Purchasing, Internal Requisitions
@@ -1250,7 +1263,7 @@ export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 // ---------- Inventory: Stock Ledger (perpetual, one row per movement) ----------
-export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "internal_issue", "loan_issue", "loan_return", "adjustment"] as const;
+export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "internal_issue", "loan_issue", "loan_return", "adjustment", "shop_sale", "shop_void"] as const;
 export type StockTransactionType = typeof STOCK_TRANSACTION_TYPES[number];
 
 export const stockLedger = pgTable("stock_ledger", {
@@ -1834,10 +1847,10 @@ export interface TableReservation {
 
 // A pasted M-Pesa confirmation awaiting the office's check. kind=movie → targetRef is the
 // seat bookingRef; kind=table → targetRef is the reservationRef; kind=room → the accommodation
-// bookingRef; kind=bill → "ORD-<order id>" (a bar/restaurant bill paid from the guest pay link).
+// bookingRef; kind=bill → "ORD-<order id>" (a bar/restaurant bill paid from the guest pay link); kind=shop → the shop order number.
 export interface OnlinePayment {
   id: number;
-  kind: "movie" | "table" | "room" | "bill";
+  kind: "movie" | "table" | "room" | "bill" | "shop";
   targetRef: string;
   guestName: string;
   guestPhone: string;

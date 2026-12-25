@@ -19,6 +19,10 @@ import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 export const COPY_TABLES = [
   "accommodation_bookings",
   "accounting_periods",
+  "shop_settings",
+  "shop_products",
+  "shop_orders",
+  "shop_order_lines",
   "approval_matrix_rules",
   "asset_categories",
   "asset_depreciation_schedules",
@@ -99,6 +103,7 @@ const FILE_URL_COLUMNS: { table: string; columns: string[] }[] = [
   { table: "staff", columns: ["photo_url"] },
   { table: "tenancy_leases", columns: ["document_url"] },
   { table: "assets", columns: ["photo_url"] },
+  { table: "shop_products", columns: ["image_url"] },
 ];
 
 const ROW_BATCH_SIZE = 300;
@@ -177,7 +182,7 @@ async function finishRun(id: number, status: "done" | "error", error?: string) {
 }
 
 async function copyTable(table: string): Promise<number> {
-  await testSql!.unsafe(`TRUNCATE TABLE ${table} RESTART IDENTITY`);
+  await testSql!.unsafe(`TRUNCATE TABLE ${table} RESTART IDENTITY${table.startsWith("shop_") ? " CASCADE" : ""}`);
   const rows = await liveSql.unsafe(`SELECT * FROM ${table}`);
   if (rows.length === 0) return 0;
   const columns = Object.keys(rows[0]);

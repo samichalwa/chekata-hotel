@@ -19,6 +19,12 @@ export async function meteredWaterIncome(from?: string, to?: string): Promise<In
     FROM water_bill_payments WHERE status = 'posted' AND paid_at >= ${start(from)} AND paid_at < ${end(to)}` as any[];
   return { amount: n(r.amount), count: n(r.count) };
 }
+/** Hotel shop: counter sales and online orders, on the day they are paid or charged to a room. Voided sales don't count. */
+export async function shopIncome(from?: string, to?: string): Promise<Income> {
+  const [r] = await sql`SELECT COALESCE(SUM(total),0) AS amount, COUNT(*)::int AS count
+    FROM shop_orders WHERE sold_at >= ${start(from)} AND sold_at < ${end(to)} AND voided_at IS NULL` as any[];
+  return { amount: n(r.amount), count: n(r.count) };
+}
 export async function wifiIncome(from?: string, to?: string): Promise<Income> {
   const [r] = await sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count
     FROM wifi_vouchers WHERE status <> 'cancelled' AND created_at >= ${start(from)} AND created_at < ${end(to)}` as any[];

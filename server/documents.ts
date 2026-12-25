@@ -16,11 +16,12 @@ export const DOC_CATEGORY_TO_TAX_CATEGORY: Record<string, TaxCategory> = {
   tenancy: "tenancy",
   water: "water",
   water_bill: "water",
+  shop: "shop",
 };
 
 export interface IssueDocumentInput {
   docType: "invoice" | "receipt" | "credit_note";
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop";
   sourceId: number;
   customDocNumber?: string; // e.g. a module's own sequence number like RENT-000012
   recipientName: string;
@@ -319,7 +320,7 @@ function mergeTaxBreakdowns(parts: TaxBreakdown[]): TaxBreakdown {
   return { ...(parts[0] ?? {}), preTaxBase: r2(preTaxBase), totalTax: r2(totalTax), lines: Array.from(lines.values()) } as TaxBreakdown;
 }
 
-// Bar/restaurant orders posted to a room are part of that booking's bill (pos_charges, included in
+// Bar/restaurant orders and shop sales posted to a room are part of that booking's bill (pos_charges, included in
 // totalAmount). Payments on the room bill settle the room first, then the posted orders oldest
 // first; the bar/restaurant part is recorded against those orders and posted as bar/restaurant income.
 async function applyRoomPosCharges(input: IssueDocumentInput): Promise<IssueDocumentInput> {
@@ -328,17 +329,21 @@ async function applyRoomPosCharges(input: IssueDocumentInput): Promise<IssueDocu
   const pos = Number(b?.pos_charges ?? 0);
   if (!(pos > 0)) return input;
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const posted = await sql`SELECT id, order_no, outlet, total_amount, credited_amount, amount_paid FROM orders
-    WHERE room_booking_id = ${input.sourceId} AND status = 'room_posted' ORDER BY COALESCE(ordered_at, created_at), id` as any[];
+  const posted = await sql`SELECT id, order_no, outlet, total_amount, credited_amount, amount_paid, COALESCE(ordered_at, created_at)::float8 AS at FROM orders
+    WHERE room_booking_id = ${input.sourceId} AND status = 'room_posted'
+    UNION ALL SELECT id, order_no, 'shop', total, 0, room_paid, sold_at::float8 FROM shop_orders WHERE booking_id = ${input.sourceId} AND pay_method = 'room' AND sold_at IS NOT NULL AND voided_at IS NULL
+    ORDER BY at, id` as any[];
+  const stream = (o: any) => (o.outlet === "bar" || o.outlet === "shop" ? o.outlet : "restaurant");
+  const what = [posted.some((o) => o.outlet !== "shop") || !posted.length ? "bar & restaurant" : "", posted.some((o) => o.outlet === "shop") ? "shop" : ""].filter(Boolean).join(" and ");
   const byOutlet: Record<string, number> = {};
-  for (const o of posted) { const k = o.outlet === "bar" ? "bar" : "restaurant"; byOutlet[k] = r2((byOutlet[k] ?? 0) + Number(o.total_amount) - Number(o.credited_amount ?? 0)); }
+  for (const o of posted) { const k = stream(o); byOutlet[k] = r2((byOutlet[k] ?? 0) + Number(o.total_amount) - Number(o.credited_amount ?? 0)); }
   const roomTotal = r2(Math.max(0, input.totalAmount - pos));
   // Tax per stream: the posted amount split across bar/restaurant in proportion to their orders.
   const sumNet = Object.values(byOutlet).reduce((a, b) => a + b, 0);
   const taxSplit: Record<string, number> = { accommodation: roomTotal };
   for (const [k, v] of Object.entries(byOutlet)) taxSplit[k] = sumNet > 0 ? r2((pos * v) / sumNet) : 0;
-  const posNote = `Includes bar & restaurant charges ${"KES " + pos.toLocaleString("en-KE", { maximumFractionDigits: 2 })}${posted.length ? ` (${posted.map((o: any) => o.order_no ?? `#${o.id}`).join(", ")})` : ""}.`;
-  const out: IssueDocumentInput = { ...input, taxSplit, notes: input.notes?.includes("Includes bar & restaurant") ? input.notes : [input.notes, posNote].filter(Boolean).join("\n") };
+  const posNote = `Includes ${what} charges ${"KES " + pos.toLocaleString("en-KE", { maximumFractionDigits: 2 })}${posted.length ? ` (${posted.map((o: any) => o.order_no ?? `#${o.id}`).join(", ")})` : ""}.`;
+  const out: IssueDocumentInput = { ...input, taxSplit, notes: /Includes (bar & restaurant|shop)/.test(input.notes ?? "") ? input.notes : [input.notes, posNote].filter(Boolean).join("\n") };
   if (input.resendOf) return out;
   const received = input.docType === "receipt" ? Number(input.paymentAmount ?? 0) : Number(input.amountPaid ?? 0);
   if (!(received > 0)) return out;
@@ -352,10 +357,11 @@ async function applyRoomPosCharges(input: IssueDocumentInput): Promise<IssueDocu
     const owed = r2(Number(o.total_amount) - Number(o.credited_amount ?? 0) - Number(o.amount_paid ?? 0));
     if (!(owed > 0)) continue;
     const take = Math.min(owed, posPart);
-    const k = o.outlet === "bar" ? "bar" : "restaurant";
+    const k = stream(o);
     split[k] = r2((split[k] ?? 0) + take);
     posPart = r2(posPart - take);
-    await sql`UPDATE orders SET amount_paid = amount_paid + ${take} WHERE id = ${o.id}`;
+    if (o.outlet === "shop") await sql`UPDATE shop_orders SET room_paid = room_paid + ${take} WHERE id = ${o.id}`;
+    else await sql`UPDATE orders SET amount_paid = amount_paid + ${take} WHERE id = ${o.id}`;
   }
   if (posPart > 0) split.accommodation = r2(split.accommodation + posPart);
   return { ...out, incomeSplit: split };

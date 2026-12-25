@@ -3,7 +3,7 @@ import {
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
-  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert,
+  Table2, Building2, Banknote, CalendarCog, PackageCheck, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode,
 } from "lucide-react";
 import type { ModuleKey, SafeUser } from "@shared/schema";
 import { canAccess, permissionsOf } from "@/hooks/use-auth";
@@ -45,6 +45,15 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Food & drink costing", url: "/fnb-costing", icon: PiggyBank, key: "fnb-costing", page: "F&B Costing" },
     { title: "Tables list", url: "/lists", icon: Table2, key: "lists", page: "Lists" },
     { title: "Menu items list", url: "/lists/menu-items", icon: ClipboardList, key: "lists" },
+  ] },
+  { label: "Hotel Shop", block: "Operations", icon: ShoppingBag, items: [
+    { title: "Till", url: "/shop", icon: ScanBarcode, key: "shop", page: "Hotel Shop" },
+    { title: "Online orders", url: "/shop/orders", icon: ShoppingBag, key: "shop" },
+    { title: "Sales", url: "/shop/sales", icon: Receipt, key: "shop" },
+    { title: "Items & services", url: "/shop/products", icon: Tags, key: "shop" },
+    { title: "Stock & restocking", url: "/shop/stock", icon: Package, key: "shop" },
+    { title: "Shop reports", url: "/shop/reports", icon: FileBarChart, key: "shop" },
+    { title: "Shop setup", url: "/shop/setup", icon: SlidersHorizontal, key: "shop" },
   ] },
   { label: "Internet Hotspot", block: "Operations", icon: Wifi, items: [
     { title: "Connected devices", url: "/wifi", icon: Wifi, key: "wifi", page: "Wi-Fi Hotspot" },
@@ -113,6 +122,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { title: "Assets", url: "/reports/assets", icon: Boxes, key: "reports" },
     { title: "Inspection reports", url: "/inspections/reports", icon: ClipboardPen, key: "inspections" },
     { title: "Internet hotspot", url: "/wifi/reports", icon: Wifi, key: "wifi" },
+    { title: "Hotel shop", url: "/shop/reports", icon: ShoppingBag, key: "shop" },
     { title: "Financial reports", url: "/finance/reports", icon: LineChart, key: "finance" },
   ] },
   { label: "Guest Reviews", block: "Reports & reviews", icon: Star, items: [

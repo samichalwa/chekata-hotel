@@ -65,7 +65,7 @@ export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
   // Bookings and restaurant bills are listed once an invoice has been issued for them.
   for (const b of rooms) { const d = doc("accommodation", b.id); if (!d) continue;
     out.push(row({ type: "room", id: Number(b.id), number: d.number, customer: b.guest_name, phone: b.guest_phone, email: b.guest_email,
-      details: `${b.room_name ?? "Room"} · ${pretty(b.check_in)} to ${pretty(b.check_out)}${n(b.pos_charges) > 0 ? " · includes bar & restaurant" : ""}`, date: dayOf(d.created),
+      details: `${b.room_name ?? "Room"} · ${pretty(b.check_in)} to ${pretty(b.check_out)}${n(b.pos_charges) > 0 ? " · includes bar, restaurant or shop charges" : ""}`, date: dayOf(d.created),
       total: n(b.total_amount), paid: n(b.amount_paid), credited: n(b.credited_amount), cancelled: b.status === "cancelled", doc: d })); }
   for (const b of halls) { const d = doc("facility", b.id); if (!d) continue;
     out.push(row({ type: "facility", id: Number(b.id), number: d.number, customer: b.client_name, phone: b.client_phone, email: b.client_email,

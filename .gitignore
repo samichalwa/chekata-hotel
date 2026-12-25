@@ -6,6 +6,7 @@ dist/
 # persists across deploys since git reset --hard leaves untracked dirs alone.
 uploads/
 uploads-test/
+uploads-private/
 
 # SQLite database files — never commit; exposes demo data at rest
 data.db

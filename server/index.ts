@@ -12,6 +12,7 @@ import { startWaterReminderSchedule } from "./water-billing";
 import { startTestMessageLogPurgeSchedule } from "./test-environment";
 import { startDailyReportSchedule } from "./daily-report";
 import { startIntegritySchedule } from "./integrity";
+import { startShopFileCleanup } from "./shop";
 import { startBookingHoldSchedule } from "./public-booking";
 import { startAutomationSchedule } from "./automations";
 
@@ -142,6 +143,7 @@ app.use((req, res, next) => {
   startIntegritySchedule(log);
   // Unverified online bookings stop holding rooms/seats after the time set in Settings.
   startBookingHoldSchedule(log);
+  startShopFileCleanup(log);
   // Guest messages, stock reordering, planned maintenance and expiry reminders (each off until switched on).
   startAutomationSchedule(log);
 

@@ -51,7 +51,7 @@ export interface DocLineItem {
 export interface DocPayload {
   docType: "invoice" | "receipt" | "credit_note";
   docNumber: number;
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop";
   customDocNumber?: string; // overrides the auto "INV-00001"/"RCT-00001" label (e.g. a module's own sequence number like RENT-000012)
   recipientName: string;
   recipientEmail?: string | null;
@@ -88,6 +88,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   water: "Water Sales",
   water_bill: "Metered Water Bill",
   wifi: "Wi-Fi Hotspot",
+  shop: "Hotel Shop",
   water_deposit: "Water Meter Deposit",
   pos_bill: "Bar & Restaurant",
 };
@@ -144,6 +145,9 @@ export function invoicePaymentLines(settings: Settings, docLabel: string): PayLi
 }
 
 export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promise<Buffer> {
+  // Shop prices can carry cents, so its receipts show them.
+  const money = (n: number) => (payload.category === "shop" && Math.abs(n - Math.round(n)) >= 0.005
+    ? `KES ${n.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : fmtKES(n));
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     const chunks: Buffer[] = [];
@@ -247,7 +251,7 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
         doc.fillColor(muted).fontSize(8).text(item.detail, 58, y + 6 + labelH, { width: 330 });
         doc.fontSize(10);
       }
-      doc.fillColor(dark).text(fmtKES(item.amount), 400, y + 5, { width: 137, align: "right" });
+      doc.fillColor(dark).text(money(item.amount), 400, y + 5, { width: 137, align: "right" });
       doc.moveTo(50, y + rowH).lineTo(545, y + rowH).strokeColor("#eee5d8").lineWidth(0.5).stroke();
       y += rowH;
     }
@@ -261,15 +265,15 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       doc.font("Helvetica").fontSize(8).fillColor(muted).text("Tax breakdown (included in total)", 50, y);
       y += 12;
       doc.font("Helvetica").fontSize(8).fillColor(muted).text(`Pre-tax amount`, 58, y, { width: 250 });
-      doc.text(fmtKES(tb.preTaxBase), 400, y, { width: 137, align: "right" });
+      doc.text(money(tb.preTaxBase), 400, y, { width: 137, align: "right" });
       y += 12;
       for (const line of tb.lines) {
         doc.text(`${line.name} (${line.ratePercent}%)`, 58, y, { width: 250 });
-        doc.text(fmtKES(line.amount), 400, y, { width: 137, align: "right" });
+        doc.text(money(line.amount), 400, y, { width: 137, align: "right" });
         y += 12;
       }
       doc.font("Helvetica-Bold").text(`Total tax included`, 58, y, { width: 250 });
-      doc.text(fmtKES(tb.totalTax), 400, y, { width: 137, align: "right" });
+      doc.text(money(tb.totalTax), 400, y, { width: 137, align: "right" });
       y += 16;
     }
 
@@ -279,7 +283,7 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
     if (payload.docType === "credit_note") {
       doc.font("Helvetica").fontSize(10).fillColor(muted);
       doc.text("Credit amount", totalsX, y, { width: 90 });
-      doc.fillColor(accent).font("Helvetica-Bold").text(fmtKES(payload.totalAmount), totalsX + 90, y, { width: 105, align: "right" });
+      doc.fillColor(accent).font("Helvetica-Bold").text(money(payload.totalAmount), totalsX + 90, y, { width: 105, align: "right" });
       y += 16;
       if (payload.reason) {
         doc.font("Helvetica").fontSize(9).fillColor(muted).text(`Reason: ${payload.reason}`, 50, y, { width: 495 });
@@ -289,28 +293,28 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       y += 8;
       doc.font("Helvetica-Bold").fontSize(9).fillColor(payload.balance > 0 ? "#a3402a" : "#2f7a4f");
       doc.text("New balance", totalsX, y, { width: 90 });
-      doc.fontSize(11).text(fmtKES(Math.max(0, payload.balance)), totalsX + 90, y - 1, { width: 105, align: "right" });
+      doc.fontSize(11).text(money(Math.max(0, payload.balance)), totalsX + 90, y - 1, { width: 105, align: "right" });
       y += 30;
     } else {
       doc.font("Helvetica").fontSize(10).fillColor(muted);
       doc.text("Total", totalsX, y, { width: 90 });
-      doc.fillColor(dark).font("Helvetica-Bold").text(fmtKES(payload.totalAmount), totalsX + 90, y, { width: 105, align: "right" });
+      doc.fillColor(dark).font("Helvetica-Bold").text(money(payload.totalAmount), totalsX + 90, y, { width: 105, align: "right" });
       y += 16;
 
       doc.font("Helvetica").fillColor(muted).text("Amount paid", totalsX, y, { width: 90 });
-      doc.fillColor(dark).font("Helvetica-Bold").text(fmtKES(payload.amountPaid), totalsX + 90, y, { width: 105, align: "right" });
+      doc.fillColor(dark).font("Helvetica-Bold").text(money(payload.amountPaid), totalsX + 90, y, { width: 105, align: "right" });
       y += 16;
 
       if (payload.broughtForward !== undefined && Math.abs(payload.broughtForward) > 0.5) {
         const bf = payload.broughtForward;
         doc.font("Helvetica").fillColor(muted).text(bf > 0 ? "Arrears b/f" : "Credit b/f", totalsX, y, { width: 90 });
-        doc.fillColor(dark).font("Helvetica-Bold").text(bf > 0 ? fmtKES(bf) : `- ${fmtKES(-bf)}`, totalsX + 90, y, { width: 105, align: "right" });
+        doc.fillColor(dark).font("Helvetica-Bold").text(bf > 0 ? money(bf) : `- ${money(-bf)}`, totalsX + 90, y, { width: 105, align: "right" });
         y += 16;
       }
 
       if (payload.docType === "receipt" && payload.paymentAmount) {
         doc.font("Helvetica").fillColor(muted).text("This payment", totalsX, y, { width: 90 });
-        doc.fillColor(accent).font("Helvetica-Bold").text(fmtKES(payload.paymentAmount), totalsX + 90, y, { width: 105, align: "right" });
+        doc.fillColor(accent).font("Helvetica-Bold").text(money(payload.paymentAmount), totalsX + 90, y, { width: 105, align: "right" });
         y += 16;
       }
       if (payload.paymentMethod) {
@@ -326,7 +330,7 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       y += 8;
       doc.font("Helvetica-Bold").fontSize(11).fillColor(payload.balance > 0 ? "#a3402a" : "#2f7a4f");
       doc.text(payload.broughtForward !== undefined ? "Total due" : payload.balance > 0 ? "Balance due" : "Balance", totalsX, y, { width: 90 });
-      doc.text(fmtKES(Math.max(0, payload.balance)), totalsX + 90, y, { width: 105, align: "right" });
+      doc.text(money(Math.max(0, payload.balance)), totalsX + 90, y, { width: 105, align: "right" });
       y += 30;
     }
 

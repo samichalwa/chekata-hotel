@@ -19,7 +19,7 @@ type Resp = { from: string; to: string; summary: { total: number; sent: number; 
 
 const errMsg = (e: any) => { const m = String(e?.message ?? e); const body = m.replace(/^\d+:\s*/, ""); try { return JSON.parse(body).error ?? body; } catch { return body; } };
 const time = (ms: number) => new Date(ms).toLocaleString("en-KE", { timeZone: "Africa/Nairobi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-const CATEGORY: Record<string, string> = { accommodation: "Accommodation", facility: "Conference / Movie room", bar: "Bar", restaurant: "Restaurant", movie: "Movie room", water: "Water sales", water_bill: "Metered water", water_deposit: "Water deposit", tenancy: "Shop rent", wifi: "Wi-Fi hotspot" };
+const CATEGORY: Record<string, string> = { accommodation: "Accommodation", facility: "Conference / Movie room", bar: "Bar", restaurant: "Restaurant", movie: "Movie room", water: "Water sales", water_bill: "Metered water", water_deposit: "Water deposit", tenancy: "Shop rent", wifi: "Wi-Fi hotspot", shop: "Hotel shop" };
 const STATUS: Record<Row["status"], { label: string; variant: "secondary" | "destructive" | "outline" }> = {
   sent: { label: "Sent", variant: "secondary" }, failed: { label: "Failed", variant: "destructive" }, skipped: { label: "No email on file", variant: "outline" },
 };

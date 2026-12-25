@@ -1,6 +1,7 @@
 // Public online booking (no login): guests view scheduled shows, pick movie seats or request a
 // restaurant/bar table, pay by M-Pesa and paste the confirmation SMS. Nothing is held until a
 // readable, unused, sufficient M-Pesa message is submitted; the office then verifies or rejects.
+import { confirmShopPayment, rejectShopPayment } from "./shop";
 import type { Express, NextFunction, Request, Response } from "express";
 import { sql, storage } from "./storage";
 import { parsePermissions, requireModule, requireAnyModule } from "./auth";
@@ -33,7 +34,7 @@ const todayLabel = () => new Date().toLocaleDateString("en-GB", { day: "numeric"
 
 // Tiny in-memory rate limiter (per IP) for the public write endpoints.
 const hits = new Map<string, number[]>();
-function rateLimit(max: number, windowMs: number) {
+export function rateLimit(max: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
     const key = `${req.path.toLowerCase().replace(/\/+$/, "")}|${req.ip}`; // routes ignore case and a trailing slash, so the limit must too
     const now = Date.now();
@@ -65,7 +66,7 @@ async function unpaidLimitError(s: any, phone: string): Promise<string | null> {
 
 // Bookings from one phone are handled one at a time, so several sent together can't slip past the cap.
 const phoneQueue = new Map<string, Promise<unknown>>();
-function onePerPhone(handler: (req: Request, res: Response) => Promise<unknown>) {
+export function onePerPhone(handler: (req: Request, res: Response) => Promise<unknown>) {
   return async (req: Request, res: Response) => {
     const key = phoneKey(req.body?.guestPhone);
     const run = (phoneQueue.get(key) ?? Promise.resolve()).then(() => handler(req, res));
@@ -96,7 +97,7 @@ function rowToReservation(r: any): TableReservation {
 type Check = { ok: true; code: string; amount: number; paidAt: number | null; payerName: string | null; recipient: string | null } | { ok: false; error: string };
 
 // Validates a pasted M-Pesa message against the amount due. Authoritative server-side check.
-async function checkMpesa(raw: unknown, amountDue: number): Promise<Check> {
+export async function checkMpesa(raw: unknown, amountDue: number): Promise<Check> {
   const message = str(raw, 1000);
   if (!message) return { ok: false, error: "Paste the M-Pesa confirmation message you received after paying." };
   const p = parseMpesaMessage(message);
@@ -119,7 +120,7 @@ async function checkMpesa(raw: unknown, amountDue: number): Promise<Check> {
   return { ok: true, code: ref, amount: p.amount, paidAt: p.paidAt, payerName: p.counterpartyName, recipient: p.recipient };
 }
 
-async function insertPayment(input: {
+export async function insertPayment(input: {
   kind: OnlinePayment["kind"]; targetRef: string; guestName: string; guestPhone: string; guestEmail: string | null;
   check: Extract<Check, { ok: true }>; amountDue: number; rawMessage: string; summary: string;
 }): Promise<OnlinePayment> {
@@ -714,11 +715,11 @@ export function startBookingHoldSchedule(log: (m: string) => void) {
 }
 
 // ---------- staff routes (register AFTER requireAuth) ----------
-const KIND_MODULE: Record<OnlinePayment["kind"], ModuleKey> = { movie: "movie-room", table: "bar-restaurant", room: "accommodation", bill: "bar-restaurant" };
+const KIND_MODULE: Record<OnlinePayment["kind"], ModuleKey> = { movie: "movie-room", table: "bar-restaurant", room: "accommodation", bill: "bar-restaurant", shop: "shop" };
 const kindsFor = (user: any) => (Object.keys(KIND_MODULE) as OnlinePayment["kind"][]).filter((k) => hasModule(user, KIND_MODULE[k]));
 function requireAnyBookingModule(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
-  if (hasModule(user, "movie-room") || hasModule(user, "bar-restaurant") || hasModule(user, "accommodation")) return next();
+  if (hasModule(user, "movie-room") || hasModule(user, "bar-restaurant") || hasModule(user, "accommodation") || hasModule(user, "shop")) return next();
   res.status(403).json({ error: "You don't have access to this module" });
 }
 
@@ -791,6 +792,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const user = (req as any).user;
       const who = user.fullName ?? user.username;
       const note = str(req.body?.note, 300) || null;
+      if (p.kind === "shop") return res.json({ ok: true, _document: await confirmShopPayment(p.id, who, note) });
       if (p.kind === "room") {
         const bk = (await storage.listAccommodationBookings()).find((x) => x.bookingRef === p.targetRef);
         if (!bk || (bk.status === "cancelled" && !p.holdReleasedAt)) return res.status(409).json({ error: "This room booking was cancelled in Accommodation. Reject the payment instead and refund the guest if needed." });
@@ -889,6 +891,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const reason = str(req.body?.reason, 300);
       if (!reason) return res.status(400).json({ error: "Give a reason — it is sent to the guest." });
       const user = (req as any).user;
+      if (p.kind === "shop") { await rejectShopPayment(p.id, user.fullName ?? user.username, reason); return res.json({ ok: true }); }
       const claimed = await sql`UPDATE online_payments SET status = 'rejected', reviewed_by = ${user.fullName ?? user.username}, reviewed_at = ${Date.now()}, review_note = ${reason} WHERE id = ${p.id} AND status = 'pending' RETURNING id` as any[];
       if (!claimed.length) return res.status(409).json({ error: "This payment was already reviewed." });
       if (p.kind === "movie") {

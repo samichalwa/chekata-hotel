@@ -1070,6 +1070,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("accommodation_bookings", "number_of_guests", "INTEGER NOT NULL DEFAULT 1");
   await ensureColumn("taxes", "applies_tenancy", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("taxes", "applies_water", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("taxes", "applies_shop", "INTEGER NOT NULL DEFAULT 0");
 
   // ---- Phase 4: additive staff (Employee Register) columns ----
   await ensureColumn("staff", "photo_url", "TEXT");
@@ -1454,6 +1455,33 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("settings", "water_disconnect_day", "INTEGER NOT NULL DEFAULT 25");
   await ensureColumn("settings", "water_deposit_months", "INTEGER NOT NULL DEFAULT 3");
   await ensureColumn("water_bill_payments", "journal_entry_id", "INTEGER");
+  // ---- Hotel Shop (server/shop.ts). Stock, suppliers, purchase orders and goods receipts stay in Inventory and Purchasing. ----
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_products (
+    id SERIAL PRIMARY KEY, kind TEXT NOT NULL, inventory_item_id INTEGER UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL,
+    sku TEXT, barcode TEXT, price REAL NOT NULL, unit TEXT NOT NULL DEFAULT 'piece', cost REAL NOT NULL DEFAULT 0, description TEXT, image_url TEXT,
+    online INTEGER NOT NULL DEFAULT 1, quick INTEGER NOT NULL DEFAULT 0, needs_file INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT, created_at BIGINT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_shop_products_barcode ON shop_products (barcode)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_shop_products_sku ON shop_products (UPPER(sku))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_orders (
+    id SERIAL PRIMARY KEY, order_no TEXT NOT NULL UNIQUE, token TEXT UNIQUE, client_key TEXT UNIQUE, channel TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'new',
+    fulfilment TEXT NOT NULL DEFAULT 'counter', customer_type TEXT NOT NULL DEFAULT 'walk_in', customer_name TEXT, phone TEXT, email TEXT,
+    booking_id INTEGER, room_name TEXT, subtotal REAL NOT NULL, delivery_fee REAL NOT NULL DEFAULT 0, total REAL NOT NULL,
+    pay_choice TEXT, pay_status TEXT NOT NULL DEFAULT 'unpaid', pay_method TEXT, payment_reference TEXT, void_reference TEXT, tendered REAL, room_paid REAL NOT NULL DEFAULT 0,
+    document_id INTEGER, journal_entry_id INTEGER, cost_note TEXT, note TEXT, cancel_reason TEXT, stage_by TEXT, stage_at BIGINT,
+    sold_at BIGINT, sold_by TEXT, voided_at BIGINT, voided_by TEXT, void_reason TEXT, created_by TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_shop_orders_sold ON shop_orders (sold_at)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_shop_orders_booking ON shop_orders (booking_id)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_order_lines (
+    id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES shop_orders(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES shop_products(id),
+    inventory_item_id INTEGER, store_id INTEGER, kind TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, unit TEXT NOT NULL,
+    quantity REAL NOT NULL, unit_price REAL NOT NULL, amount REAL NOT NULL, unit_cost REAL NOT NULL DEFAULT 0, note TEXT)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_shop_order_lines ON shop_order_lines (order_id)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_files (
+    id SERIAL PRIMARY KEY, token TEXT NOT NULL UNIQUE, order_id INTEGER REFERENCES shop_orders(id) ON DELETE CASCADE, name TEXT NOT NULL, ext TEXT NOT NULL,
+    size INTEGER NOT NULL, stored TEXT NOT NULL, created_at BIGINT NOT NULL, removed_at BIGINT)`);
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('shop_order', 'SHP', 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
   await sql`CREATE TABLE IF NOT EXISTS water_disconnect_notices (
     id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL, bill_id INTEGER NOT NULL UNIQUE, run_date TEXT NOT NULL,
     deposit_applied REAL NOT NULL DEFAULT 0, deposit_left REAL NOT NULL DEFAULT 0, deposit_required REAL NOT NULL DEFAULT 0,

@@ -16,7 +16,7 @@ import { parsePermissions } from "./auth";
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome } from "./stream-income";
 
 const TZ = "Africa/Nairobi";
 
@@ -113,6 +113,10 @@ const STREAMS: StreamDef[] = [
   {
     key: "rent", label: "Shop Rent & Electricity", module: "tenants", link: "/tenants",
     query: ({ from, to }) => rentIncome(from, to),
+  },
+  {
+    key: "shop", label: "Hotel Shop", module: "shop", link: "/shop/reports",
+    query: ({ from, to }) => shopIncome(from, to),
   },
   {
     key: "wifi", label: "Wi-Fi Hotspot (Internet)", module: "wifi", link: "/wifi",

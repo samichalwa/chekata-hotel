@@ -31,6 +31,7 @@ const categoryLabel: Record<string, string> = {
   water: "Water Sales",
   water_bill: "Metered water",
   wifi: "Wi-Fi hotspot",
+  shop: "Hotel shop",
   water_deposit: "Water deposit",
   tenancy: "Shop rent",
   pos_bill: "Bar & Restaurant bill",

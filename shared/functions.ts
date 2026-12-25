@@ -50,6 +50,16 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "issues", title: "Issues to fix", url: "/inspections/issues", tabs: ["issues"], read: ["/api/inspections/issues"], write: ["/api/inspections/issues/*/fixed"] },
     { id: "reports", title: "Inspection reports", url: "/inspections/reports", tabs: ["reports"], read: ["/api/inspections/report/**"] },
   ],
+  shop: [
+    { id: "till", title: "Shop till", url: "/shop", tabs: ["till"], read: ["/api/shop/catalog", "/api/shop/guests", "/api/shop/sales/*", "/api/shop/till-setup"], write: ["/api/shop/sales"] },
+    { id: "sales", title: "Shop sales list", url: "/shop/sales", tabs: ["sales"], read: ["/api/shop/sales/**", "/api/shop/till-setup"] },
+    { id: "voids", title: "Void shop sales", url: "/shop/sales", tabs: ["sales"], read: ["/api/shop/sales/**", "/api/shop/till-setup"], write: ["/api/shop/sales/*/void"] },
+    { id: "orders", title: "Shop online orders", url: "/shop/orders", tabs: ["orders"], read: ["/api/shop/orders/**", "/api/shop/files/*", "/api/shop/till-setup"], write: ["/api/shop/orders/**"] },
+    { id: "products", title: "Shop products & services", url: "/shop/products", tabs: ["products"], read: ["/api/shop/catalog", "/api/shop/products/**"], write: ["/api/shop/products/**"] },
+    { id: "stock", title: "Shop stock & reordering", url: "/shop/stock", tabs: ["stock"], read: ["/api/shop/stock"], write: ["/api/shop/stock/reorder"] },
+    { id: "reports", title: "Shop reports", url: "/shop/reports", tabs: ["reports"], read: ["/api/shop/report/**"] },
+    { id: "setup", title: "Shop setup", url: "/shop/setup", tabs: ["setup"], read: ["/api/shop/settings/**"], write: ["/api/shop/settings/**"] },
+  ],
   wifi: [
     { id: "sessions", title: "Connected devices", url: "/wifi", tabs: ["sessions"], read: ["/api/wifi/sessions"], write: ["/api/wifi/sessions/*/end"] },
     { id: "vouchers", title: "Vouchers", url: "/wifi/vouchers", tabs: ["vouchers"], read: ["/api/wifi/vouchers", "/api/wifi/options"], write: ["/api/wifi/vouchers/**"] },
@@ -110,7 +120,7 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
     { id: "planned", title: "Planned maintenance", url: "/maintenance/planned", tabs: ["planned"], read: ["/api/maintenance-plans", "/api/maintenance/asset-options"], write: ["/api/maintenance-plans/**"] },
   ],
   reports: [
-    report("overview", "Summary", ["/api/accommodation-bookings", "/api/facilities", "/api/facility-bookings", "/api/orders", "/api/staff", "/api/expenses", "/api/movie-shows", "/api/movie-seat-bookings", "/api/maintenance-issues", "/api/reports/rent-income", "/api/reports/water-wifi-income"]),
+    report("overview", "Summary", ["/api/accommodation-bookings", "/api/facilities", "/api/facility-bookings", "/api/orders", "/api/staff", "/api/expenses", "/api/movie-shows", "/api/movie-seat-bookings", "/api/maintenance-issues", "/api/reports/rent-income", "/api/reports/water-wifi-income", "/api/reports/shop-income"]),
     report("accommodation", "Accommodation", ["/api/accommodation-bookings"]),
     report("facilities", "Conference & movies", ["/api/facilities", "/api/facility-bookings", "/api/movie-shows", "/api/movie-seat-bookings"]),
     report("bar-restaurant", "Bar & restaurant", ["/api/orders"]),

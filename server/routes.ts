@@ -3,6 +3,8 @@ import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
 import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
+import { registerShopPublicRoutes } from "./shop-public";
+import { registerShopRoutes } from "./shop-routes";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { registerInspectionRoutes } from "./inspections";
@@ -63,7 +65,7 @@ import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./dai
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
 import express from "express";
@@ -317,6 +319,7 @@ export async function registerRoutes(
   registerPublicBookingRoutes(app);
   registerShpmsPublicRoutes(app);
   registerWifiRadiusRoutes(app);
+  registerShopPublicRoutes(app);
   registerReviewAlertRoute(app);
 
   // ---------- Everything below requires a signed-in, active user ----------
@@ -1782,6 +1785,12 @@ export async function registerRoutes(
       const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       res.json(await rentIncome(day(req.query.from), day(req.query.to)));
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load rent income" }); }
+  });
+  app.get("/api/reports/shop-income", requireModule("reports", "shop"), async (req, res) => {
+    try {
+      const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+      res.json({ shop: (await shopIncome(day(req.query.from), day(req.query.to))).amount });
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load shop income" }); }
   });
   app.get("/api/reports/water-wifi-income", requireModule("reports", "water-sales", "wifi"), async (req, res) => {
     try {
@@ -3636,6 +3645,7 @@ export async function registerRoutes(
 
   // ---------- Owner / Director briefing + in-app notifications ----------
   registerWaterBillingRoutes(app);
+  registerShopRoutes(app);
   registerWifiRoutes(app);
   registerAutomationRoutes(app);
   registerReviewStaffRoutes(app);

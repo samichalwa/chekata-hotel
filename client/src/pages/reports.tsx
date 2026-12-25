@@ -70,6 +70,8 @@ export default function Reports() {
   const rentRevenue = rent?.amount ?? 0;
   const { data: waterWifi } = useQuery<{ water: number; wifi: number }>({ queryKey: [`/api/reports/water-wifi-income?from=${fromDate}&to=${toDate}`] });
   const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
+  const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`] });
+  const shopRevenue = hotelShop?.shop ?? 0;
 
   const inRange = (d: string) => (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
 
@@ -109,7 +111,7 @@ export default function Reports() {
     [movieSeatBookings, movieShowById, fromDate, toDate]
   );
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue + shopRevenue;
 
   const periodMonths = useMemo(() => {
     if (!fromDate || !toDate) return 1;
@@ -142,6 +144,7 @@ export default function Reports() {
     { label: "Shop Rent & Electricity", value: rentRevenue },
     { label: "Water", value: waterRevenue },
     { label: "Wi-Fi", value: wifiRevenue },
+    { label: "Hotel Shop", value: shopRevenue },
   ].filter((r) => r.value > 0 || r.label === "Accommodation" || r.label === "Bar" || r.label === "Restaurant");
 
   const chartData = revenueRows.map((r) => ({ name: r.label, revenue: r.value }));

@@ -47,6 +47,8 @@ import Budgeting from "@/pages/budgeting";
 import AssetsPage from "@/pages/assets";
 import WaterSalesPage from "@/pages/water-sales";
 import WifiPage from "@/pages/wifi";
+import ShopPage from "@/pages/shop";
+import PublicShopPage, { PublicShopOrder } from "@/pages/public-shop";
 import InspectionsPage from "@/pages/inspections";
 import HousekeepingPage from "@/pages/housekeeping";
 import ExpiryPage from "@/pages/expiry";
@@ -104,10 +106,10 @@ function HomeRoute() {
 function OnlineBookingsGate() {
   const { data: user } = useCurrentUser();
   // Someone given only Table reservations sees that tab alone.
-  if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation") && permissionsOf(user).includes("bar-restaurant:reservations")) {
+  if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation") && !canAccess(user, "shop") && permissionsOf(user).includes("bar-restaurant:reservations")) {
     return <LimitedTabs.Provider value={["reservations"]}><OnlineBookingsPage /></LimitedTabs.Provider>;
   }
-  if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation")) {
+  if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation") && !canAccess(user, "shop")) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
         <ShieldOff className="h-8 w-8" />
@@ -157,6 +159,7 @@ function AppRouter() {
       <Route path="/budgeting" component={() => <Guarded moduleKey="budgeting" component={Budgeting} />} />
       <Route path="/assets/:tab?" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
       <Route path="/water-sales/:tab?" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
+      <Route path="/shop/:tab?" component={() => <Guarded moduleKey="shop" component={ShopPage} />} />
       <Route path="/wifi/:tab?" component={() => <Guarded moduleKey="wifi" component={WifiPage} />} />
       <Route path="/inspections/:tab?" component={() => <Guarded moduleKey="inspections" component={InspectionsPage} />} />
       <Route path="/housekeeping/:tab?" component={() => <Guarded moduleKey="housekeeping" component={HousekeepingPage} />} />
@@ -200,6 +203,12 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   if (hash.replace(/^#\/?/, "").split("?")[0] === "book") {
     return <PublicBookPage />;
   }
+
+  // Hotel Shop online store and order tracking — no sign-in.
+  const storePath = hash.replace(/^#\/?/, "").split("?")[0];
+  if (storePath === "store") return <PublicShopPage />;
+  const shopOrder = storePath.match(/^shop-order\/([a-f0-9]+)$/);
+  if (shopOrder) return <PublicShopOrder token={shopOrder[1]} />;
 
   // Guest "pay your bill" link from a bar/restaurant bill — no sign-in.
   const payMatch = hash.replace(/^#\/?/, "").split("?")[0].match(/^pay\/([A-Za-z0-9]+)$/);

@@ -46,6 +46,8 @@ export default function Dashboard() {
   const rentRevenue = rent?.amount ?? 0;
   const { data: waterWifi } = useQuery<{ water: number; wifi: number }>({ queryKey: [`/api/reports/water-wifi-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "water-sales") || canAccess(user, "wifi") || canAccess(user, "reports") });
   const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
+  const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "shop") || canAccess(user, "reports") });
+  const shopRevenue = hotelShop?.shop ?? 0;
 
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -87,7 +89,7 @@ export default function Dashboard() {
     return { upcoming: up.length, list: [...up, ...past].slice(0, 8), total: rows.length };
   }, [movieSeatBookings, movieShowById, today]);
 
-  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue;
+  const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue + shopRevenue;
 
   const monthlyPayroll = staff.filter((s) => s.status === "active").reduce((s, m) => s + m.salary, 0);
   const expensesThisMonth = useMemo(() => expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + e.amount, 0), [expenses, fromDate, toDate]);
@@ -115,6 +117,7 @@ export default function Dashboard() {
     { name: "Shop Rent & Electricity", revenue: rentRevenue },
     { name: "Water", revenue: waterRevenue },
     { name: "Wi-Fi", revenue: wifiRevenue },
+    { name: "Hotel Shop", revenue: shopRevenue },
   ];
 
   return (
