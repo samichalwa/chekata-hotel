@@ -34,10 +34,10 @@ async function pdf(list: Sheet[], by: string): Promise<Buffer> {
     const doc = new PDFDocument({ size: "A4", margins: { top: 40, left: 40, right: 40, bottom: 0 }, autoFirstPage: false, bufferPages: true, info: { Title: "Stock take sheets" } }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
     const dark = "#1f1f1f", muted = "#595959", rule = "#9a9a9a", L = 40, R = 555, END = 780;
-    const w = [28, 74, 175, 68, 40, 62, 68], x = w.map((_, i) => L + w.slice(0, i).reduce((a, b) => a + b, 0)), num = (i: number) => i === 0 || i === 5;
+    const w = [28, 74, 157, 68, 40, 76, 72], x = w.map((_, i) => L + w.slice(0, i).reduce((a, b) => a + b, 0)), num = (i: number) => i === 0 || i === 5;
     let y = 0;
     const box = (h: number) => { doc.lineWidth(0.6).strokeColor(rule).rect(L, y, R - L, h).stroke(); for (const v of x.slice(1)) doc.moveTo(v, y).lineTo(v, y + h).stroke(); };
-    const head = () => { doc.rect(L, y, R - L, 20).fill("#ececec"); box(20); doc.font("Helvetica-Bold").fontSize(8.5).fillColor(dark); HEAD.forEach((t, i) => doc.text(t, x[i] + 4, y + 6, { width: w[i] - 6, align: num(i) ? "right" : "left", lineBreak: false })); y += 20; };
+    const head = () => { doc.rect(L, y, R - L, 20).fill("#ececec"); box(20); doc.font("Helvetica-Bold").fontSize(8.5).fillColor(dark); HEAD.forEach((t, i) => doc.text(t, x[i] + 4, y + 6, { width: w[i] - 8, align: num(i) ? "right" : "left", lineBreak: false })); y += 20; };
     const from: { page: number; id: number; store: string }[] = [];
     let page = -1;
     const newPage = (s: Sheet) => { doc.addPage(); from.push({ page: ++page, id: s.id, store: s.store }); y = 40; };

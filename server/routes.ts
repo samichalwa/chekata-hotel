@@ -14,6 +14,8 @@ import { registerStockTakeRoutes } from "./stock-take";
 import { deliveryDate, registerOrderRoutes } from "./orders";
 import { PO_NEEDS_PR } from "@shared/orders";
 import { MAX_FAVORITES, favoriteUrls } from "@shared/favorites";
+import { registerReturnRoutes } from "./returns";
+import { creditOwning, registerCreditRoutes } from "./credits";
 import { billOwning, billSettings, recheckBills, registerBillRoutes } from "./bills";
 import { billable, supplierPayable } from "@shared/bills";
 import { registerVoucherRoutes } from "./vouchers";
@@ -1945,6 +1947,8 @@ export async function registerRoutes(
       if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });
       const bill = await billOwning(Number(req.params.id));
       if (bill) return res.status(409).json({ error: `This entry belongs to ${bill}. Cancel the bill under Supplier bills instead.` });
+      const owner = await creditOwning(Number(req.params.id));
+      if (owner) return res.status(409).json({ error: owner });
       const updated = await storage.cancelJournalEntry(Number(req.params.id), user.username, reason);
       if (!updated) return res.status(404).json({ error: "Journal entry not found" });
       res.json(updated);
@@ -2098,6 +2102,7 @@ export async function registerRoutes(
   });
   registerVoucherRoutes(app);
   registerBillRoutes(app);
+  registerCreditRoutes(app);
 
   // ---------- Reports ----------
   app.get("/api/finance/reports/trial-balance", requireModule("finance"), async (req, res) => {
@@ -2431,6 +2436,7 @@ export async function registerRoutes(
   });
 
   // ---------- Purchasing: Purchase Orders ----------
+  registerReturnRoutes(app);
   registerOrderRoutes(app); // the list, cancelling and goods receipts
   app.get("/api/purchasing/orders/:id/lines", requireModule("purchasing"), async (req, res) => {
     res.json(await storage.getPurchaseOrderLines(Number(req.params.id)));

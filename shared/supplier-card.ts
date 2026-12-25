@@ -16,7 +16,7 @@ export type SupplierCard = {
   expenseAccountId: number | null; payableAccountId: number | null; expenseAccount: string | null; payableAccount: string | null;
   /** Bank details and money owed need the right to see supplier bills. */
   bank: { details: SupplierBank; needs?: undefined } | { needs: string; details?: undefined };
-  money: { balance: number; overdue: number; year: number; total: number; needs?: undefined } | { needs: string };
+  money: { balance: number; overdue: number; year: number; total: number; credit: number; needs?: undefined } | { needs: string };
   orders: CardRows<{ number: string; at: number; type: string; status: string; amount: number; received: number }>;
   bills: CardRows<{ number: string; invoice: string; date: string; due: string; status: string; total: number; balance: number }>;
   /** Items linked by hand, with this supplier's own code, plus anything ordered from them. */

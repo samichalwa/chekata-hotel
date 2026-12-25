@@ -60,7 +60,7 @@ export function SupplierCardDialog({ supplierId, start, onClose, canEdit }: { su
       face={c && <>
         <div className="flex items-end justify-between gap-4">
           <div className="min-w-0" data-testid="card-balance"><div className="text-xs text-muted-foreground">Balance due</div>
-            {m ? <><div className="truncate text-2xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className={`text-xs tabular-nums ${m.overdue > 0 ? "font-medium text-destructive" : "text-muted-foreground"}`}>{m.overdue > 0 ? `${money(m.overdue)} overdue` : "Nothing overdue"}</div></>
+            {m ? <><div className="truncate text-2xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className={`text-xs tabular-nums ${m.overdue > 0 ? "font-medium text-destructive" : "text-muted-foreground"}`}>{m.overdue > 0 ? `${money(m.overdue)} overdue` : m.credit > 0 ? `Credit to come off ${money(m.credit)}` : "Nothing overdue"}</div></>
               : <div className="flex items-start gap-1.5 pt-1 text-xs text-muted-foreground"><Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />{c.money.needs}</div>}</div>
           {m && <div className="shrink-0 text-right" data-testid="card-spend"><div className="text-xs text-muted-foreground">Spend this year</div><div className="text-lg font-semibold tabular-nums sm:text-xl">{money(m.year)}</div><div className="text-xs tabular-nums text-muted-foreground">Total {money(m.total)}</div></div>}
         </div>

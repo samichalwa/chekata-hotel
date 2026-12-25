@@ -398,6 +398,8 @@ export async function buildDirectorSummary(user: any, date?: string) {
   }
   if (can("finance-daily")) {
     const { openBills } = await import("./bills");
+    const notes = await (await import("./credits")).awaitingCredits();
+    if (notes.length) alerts.push({ id: "credits-awaited", severity: "warning", title: `${notes.length} supplier credit note${notes.length === 1 ? "" : "s"} to get`, detail: `KES ${Math.round(notes.reduce((t, c) => t + c.expected, 0)).toLocaleString("en-KE")} for goods returned. ` + notes.slice(0, 3).map((c) => `${c.supplier} (${c.number})`).join(", ") + (notes.length > 3 ? ` and ${notes.length - 3} more` : ""), link: "/finance-daily/bills" });
     const late = (await openBills()).filter((b) => b.daysLate > 0);
     if (late.length) alerts.push({ id: "bills-overdue", severity: "warning", title: `${late.length} supplier bill${late.length === 1 ? "" : "s"} overdue`, detail: `KES ${Math.round(late.reduce((t, b) => t + b.balance, 0)).toLocaleString("en-KE")} past due. ` + late.slice(0, 3).map((b) => `${b.supplier} (${b.number})`).join(", ") + (late.length > 3 ? ` and ${late.length - 3} more` : ""), link: "/finance-daily/bills" });
   }

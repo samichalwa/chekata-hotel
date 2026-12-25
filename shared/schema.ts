@@ -1279,7 +1279,7 @@ export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 // ---------- Inventory: Stock Ledger (perpetual, one row per movement) ----------
-export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void"] as const;
+export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "receipt_reversed", "supplier_return", "return_cancelled", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void"] as const;
 export type StockTransactionType = typeof STOCK_TRANSACTION_TYPES[number];
 
 export const stockLedger = pgTable("stock_ledger", {
@@ -1290,7 +1290,7 @@ export const stockLedger = pgTable("stock_ledger", {
   quantity: real("quantity").notNull(), // always positive; direction says which way it moved
   direction: text("direction").notNull(), // in | out
   unitCost: real("unit_cost").notNull().default(0),
-  referenceType: text("reference_type"), // goods_receipt | internal_requisition | adjustment
+  referenceType: text("reference_type"), // goods_receipt | supplier_return | internal_requisition | adjustment
   referenceId: integer("reference_id"),
   balanceAfter: real("balance_after").notNull(), // running quantity balance for this item+store after this movement
   notes: text("notes"),
@@ -1446,6 +1446,7 @@ export const goodsReceiptLines = pgTable("goods_receipt_lines", {
   itemId: integer("item_id").notNull(),
   quantityReceived: real("quantity_received").notNull(),
   unitCost: real("unit_cost").notNull().default(0),
+  replaces: integer("replaces"), // the return line these goods replaced
 });
 export const insertGoodsReceiptLineSchema = createInsertSchema(goodsReceiptLines).omit({ id: true });
 export type InsertGoodsReceiptLine = z.infer<typeof insertGoodsReceiptLineSchema>;

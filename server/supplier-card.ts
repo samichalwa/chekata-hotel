@@ -1,4 +1,5 @@
 // Suppliers: code, status, tax and bank details, default accounts, linked items, and a card with orders, bills and what is owed.
+import { listCredits } from "./credits";
 import type { Express, Request } from "express";
 import { MODULE_LABELS } from "@shared/schema";
 import { billable, billStatus, supplierPayable } from "@shared/bills";
@@ -98,15 +99,16 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
   const [s] = await sql`SELECT * FROM suppliers WHERE id = ${id}` as any[];
   if (!s) throw new ShopError("Supplier not found", 404);
   const money = mayMoney(req), year = new Date(Date.now() + 3 * 3600e3).getUTCFullYear();
-  const [accounts, linked, bought, orders, bills, [spend]] = await Promise.all([
+  const [accounts, linked, bought, orders, bills, [spend], credits] = await Promise.all([
     storage.listChartOfAccounts(),
     sql`SELECT l.item_id, l.sku, i.code, i.name, i.unit_of_measure FROM supplier_items l JOIN inventory_items i ON i.id = l.item_id WHERE l.supplier_id = ${id} ORDER BY i.name`,
     sql`SELECT DISTINCT ON (l.item_id) l.item_id, l.unit_cost, o.created_at, i.code, i.name, i.unit_of_measure FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id JOIN inventory_items i ON i.id = l.item_id
       WHERE o.supplier_id = ${id} AND o.status IN ('approved', 'partially_received', 'received') ORDER BY l.item_id, o.created_at DESC, l.id DESC`,
-    sql`SELECT o.po_number, o.created_at, o.type, o.status, ${orderDone("o")} AS done, o.total_amount, COALESCE((SELECT SUM(x.quantity_received * x.unit_cost) FROM goods_receipt_lines x JOIN goods_receipts g ON g.id = x.grn_id WHERE g.po_id = o.id AND g.status <> 'cancelled'), 0) AS got
+    sql`SELECT o.po_number, o.created_at, o.type, o.status, ${orderDone("o")} AS done, o.total_amount, COALESCE((SELECT SUM(x.quantity_received * x.unit_cost) FROM goods_receipt_lines x JOIN goods_receipts g ON g.id = x.grn_id WHERE g.po_id = o.id AND g.status NOT IN ('cancelled', 'reversed')), 0) - COALESCE((SELECT SUM(x.quantity * x.unit_cost) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE r.po_id = o.id AND r.status = 'posted'), 0) AS got
       FROM purchase_orders o WHERE o.supplier_id = ${id} ORDER BY o.created_at DESC, o.id DESC LIMIT ${CARD_ROWS}`,
     money ? supplierBills(id) : null,
     money ? sql`SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(total) FILTER (WHERE invoice_date >= ${`${year}-01-01`}), 0) AS year, COALESCE(SUM(total) FILTER (WHERE invoice_date > ${`${year}-12-31`}), 0) AS later FROM supplier_bills WHERE supplier_id = ${id} AND status = 'approved'` : [null],
+    money ? listCredits(sql`c.supplier_id = ${id} AND c.status IN ('awaiting', 'open')`, 5000) : [],
   ]) as any[];
   const account = (a: number | null) => { const x = accounts.find((y: any) => y.id === a); return x ? `${x.code} · ${x.name}` : null; };
   const last = new Map<number, any>(bought.map((x: any) => [x.item_id, x]));
@@ -117,7 +119,7 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
     contact: s.contact_person, phone: s.phone, email: s.email, address: s.address, paymentTerms: s.payment_terms, leadDays: s.lead_days,
     expenseAccountId: s.expense_account_id, payableAccountId: s.payable_account_id, expenseAccount: account(s.expense_account_id), payableAccount: account(s.payable_account_id),
     bank: money ? { details: { name: s.bank_name, branch: s.bank_branch, accountName: s.bank_account_name, accountNumber: s.bank_account_number } } : moneyRight(),
-    money: money ? { balance: r2(bills.open.reduce((t: number, x: any) => t + x.balance, 0)), overdue: r2(bills.open.filter((x: any) => x.daysLate > 0).reduce((t: number, x: any) => t + x.balance, 0)), year: r2(n(spend.year) - n(spend.later)), total: r2(n(spend.total)) } : moneyRight(),
+    money: money ? { balance: r2(bills.open.reduce((t: number, x: any) => t + x.balance, 0)), overdue: r2(bills.open.filter((x: any) => x.daysLate > 0).reduce((t: number, x: any) => t + x.balance, 0)), year: r2(n(spend.year) - n(spend.later) - credits.filter((c: any) => new Date(c.at + 3 * 3600e3).getUTCFullYear() === year).reduce((t: number, c: any) => t + c.amount, 0)), total: r2(n(spend.total) - credits.reduce((t: number, c: any) => t + c.amount, 0)), credit: r2(credits.reduce((t: number, c: any) => t + (c.status === "awaiting" ? c.expected : c.left), 0)) } : moneyRight(),
     orders: !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", MODULE_LABELS.purchasing)
       : { rows: orders.map((o: any) => ({ number: o.po_number, at: Number(o.created_at), type: o.type, status: o.done ? "completed" : o.status, amount: r2(n(o.total_amount)), received: r2(o.type === "direct" ? (o.status === "received" ? n(o.total_amount) : 0) : n(o.got)) })) },
     bills: money ? { rows: bills.all.map((x: any) => ({ number: x.number, invoice: x.invoiceNumber, date: x.invoiceDate, due: x.dueDate, status: billStatus(x), total: x.total, balance: x.balance })) } : moneyRight(),

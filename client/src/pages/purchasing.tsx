@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
+import { ReplacementNote, ReceiptStatus, ReturnDialog, ReturnsList } from "@/components/supplier-returns";
 import { PO_AWAITING, PO_CANCELLABLE, dateChanges, openChange, poHeld, poLabel, prChanges, type OrderExtra } from "@shared/orders";
 import { lateText, loanDate } from "@shared/loans";
 import { supplierStatus, supplies } from "@shared/supplier-card";
@@ -47,7 +48,7 @@ const poStatusVariant: Record<string, "default" | "secondary" | "outline" | "des
   draft: "outline", pending_review: "outline", pending_approval: "default", approved: "secondary", rejected: "destructive", partially_received: "default", received: "secondary", completed: "outline", cancelled: "destructive",
 };
 type Order = PurchaseOrder & OrderExtra;
-type Receipt = GoodsReceipt & { poNumber: string; supplierName: string };
+type Receipt = GoodsReceipt & { poNumber: string; supplierName: string; reversedBy: string | null; reversedAt: number | null; reason: string | null };
 
 function titleCase(s: string): string {
   return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -563,6 +564,7 @@ function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores
       <DialogContent className="max-h-[90vh] overflow-y-auto max-w-3xl">
         <DialogHeader><DialogTitle>Receive goods — {po.poNumber}</DialogTitle></DialogHeader>
         <div className="space-y-4">
+          <ReplacementNote order={po.poNumber} />
           <div>
             <label className="text-sm font-medium">Receiving store</label>
             <Select value={storeId} onValueChange={setStoreId}>
@@ -843,11 +845,13 @@ function GoodsReceiptsTab() {
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [act, setAct] = useState<{ g: Receipt; mode: "return" | "reverse" } | null>(null);
   const sorted = [...receipts].sort((a, b) => b.receivedAt - a.receivedAt);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="text-sm text-muted-foreground">{receipts.length} goods receipt{receipts.length === 1 ? "" : "s"}</div>
+        <ReturnDialog receipt={act?.g ?? null} mode={act?.mode ?? "return"} onClose={() => setAct(null)} />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading goods receipts…</div>
@@ -857,13 +861,13 @@ function GoodsReceiptsTab() {
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow><TableHead>GRN #</TableHead><TableHead>PO #</TableHead><TableHead>Supplier</TableHead><TableHead>Store</TableHead><TableHead>Received by</TableHead><TableHead>Date</TableHead><TableHead>Status</TableHead></TableRow>
+              <TableRow><TableHead>GRN #</TableHead><TableHead>PO #</TableHead><TableHead>Supplier</TableHead><TableHead>Store</TableHead><TableHead>Received by</TableHead><TableHead>Date</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
             </TableHeader>
             <TableBody>
               {sorted.map((g) => (
                 <Fragment key={g.id}>
                   <TableRow key={g.id} data-testid={`row-grn-${g.id}`}>
-                    <TableCell className="font-mono">
+                    <TableCell className="whitespace-nowrap font-mono">
                       <button className="underline-offset-2 hover:underline" onClick={() => setExpandedId(expandedId === g.id ? null : g.id)} data-testid={`button-expand-grn-${g.id}`}>
                         {g.grnNumber}
                       </button>
@@ -873,11 +877,15 @@ function GoodsReceiptsTab() {
                     <TableCell>{storeName(g.storeId)}</TableCell>
                     <TableCell>{g.receivedBy}</TableCell>
                     <TableCell>{new Date(g.receivedAt).toLocaleString("en-KE")}</TableCell>
-                    <TableCell><Badge variant={g.status === "cancelled" ? "outline" : "secondary"}>{titleCase(g.status)}</Badge></TableCell>
+                    <TableCell><ReceiptStatus s={g.status} />{g.reversedBy && <span className="mt-1 block max-w-48 text-xs text-muted-foreground">{g.reversedBy}: {g.reason}</span>}</TableCell>
+                    <TableCell className="text-right"><div className="flex justify-end gap-1">
+                      {(g.status === "completed" || g.status === "part") && <Button size="sm" variant="outline" onClick={() => setAct({ g, mode: "return" })} data-testid={`button-return-grn-${g.id}`}>Return</Button>}
+                      {g.status === "completed" && <Button size="sm" variant="ghost" onClick={() => setAct({ g, mode: "reverse" })} data-testid={`button-reverse-grn-${g.id}`}>Reverse</Button>}
+                    </div></TableCell>
                   </TableRow>
                   {expandedId === g.id && (
                     <TableRow>
-                      <TableCell colSpan={7} className="bg-muted/30">
+                      <TableCell colSpan={8} className="bg-muted/30">
                         <GrnLinesPreview grnId={g.id} />
                       </TableCell>
                     </TableRow>
@@ -924,7 +932,7 @@ export default function Purchasing() {
         </TabsList>
         <TabsContent value="requisitions" className="mt-4"><PurchaseRequisitionsTab canAdjust={canAdjust} /></TabsContent>
         <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={orders.some((o) => o.type === "stock" && o.daysLeft != null && o.daysLeft < 0) ? () => setPageTab("receipts") : undefined} /><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="receipts" className="mt-4 space-y-4"><LateBanner orders={orders} /><AwaitingDelivery /><GoodsReceiptsTab /></TabsContent>
+        <TabsContent value="receipts" className="mt-4 space-y-4"><LateBanner orders={orders} /><AwaitingDelivery /><ReturnsList /><GoodsReceiptsTab /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><SuppliersTab canAdjust={canAdjust} /></TabsContent>
       </Tabs>
     </div>

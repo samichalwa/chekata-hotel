@@ -5,6 +5,7 @@ import { requireModule, requireTablePermission } from "./auth";
 import { notifyModuleUsers } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
+import { settled } from "./credits";
 import { actor, askApprovers, idOf, isDate, mustDecide, nextNumber, plain, postJournal, routeTo, tellRequester } from "./payables";
 
 const V = "/api/finance/payment-vouchers";
@@ -60,8 +61,7 @@ export function registerVoucherRoutes(app: Express) {
       if (new Set(bills.map((x) => x.payable_account_id)).size > 1) throw new ShopError("These bills use different payable accounts. Pay them on separate vouchers.");
       for (const x of bills) {
         if (x.status !== "approved") throw new ShopError(`${x.bill_number} isn't approved.`, 409);
-        const [u] = await tx`SELECT COALESCE(SUM(a.amount), 0) AS used FROM supplier_bill_payments a JOIN payment_vouchers v ON v.id = a.voucher_id LEFT JOIN journal_entries j ON j.id = v.journal_entry_id WHERE a.bill_id = ${x.id} AND v.status NOT IN ('cancelled', 'rejected') AND COALESCE(j.status, 'posted') <> 'cancelled'` as any[];
-        const left = r2(n(x.total) - n(u.used));
+        const left = r2(n(x.total) - await settled(tx, x.id));
         if (asked.get(x.id)! > left + 0.001) throw new ShopError(left > 0 ? `${x.bill_number} has ${kes(left)} left to pay.` : `${x.bill_number} is already paid or on another voucher.`, 409);
       }
       const v = await insert(tx, { voucher_date: b.voucherDate, payee_name: bills[0].supplier, amount, payment_method: b.paymentMethod, payment_reference: str(b.paymentReference, 80) || null, expense_account_id: bills[0].payable_account_id, bank_account_id: Number(b.bankAccountId),

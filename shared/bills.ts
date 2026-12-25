@@ -11,10 +11,10 @@ export const BILL_FILE_MAX = 700 * 1024; // the web server refuses requests over
 export const BILL_STATUS_LABELS: Record<string, string> = {
   waiting_goods: "Held: quantity", pending_review: "Awaiting review", pending_approval: "Awaiting approval", approved: "To pay", rejected: "Rejected", cancelled: "Cancelled",
 };
-export const billStatus = (b: { status: string; paid: number; balance: number }) =>
-  b.status !== "approved" ? BILL_STATUS_LABELS[b.status] ?? b.status : b.balance < 0.01 ? "Paid" : b.paid > 0 ? "Part paid" : "To pay";
+export const billStatus = (b: { status: string; paid: number; credited?: number; balance: number }) =>
+  b.status !== "approved" ? BILL_STATUS_LABELS[b.status] ?? b.status : b.balance < 0.01 ? "Paid" : b.paid + (b.credited ?? 0) > 0 ? "Part paid" : "To pay";
 
-export type PoLine = { id: number; description: string; unit: string | null; ordered: number; price: number; received: number; receivedValue: number; billed: number };
+export type PoLine = { id: number; description: string; unit: string | null; ordered: number; price: number; received: number; receivedValue: number; billed: number; /** Went back to the supplier before it was billed, so an invoice may still charge for it. */ extra?: number };
 export type BillLineInput = { poLineId: number | null; accountId: number | null; description: string; quantity: number; unitPrice: number; vatable: boolean };
 
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -56,7 +56,9 @@ export function matchBill(b: { lines: BillLineInput[]; vat: number; includesVat:
     if (!p) { if (po) m.holds.push(`${l.description || "Extra line"}: not on the purchase order.`); return; }
     const unit = p.unit ? ` ${p.unit}` : "", before = p.billed > 0 ? `, ${q(p.billed)} already billed` : "";
     if (l.quantity + p.billed > p.ordered + 0.0001) m.quantity.push(`${p.description}: billed for ${q(l.quantity)}${unit}, but ${q(p.ordered)} ordered${before}.`);
-    else if (l.quantity + p.billed > p.received + 0.0001) m.quantity.push(`${p.description}: billed for ${q(l.quantity)}${unit}, but ${q(p.received)} received${before}.`);
+    else if (l.quantity + p.billed > p.received + (p.extra ?? 0) + 0.0001) m.quantity.push(`${p.description}: billed for ${q(l.quantity)}${unit}, but ${q(p.received)} received${before}.`);
+    const back = Math.min(l.quantity, l.quantity + p.billed - p.received);
+    if (back > 0.0001 && back <= (p.extra ?? 0) + 0.0001) m.notes.push(`${p.description}: ${q(back)}${unit} went back to the supplier. A credit note of ${money((amounts[i].gross * back) / l.quantity)} will be asked for.`);
     const price = (s.poPricesIncludeVat ? amounts[i].gross : amounts[i].net) / l.quantity;
     if (price > p.price * (1 + s.priceTolerance / 100) + 0.005) m.holds.push(`${p.description}: price ${money(price)} is ${p.price > 0 ? `${r2((price / p.price - 1) * 100)}% ` : ""}above the order price of ${money(p.price)}.`);
     else if (price < p.price - 0.005) m.notes.push(`${p.description}: price ${money(price)} is below the order price of ${money(p.price)}.`);

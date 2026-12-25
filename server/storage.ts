@@ -1074,6 +1074,18 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bill_payments (id SERIAL PRIMARY KEY, voucher_id INTEGER NOT NULL, bill_id INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS bill_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_bills_invoice ON supplier_bills (supplier_id, invoice_key) WHERE status NOT IN ('rejected', 'cancelled')`);
+  // Returns to suppliers (returns.ts) and their credit notes (credits.ts)
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_returns (id SERIAL PRIMARY KEY, return_number TEXT NOT NULL UNIQUE, grn_id INTEGER NOT NULL, po_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, store_id INTEGER NOT NULL, replace INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, status TEXT NOT NULL,
+    created_by TEXT NOT NULL, created_at BIGINT NOT NULL, journal_entry_id INTEGER, cancelled_by TEXT, cancelled_at BIGINT, cancel_reason TEXT, reversal_journal_id INTEGER)`);
+  // value: what we owed for these goods. billed: they were on an approved bill. replaced: come in since. short: never will be.
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_return_lines (id SERIAL PRIMARY KEY, return_id INTEGER NOT NULL, grn_line_id INTEGER NOT NULL, po_line_id INTEGER NOT NULL, item_id INTEGER NOT NULL, quantity DOUBLE PRECISION NOT NULL, billed INTEGER NOT NULL DEFAULT 0, unit_cost DOUBLE PRECISION NOT NULL, value DOUBLE PRECISION NOT NULL, replaced DOUBLE PRECISION NOT NULL DEFAULT 0, short DOUBLE PRECISION NOT NULL DEFAULT 0)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_credits (id SERIAL PRIMARY KEY, credit_number TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL, po_id INTEGER NOT NULL, return_id INTEGER, bill_id INTEGER, payable_account_id INTEGER NOT NULL, expected DOUBLE PRECISION NOT NULL, amount DOUBLE PRECISION NOT NULL, status TEXT NOT NULL,
+    note_number TEXT, note_date TEXT, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, recorded_by TEXT, recorded_at BIGINT, journal_entry_id INTEGER, reversal_journal_id INTEGER)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_credit_lines (id SERIAL PRIMARY KEY, credit_id INTEGER NOT NULL, return_line_id INTEGER, po_line_id INTEGER NOT NULL, quantity DOUBLE PRECISION NOT NULL, cleared_value DOUBLE PRECISION NOT NULL DEFAULT 0, amount DOUBLE PRECISION NOT NULL, vat DOUBLE PRECISION NOT NULL DEFAULT 0)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_credit_uses (id SERIAL PRIMARY KEY, credit_id INTEGER NOT NULL, kind TEXT NOT NULL, bill_id INTEGER, bank_account_id INTEGER, amount DOUBLE PRECISION NOT NULL, use_date TEXT NOT NULL, reference TEXT, journal_entry_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, cancelled_by TEXT, cancelled_at BIGINT)`);
+  for (const [t, c] of [["purchase_order_lines", "po_id"], ["goods_receipt_lines", "grn_id"], ["goods_receipt_lines", "po_line_id"], ["goods_receipts", "po_id"], ["supplier_returns", "grn_id"], ["supplier_returns", "po_id"], ["supplier_return_lines", "return_id"], ["supplier_return_lines", "po_line_id"], ["supplier_return_lines", "grn_line_id"], ["supplier_credits", "supplier_id"], ["supplier_credit_lines", "credit_id"], ["supplier_credit_lines", "po_line_id"], ["supplier_credit_uses", "credit_id"], ["supplier_credit_uses", "bill_id"]]) await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c} ON ${t} (${c})`);
+  for (const [c, t] of [["reversed_by", "TEXT"], ["reversed_at", "BIGINT"], ["reverse_reason", "TEXT"], ["reversal_journal_id", "INTEGER"]]) await ensureColumn("goods_receipts", c, t);
+  await ensureColumn("goods_receipt_lines", "replaces", "INTEGER"); // the return line these goods replaced
   for (const [t, c] of [["supplier_bills", "po_id"], ["supplier_bill_lines", "bill_id"], ["supplier_bill_lines", "po_line_id"], ["supplier_bill_payments", "bill_id"]]) await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c} ON ${t} (${c})`);
   // Supplier card (supplier-card.ts)
   for (const [c, t] of [["code", "TEXT"], ["supplier_type", "TEXT NOT NULL DEFAULT 'both'"], ["category", "TEXT"], ["status", "TEXT"], ["registration_number", "TEXT"], ["address", "TEXT"], ["kra_pin", "TEXT"], ["bank_name", "TEXT"], ["bank_branch", "TEXT"], ["bank_account_name", "TEXT"], ["bank_account_number", "TEXT"],
@@ -1792,6 +1804,8 @@ CREATE TABLE IF NOT EXISTS notifications (
       { key: "goods_receipt", prefix: "GRN" },
       { key: "supplier_bill", prefix: "BILL" },
       { key: "picking_slip", prefix: "PS" },
+      { key: "supplier_return", prefix: "RTS" },
+      { key: "supplier_credit", prefix: "SCN" },
     ];
     for (const seq of seqDefaults) {
       await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES (${seq.key}, ${seq.prefix}, 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
@@ -3785,6 +3799,8 @@ export class DatabaseStorage implements IStorage {
       if (bad) throw new Error(`"${bad.description}" isn't a stock item. Choose the item.`);
       const bills = await tx.execute(dsql`SELECT bill_number FROM supplier_bills WHERE po_id = ${po.id} AND status NOT IN ('cancelled', 'rejected') ORDER BY id LIMIT 1`) as any;
       const bill = (bills.rows ?? bills)[0];
+      const [came] = await tx.select().from(goodsReceipts).where(eq(goodsReceipts.poId, po.id)).limit(1);
+      if (came) throw new Error(`${pr.prNumber} can't be changed: ${came.grnNumber} was recorded on its order ${po.poNumber}. Cancel the order and raise a new requisition.`);
       if (bill) throw new Error(`${bill.bill_number} is recorded against ${po.poNumber}. Cancel the bill first.`);
       const old = await tx.select().from(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id)).orderBy(purchaseRequisitionLines.id);
       const show = (l: any) => `${l.description}: ${l.quantity}${l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ""} at KES ${Number(l.estimatedUnitCost ?? 0).toLocaleString("en-KE")}`;
@@ -3936,9 +3952,20 @@ export class DatabaseStorage implements IStorage {
         if (recvLine.quantityReceived > remaining + 0.0001) {
           throw new Error(`Cannot receive ${recvLine.quantityReceived} against line ${recvLine.poLineId} — only ${remaining} remaining`);
         }
-        await tx.insert(goodsReceiptLines).values({
-          grnId: grnRow.id, poLineId: poLine.id, itemId: poLine.itemId, quantityReceived: recvLine.quantityReceived, unitCost: recvLine.unitCost,
-        });
+        // Goods that replace a return come in first, at the cost the returned ones went out at. The rest come in at the cost entered.
+        const owed = await tx.execute(dsql`SELECT l.id, l.quantity, l.value, l.quantity - l.replaced - l.short AS rest FROM supplier_return_lines l JOIN supplier_returns r ON r.id = l.return_id
+          WHERE l.po_line_id = ${poLine.id} AND r.status = 'posted' AND r.replace = 1 AND l.quantity - l.replaced - l.short > 0.0001 ORDER BY l.id FOR UPDATE OF l`) as any;
+        const parts: { quantity: number; unitCost: number; replaces: number | null }[] = [];
+        let left = recvLine.quantityReceived;
+        for (const o of (owed.rows ?? owed) as any[]) {
+          if (left <= 0.0001) break;
+          const quantity = Math.min(left, Number(o.rest));
+          parts.push({ quantity, unitCost: Number(o.value) / Number(o.quantity), replaces: o.id });
+          await tx.execute(dsql`UPDATE supplier_return_lines SET replaced = replaced + ${quantity} WHERE id = ${o.id}`);
+          left -= quantity;
+        }
+        if (left > 0.0001) parts.push({ quantity: left, unitCost: recvLine.unitCost, replaces: null });
+        for (const p of parts) await tx.insert(goodsReceiptLines).values({ grnId: grnRow.id, poLineId: poLine.id, itemId: poLine.itemId, quantityReceived: p.quantity, unitCost: p.unitCost, replaces: p.replaces });
         await tx.update(purchaseOrderLines).set({ quantityReceived: poLine.quantityReceived + recvLine.quantityReceived }).where(eq(purchaseOrderLines.id, poLine.id));
 
         const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, poLine.itemId));
@@ -3947,18 +3974,17 @@ export class DatabaseStorage implements IStorage {
         if (!stockAccount) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card, then receive the goods.`);
 
         const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, poLine.itemId), eq(stockLedger.storeId, data.storeId)));
-        const currentBalance = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
-        const balanceAfter = currentBalance + recvLine.quantityReceived;
-        await tx.insert(stockLedger).values({
+        let balanceAfter = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
+        for (const p of parts) await tx.insert(stockLedger).values({
           itemId: poLine.itemId, storeId: data.storeId, transactionType: "goods_receipt",
-          quantity: recvLine.quantityReceived, direction: "in", unitCost: recvLine.unitCost,
-          referenceType: "goods_receipt", referenceId: grnRow.id, balanceAfter,
+          quantity: p.quantity, direction: "in", unitCost: p.unitCost,
+          referenceType: "goods_receipt", referenceId: grnRow.id, balanceAfter: (balanceAfter += p.quantity),
           notes: data.notes, createdBy: data.receivedBy, createdAt: Date.now(),
         } as InsertStockLedger);
 
-        await tx.update(inventoryItems).set({ lastUnitCost: recvLine.unitCost }).where(eq(inventoryItems.id, poLine.itemId));
+        await tx.update(inventoryItems).set({ lastUnitCost: parts[parts.length - 1].unitCost }).where(eq(inventoryItems.id, poLine.itemId));
 
-        const lineValue = recvLine.quantityReceived * recvLine.unitCost;
+        const lineValue = parts.reduce((s, p) => s + p.quantity * p.unitCost, 0);
         totalValue += lineValue;
         const existingAssetLine = lines.find((l) => l.accountId === stockAccount);
         if (existingAssetLine) existingAssetLine.debit += lineValue;

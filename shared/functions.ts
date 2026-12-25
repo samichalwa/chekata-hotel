@@ -74,7 +74,8 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
   purchasing: [
     { id: "requisitions", title: "Purchase requisitions", url: "/purchasing", tabs: ["requisitions"], read: ["/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/requisitions/**"] },
     { id: "orders", title: "Purchase orders", url: "/purchasing/orders", tabs: ["orders"], read: ["/api/purchasing/orders/**", "/api/purchasing/requisitions/**", "/api/purchasing/suppliers", "/api/purchasing/order-accounts", "/api/purchasing/gl-accounts", "/api/inventory/items", "/api/inventory/stores", "/api/inventory/stock-balances"], write: ["/api/purchasing/orders/**"] },
-    { id: "receipts", title: "Goods receipts", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/orders/**", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"], write: ["/api/purchasing/orders/*/receive"] },
+    { id: "receipts", title: "Goods receipts", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/returns/**", "/api/purchasing/orders/**", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"], write: ["/api/purchasing/orders/*/receive"] },
+    { id: "returns", title: "Return to supplier", url: "/purchasing/receipts", tabs: ["receipts"], read: ["/api/purchasing/goods-receipts/**", "/api/purchasing/returns/**", "/api/purchasing/orders", "/api/purchasing/suppliers", "/api/inventory/items", "/api/inventory/stores"], write: ["/api/purchasing/returns/**", "/api/purchasing/goods-receipts/*/return", "/api/purchasing/goods-receipts/*/reverse"] },
     { id: "suppliers", title: "Suppliers", url: "/purchasing/suppliers", tabs: ["suppliers"], read: ["/api/purchasing/suppliers/**"], write: ["/api/purchasing/suppliers/**"] },
   ],
   inventory: [
@@ -87,7 +88,7 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
   ],
   "finance-daily": [
     { id: "receipts", title: "Receipts to post", url: "/finance-daily", tabs: ["receipts"], read: ["/api/finance/receipt-posting/pending", "/api/finance/bank-accounts", "/api/finance/accounts"], write: ["/api/finance/receipt-posting/**"] },
-    { id: "bills", title: "Supplier bills", url: "/finance-daily/bills", tabs: ["bills"], read: ["/api/finance/supplier-bills/**"], write: ["/api/finance/supplier-bills/**"] },
+    { id: "bills", title: "Supplier bills", url: "/finance-daily/bills", tabs: ["bills"], read: ["/api/finance/supplier-bills/**", "/api/finance/supplier-credits/**", "/api/finance/bank-accounts"], write: ["/api/finance/supplier-bills/**", "/api/finance/supplier-credits/**"] },
     { id: "vouchers", title: "Payment vouchers", url: "/finance-daily/vouchers", tabs: ["vouchers"], read: ["/api/finance/payment-vouchers", "/api/finance/bank-accounts", "/api/finance/accounts", "/api/finance/periods"], write: ["/api/finance/payment-vouchers/**"] },
     { id: "journal", title: "Journal entries", url: "/finance-daily/journal", tabs: ["journal"], read: ["/api/finance/journal-entries/**", "/api/finance/accounts", "/api/finance/periods"], write: ["/api/finance/journal-entries/**"] },
   ],

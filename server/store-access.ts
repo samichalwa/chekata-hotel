@@ -49,7 +49,10 @@ export function registerStoreAccess(app: Express) {
   app.get("/api/inventory/stock-ledger", guard((req) => req.query.storeId));
   app.post("/api/inventory/stock-adjustments", guard(sent));
   app.post("/api/purchasing/orders/:id/receive", guard(sent));
-  app.get("/api/purchasing/goods-receipts/:id/lines", guard(async (req) => (await sql`SELECT store_id FROM goods_receipts WHERE id = ${Number(req.params.id) || 0}`)[0]?.store_id));
+  const ret: Find = async (req) => (await sql`SELECT store_id FROM supplier_returns WHERE id = ${Number(req.params.id) || 0}`)[0]?.store_id;
+  app.all("/api/purchasing/returns/:id", guard(ret));
+  app.all("/api/purchasing/returns/:id/:action", guard(ret));
+  app.all("/api/purchasing/goods-receipts/:id/:action", guard(async (req) => (await sql`SELECT store_id FROM goods_receipts WHERE id = ${Number(req.params.id) || 0}`)[0]?.store_id));
   app.post("/api/internal-requisitions", guard(sent));
   app.all("/api/internal-requisitions/:id", guard(requisition, sent));
   app.all("/api/internal-requisitions/:id/:action", guard(requisition));

@@ -18,13 +18,14 @@ import { formatDate } from "@/lib/format";
 import { apiRequest, authedFetch, queryClient } from "@/lib/queryClient";
 import { BILL_FILE_MAX, addDaysIso, billStatus, matchBill, termDays, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
 import type { BankAccount } from "@shared/schema";
+import { CreditNotes, CreditOffer } from "@/components/supplier-credits";
 
 const API = "/api/finance/supplier-bills", PV = "/api/finance/payment-vouchers";
 type Bill = { id: number; number: string; supplierId: number; supplier: string; poId: number | null; poNumber: string | null; invoiceNumber: string; invoiceDate: string; dueDate: string; includesVat: boolean; vat: number; claimVat: boolean; total: number; status: string; reasons: string[]; matchNotes: string[];
-  requestedBy: string; reviewedBy: string | null; approvedBy: string | null; rejectedReason: string | null; cancelReason: string | null; notes: string | null; file: string | null; payableAccountId: number; paid: number; pending: number; balance: number; toPay: number; daysLate: number };
+  requestedBy: string; reviewedBy: string | null; approvedBy: string | null; rejectedReason: string | null; cancelReason: string | null; notes: string | null; file: string | null; payableAccountId: number; paid: number; credited: number; pending: number; balance: number; toPay: number; daysLate: number };
 type Line = BillLineInput & { id: number; amount: number; account: string | null; order: { ordered: number; received: number; billed: number; price: number; unit: string | null } | null };
-type Full = Bill & { journal: string | null; mayDecide: boolean; lines: Line[]; payments: { id: number; number: string; date: string; status: string; reference: string | null; amount: number }[] };
-type Summary = { owed: number; openCount: number; overdue: number; overdueCount: number; held: number };
+type Full = Bill & { journal: string | null; mayDecide: boolean; lines: Line[]; payments: { id: number; number: string; date: string; status: string; reference: string | null; amount: number }[]; credits: { id: number; number: string; note: string | null; date: string; amount: number }[] };
+type Summary = { credits: number; creditsValue: number; toUse: number; owed: number; openCount: number; overdue: number; overdueCount: number; held: number };
 type Options = { suppliers: { id: number; name: string; paymentTerms: string | null; expenseAccountId: number | null }[]; accounts: { id: number; code: string; name: string }[]; orders: { id: number; number: string; supplierId: number; supplier: string; total: number }[]; settings: BillSettings };
 type Order = { id: number; number: string; supplier: string; terms: string | null; account: string | null; lines: (PoLine & { account: string | null })[] };
 type Choice = { id: number; code: string; name: string; type: string; on: boolean };
@@ -35,7 +36,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/N
 const box = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 export const PAY_METHODS: Record<string, string> = { bank_transfer: "Bank transfer", mpesa: "M-Pesa", cheque: "Cheque", cash: "Cash", card: "Card" };
 /** Bills, vouchers, approvals and the dashboard all change together. */
-export const refreshPayables = () => queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(finance|director|notifications|purchasing\/orders)/.test(String(q.queryKey[0])) });
+export const refreshPayables = () => queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(finance|director|notifications|purchasing\/(orders|goods-receipts|returns|suppliers))/.test(String(q.queryKey[0])) });
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function StatusBadge({ b }: { b: Bill }) {
@@ -48,7 +49,7 @@ type View = keyof typeof VIEWS;
 
 export function SupplierBillsTab() {
   const { data: user } = useCurrentUser();
-  const [screen, setScreen] = useState<"bills" | "owed" | "unbilled">("bills");
+  const [screen, setScreen] = useState<"bills" | "owed" | "unbilled" | "credits">("bills");
   const [view, setView] = useState<View>("open"), [typed, setTyped] = useState(""), [q, setQ] = useState("");
   const [open, setOpen] = useState<number | null>(null), [form, setForm] = useState<{ bill?: Full; poId?: number } | null>(null), [pay, setPay] = useState<{ supplierId: number; supplier: string; billId?: number } | null>(null), [setup, setSetup] = useState(false);
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(t); }, [typed]);
@@ -64,18 +65,23 @@ export function SupplierBillsTab() {
           {s.overdueCount > 0 && <Button size="sm" variant="destructive" onClick={() => show("overdue")} data-testid="button-show-overdue-bills">Show overdue</Button>}
           {s.held > 0 && <Button size="sm" variant="outline" onClick={() => show("held")} data-testid="button-show-held-bills">Show held</Button>}
         </div>)}
+      {s && s.credits > 0 && screen !== "credits" && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-600/60 bg-amber-500/15 px-4 py-3 text-sm" data-testid="banner-credits">
+          <span className="min-w-0 flex-1 basis-40 font-medium">{plural(s.credits, "credit note")} to get from suppliers, {kes(s.creditsValue)}.</span>
+          <Button size="sm" variant="outline" onClick={() => setScreen("credits")} data-testid="button-show-credits">Show credit notes</Button>
+        </div>)}
       <div className="grid grid-cols-2 gap-3 sm:max-w-2xl sm:gap-4">
         <StatCard label="Owed to suppliers" value={s ? kes(s.owed) : "—"} hint={s ? plural(s.openCount, "bill") : undefined} icon={Wallet} accent="warning" testId="stat-bills-owed" />
         <StatCard label="Overdue" value={s ? kes(s.overdue) : "—"} hint={s ? plural(s.overdueCount, "bill") : undefined} icon={Clock} accent="warning" testId="stat-bills-overdue" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {([["bills", "Bills"], ["owed", "Owed by supplier"], ["unbilled", "Received, not billed"]] as const).map(([k, l]) => <Button key={k} size="sm" variant={screen === k ? "default" : "outline"} aria-pressed={screen === k} onClick={() => setScreen(k)} data-testid={`button-screen-${k}`}>{l}</Button>)}
+        {([["bills", "Bills"], ["owed", "Owed by supplier"], ["unbilled", "Received, not billed"], ["credits", "Credit notes"]] as const).map(([k, l]) => <Button key={k} size="sm" variant={screen === k ? "default" : "outline"} aria-pressed={screen === k} onClick={() => setScreen(k)} data-testid={`button-screen-${k}`}>{l}</Button>)}
         <div className="flex gap-2 sm:ml-auto">
           {!!user?.isAdmin && <Button size="sm" variant="outline" onClick={() => setSetup(true)} data-testid="button-bill-settings"><Settings className="mr-1 h-4 w-4" />Bill settings</Button>}
           <Button size="sm" onClick={() => setForm({})} data-testid="button-record-bill"><Plus className="mr-1 h-4 w-4" />Record bill</Button>
         </div>
       </div>
-      {screen === "owed" ? <Owed onPay={(supplierId, supplier) => setPay({ supplierId, supplier })} /> : screen === "unbilled" ? <Unbilled onBill={(poId) => setForm({ poId })} /> : (
+      {screen === "owed" ? <Owed onPay={(supplierId, supplier) => setPay({ supplierId, supplier })} /> : screen === "unbilled" ? <Unbilled onBill={(poId) => setForm({ poId })} /> : screen === "credits" ? <CreditNotes /> : (
         <Card>
           <div className="flex flex-wrap items-center gap-2 border-b border-card-border p-3">
             <Input className="h-9 w-full sm:w-64" placeholder="Supplier, invoice, bill or PO number" aria-label="Search bills" value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="input-bill-search" />
@@ -114,7 +120,7 @@ function BillDialog({ id, onClose, onEdit, onPay }: { id: number; onClose: () =>
     catch (e) { toast({ title: "Couldn't open the copy", description: errText(e), variant: "destructive" }); }
   };
   if (!b) return <Dialog open onOpenChange={onClose}><DialogContent><DialogHeader><DialogTitle>Supplier bill</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">{error ? errText(error) : "Loading…"}</p></DialogContent></Dialog>;
-  const facts: [string, string][] = [["Invoice", b.invoiceNumber], ["Invoice date", formatDate(b.invoiceDate)], ["Due", formatDate(b.dueDate)], ["Order", b.poNumber ?? "None"], ["Total", kes(b.total)], ["VAT", b.vat ? `${kes(b.vat)}${b.claimVat ? ", claimed" : ""}` : "None"], ["Paid", kes(b.paid)], ["Left to pay", kes(b.status === "approved" ? b.balance : b.total)]];
+  const facts: [string, string][] = [["Invoice", b.invoiceNumber], ["Invoice date", formatDate(b.invoiceDate)], ["Due", formatDate(b.dueDate)], ["Order", b.poNumber ?? "None"], ["Total", kes(b.total)], ["VAT", b.vat ? `${kes(b.vat)}${b.claimVat ? ", claimed" : ""}` : "None"], ["Paid", kes(b.paid)], ...(b.credited > 0 ? [["Credit used", kes(b.credited)] as [string, string]] : []), ["Left to pay", kes(b.status === "approved" ? b.balance : b.total)]];
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-2xl" data-testid="dialog-bill">
@@ -134,12 +140,12 @@ function BillDialog({ id, onClose, onEdit, onPay }: { id: number; onClose: () =>
             {l.order ? <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-5">{([["Ordered", num(l.order.ordered)], ["Received", num(l.order.received)], ["On this bill", num(l.quantity)], ["On other bills", num(l.order.billed)], ["Price, order / bill", `${num(l.order.price)} / ${num(l.unitPrice)}`]] as const).map(([k, v]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="tabular-nums">{v}</dd></div>)}{l.account && <div className="col-span-full"><dt className="inline text-muted-foreground">Account </dt><dd className="inline">{l.account}</dd></div>}</dl>
               : <p className="text-xs text-muted-foreground">{num(l.quantity)} × {num(l.unitPrice)}{l.account ? ` · ${l.account}` : ""}</p>}
           </li>))}{b.matchNotes.map((m) => <li key={m} className="px-3 py-2 text-xs text-muted-foreground">{m}</li>)}</ul>}
-        {part === "payments" && (b.payments.length ? <ul className="divide-y divide-border rounded-md border border-border">{b.payments.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><span className="min-w-0"><span className="block font-medium">{p.number}</span><span className="block break-words text-xs text-muted-foreground">{formatDate(p.date)} · {p.status.replace(/_/g, " ")}{p.reference ? ` · ${p.reference}` : ""}</span></span><span className="shrink-0 tabular-nums">{kes(p.amount)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No payments yet.</p>)}
+        {part === "payments" && (b.payments.length + b.credits.length ? <ul className="divide-y divide-border rounded-md border border-border">{b.credits.map((c) => <li key={`c${c.id}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><span className="min-w-0"><span className="block font-medium">Credit note {c.note}</span><span className="block text-xs text-muted-foreground">{formatDate(c.date)} · {c.number}</span></span><span className="shrink-0 tabular-nums">{kes(c.amount)}</span></li>)}{b.payments.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><span className="min-w-0"><span className="block font-medium">{p.number}</span><span className="block break-words text-xs text-muted-foreground">{formatDate(p.date)} · {p.status.replace(/_/g, " ")}{p.reference ? ` · ${p.reference}` : ""}</span></span><span className="shrink-0 tabular-nums">{kes(p.amount)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No payments yet.</p>)}
         {ask && <div className="space-y-2 rounded-md border border-border p-3"><Label htmlFor="bill-reason">Reason</Label><Textarea id="bill-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-bill-reason" />
           <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setAsk(null)}>Back</Button><Button size="sm" variant="destructive" disabled={!reason.trim() || act.isPending} onClick={() => act.mutate(ask)} data-testid="button-confirm-bill-reason">{ask === "reject" ? "Reject bill" : "Cancel bill"}</Button></div></div>}
         {!ask && <div className="flex flex-wrap justify-end gap-2">
           {b.file && <Button size="sm" variant="outline" className="mr-auto" onClick={copy} data-testid="button-bill-copy"><Paperclip className="mr-1 h-4 w-4" />Invoice copy</Button>}
-          {b.status !== "cancelled" && b.paid + b.pending < 0.01 && <Button size="sm" variant="ghost" onClick={() => setAsk("cancel")} data-testid="button-cancel-bill">Cancel bill</Button>}
+          {b.status !== "cancelled" && b.paid + b.pending + b.credited < 0.01 && <Button size="sm" variant="ghost" onClick={() => setAsk("cancel")} data-testid="button-cancel-bill">Cancel bill</Button>}
           {b.status !== "cancelled" && b.status !== "approved" && <Button size="sm" variant="outline" onClick={() => onEdit(b)} data-testid="button-edit-bill">Edit</Button>}
           {b.mayDecide && <Button size="sm" variant="outline" onClick={() => setAsk("reject")} data-testid="button-reject-bill">Reject</Button>}
           {b.mayDecide && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate(b.status === "pending_review" ? "review" : "approve")} data-testid="button-approve-bill">{b.status === "pending_review" ? "Mark reviewed" : "Approve"}</Button>}
@@ -282,7 +288,8 @@ function PayDialog({ supplierId, supplier, billId, onClose }: { supplierId: numb
     <Dialog open onOpenChange={onClose}><DialogContent className="max-w-xl" data-testid="dialog-pay-bills">
       <DialogHeader><DialogTitle className="pr-6 text-left">Pay {supplier}</DialogTitle><DialogDescription className="text-left">Makes one payment voucher and sends it for approval.</DialogDescription></DialogHeader>
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !rows.length ? <p className="text-sm text-muted-foreground">Nothing left to pay.</p> : <>
-        <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-md border border-border">{rows.map((b) => (
+        <CreditOffer supplierId={supplierId} bill={picked[0] ?? first} onUsed={() => { setAmounts({}); setReady(false); }} />
+        <ul className="max-h-44 sm:max-h-60 divide-y divide-border overflow-y-auto rounded-md border border-border">{rows.map((b) => (
           <li key={b.id} className="flex items-center gap-3 px-3 py-2 text-sm"><Checkbox aria-label={`Pay ${b.number}`} checked={amounts[b.id] !== undefined} onCheckedChange={(v) => setAmounts(({ [b.id]: _, ...x }) => (v ? { ...x, [b.id]: String(b.toPay) } : x))} data-testid={`checkbox-pay-${b.id}`} />
             <span className="min-w-0 flex-1"><span className="block break-words font-medium">Invoice {b.invoiceNumber}</span><span className="block text-xs text-muted-foreground">Due {formatDate(b.dueDate)}, {kes(b.toPay)} left</span></span>
             <Input type="number" min={0} max={b.toPay} step="0.01" className="h-9 w-28 shrink-0 text-right" aria-label={`Amount for ${b.invoiceNumber}`} disabled={amounts[b.id] === undefined} value={amounts[b.id] ?? ""} onChange={(e) => setAmounts((x) => ({ ...x, [b.id]: e.target.value }))} data-testid={`input-pay-${b.id}`} /></li>))}</ul>
@@ -299,18 +306,19 @@ function PayDialog({ supplierId, supplier, billId, onClose }: { supplierId: numb
 }
 
 // ---------- owed by supplier, statement, received not billed ----------
-type Age = { supplierId: number; supplier: string; notDue: number; d30: number; d60: number; d90: number; over: number; total: number; toPay: number };
+type Age = { supplierId: number; supplier: string; notDue: number; d30: number; d60: number; d90: number; over: number; total: number; toPay: number; credit: number };
 const AGES = [["notDue", "Not due"], ["d30", "1–30 days"], ["d60", "31–60 days"], ["d90", "61–90 days"], ["over", "Over 90 days"]] as const;
 function Owed({ onPay }: { onPay: (id: number, name: string) => void }) {
   const { data = [], isLoading, error } = useQuery<Age[]>({ queryKey: [`${API}/ageing`], refetchOnMount: "always" }), [one, setOne] = useState<number | null>(null);
   if (one !== null) return <Statement id={one} onBack={() => setOne(null)} />;
   if (error || isLoading || !data.length) return <Card className="p-6 text-center text-sm text-muted-foreground">{error ? errText(error) : isLoading ? "Loading…" : "Nothing is owed to suppliers."}</Card>;
-  const all = data.reduce((t, a) => ({ ...t, ...Object.fromEntries([...AGES.map(([k]) => k), "total" as const].map((k) => [k, t[k] + a[k]])) }), { supplierId: 0, supplier: "All suppliers", notDue: 0, d30: 0, d60: 0, d90: 0, over: 0, total: 0, toPay: 0 } as Age);
+  const all = data.reduce((t, a) => ({ ...t, ...Object.fromEntries([...AGES.map(([k]) => k), "total" as const, "credit" as const].map((k) => [k, t[k] + a[k]])) }), { supplierId: 0, supplier: "All suppliers", notDue: 0, d30: 0, d60: 0, d90: 0, over: 0, total: 0, toPay: 0, credit: 0 } as Age);
   return <Card className="divide-y divide-card-border">{[...data, ...(data.length > 1 ? [all] : [])].map((a) => (
     <div key={a.supplierId} className="space-y-2 px-4 py-3" data-testid={`row-owed-${a.supplierId}`}>
       <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 basis-40 break-words font-medium">{a.supplier}</span><span className="font-semibold tabular-nums">{kes(a.total)}</span>
         {a.supplierId > 0 && <><Button size="sm" variant="outline" onClick={() => setOne(a.supplierId)} data-testid={`button-statement-${a.supplierId}`}>Statement</Button><Button size="sm" disabled={a.toPay < 0.01} onClick={() => onPay(a.supplierId, a.supplier)} data-testid={`button-pay-supplier-${a.supplierId}`}>Pay</Button></>}</div>
       <dl className="grid grid-cols-3 gap-x-3 gap-y-1 text-xs sm:grid-cols-5">{AGES.map(([k, l]) => <div key={k}><dt className="text-muted-foreground">{l}</dt><dd className={`tabular-nums ${k !== "notDue" && a[k] > 0 ? "font-medium text-destructive" : ""}`}>{num(a[k])}</dd></div>)}</dl>
+      {a.credit > 0 && <p className="text-xs">Credit notes to use: <span className="font-medium tabular-nums">{kes(a.credit)}</span></p>}
     </div>))}</Card>;
 }
 function Statement({ id, onBack }: { id: number; onBack: () => void }) {

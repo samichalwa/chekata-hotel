@@ -140,7 +140,7 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
     sql`SELECT store_id, SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END) AS q FROM stock_ledger WHERE item_id = ${id} AND store_id IN ${sql(ids)} GROUP BY store_id`,
     sql`SELECT id, price, barcode, active FROM shop_products WHERE inventory_item_id = ${id}`,
     sql`SELECT g.grn_number, g.received_at, g.store_id, g.received_by, l.quantity_received AS q, l.unit_cost, o.po_number, s.name AS supplier FROM goods_receipt_lines l JOIN goods_receipts g ON g.id = l.grn_id
-      LEFT JOIN purchase_orders o ON o.id = g.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} AND g.status <> 'cancelled' AND g.store_id IN ${sql(ids)} ORDER BY g.received_at DESC, l.id DESC LIMIT ${CARD_ROWS}`,
+      LEFT JOIN purchase_orders o ON o.id = g.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} AND g.status NOT IN ('cancelled', 'reversed') AND g.store_id IN ${sql(ids)} ORDER BY g.received_at DESC, l.id DESC LIMIT ${CARD_ROWS}`,
     sql`SELECT COALESCE(SUM(GREATEST(l.quantity - l.quantity_received, 0)), 0) AS q FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id WHERE l.item_id = ${id} AND o.type = 'stock' AND o.status IN ${sql(OPEN_PO)}`,
     sql`SELECT o.order_no, o.sold_at, o.voided_at, o.customer_name, o.room_name, l.store_id, l.quantity, l.unit_price, l.amount, l.unit_cost, l.unit FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
       WHERE l.inventory_item_id = ${id} AND o.sold_at IS NOT NULL AND l.store_id IN ${sql(ids)} ORDER BY o.sold_at DESC, l.id DESC LIMIT ${CARD_ROWS}`,
