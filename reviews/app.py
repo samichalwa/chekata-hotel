@@ -135,7 +135,7 @@ def when(ts): return datetime.fromtimestamp(ts, EAT).strftime("%d %b %Y, %H:%M")
 def stars(n): return f'<span class="st" role="img" aria-label="{n} out of 5">{"★" * n}<i>{"★" * (5 - n)}</i></span>'
 
 # The watermark sits over the page like in the hotel app, stays in view while scrolling and never blocks a tap. clip-path keeps it off the photo.
-CSS = """.body,main{clip-path:inset(0)}.body::after,main::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:url(/watermark.webp) center 55%/min(62vw,300px) auto no-repeat;opacity:.09}@media print{.body::after,main::after{display:none}}
+CSS = """.body,main{clip-path:inset(0)}.body::after,main::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:url(/watermark.webp) center 55%/min(62vw,300px) auto no-repeat;opacity:.09}.body:not(:has(textarea)){position:relative}.body:not(:has(textarea))::after{position:absolute;background-position:center;background-size:auto min(94%,260px)}@media print{.body::after,main::after{display:none}}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#16120e radial-gradient(ellipse at top,#3a2c1d 0%,#16120e 70%) no-repeat;color:#2a2118;padding:16px;font-size:15px;line-height:1.4}
 .card{background:#fbf7f1;border-radius:18px;overflow:hidden;max-width:420px;margin:0 auto;box-shadow:0 12px 40px rgba(0,0,0,.45)}
