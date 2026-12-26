@@ -114,15 +114,10 @@ export default function Reports() {
 
   const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue + shopRevenue;
 
-  const periodMonths = useMemo(() => {
-    if (!fromDate || !toDate) return 1;
-    const days = (new Date(toDate).getTime() - new Date(fromDate).getTime()) / 86400000 + 1;
-    return Math.max(1, Math.round(days / 30));
-  }, [fromDate, toDate]);
-
   const activeStaff = useMemo(() => staff.filter((s) => s.status === "active"), [staff]);
   const monthlyPayroll = activeStaff.reduce((s, m) => s + m.salary, 0);
-  const proratedPayroll = monthlyPayroll * periodMonths;
+  const { data: payroll } = useQuery<{ amount: number }>({ queryKey: [`/api/reports/payroll-cost?from=${fromDate}&to=${toDate}`] });
+  const payrollInPeriod = payroll?.amount ?? 0;
 
   const expensesInRange = useMemo(() => expenses.filter((e) => inRange(e.date)), [expenses, fromDate, toDate]);
   const expensesByCategory = useMemo(() => {
@@ -133,7 +128,7 @@ export default function Reports() {
   const otherExpensesTotal = Array.from(expensesByCategory.values()).reduce((s, v) => s + v, 0);
   const maintenanceTotal = expensesByCategory.get("maintenance") ?? 0;
 
-  const totalCosts = proratedPayroll + otherExpensesTotal;
+  const totalCosts = payrollInPeriod + otherExpensesTotal;
   const netProfit = totalRevenue - totalCosts;
 
   const revenueRows = [
@@ -151,7 +146,7 @@ export default function Reports() {
   const chartData = revenueRows.map((r) => ({ name: r.label, revenue: r.value }));
 
   const costRows = [
-    { label: "Staff payroll", value: proratedPayroll },
+    { label: "Staff payroll", value: payrollInPeriod },
     ...Array.from(expensesByCategory.entries()).map(([cat, value]) => ({ label: titleCase(cat), value })),
   ];
 
@@ -299,7 +294,7 @@ export default function Reports() {
               </Table>
             </div>
             <p className="text-xs text-muted-foreground p-4 pt-0">
-              Staff payroll is pro-rated across the selected period (~{periodMonths} month{periodMonths === 1 ? "" : "s"}) based on current active monthly salaries. All other figures reflect actual recorded transactions within the date range.
+              Staff payroll counts payroll runs approved and posted in these dates. All other figures reflect actual recorded transactions within the date range.
             </p>
           </Card>
         </TabsContent>
@@ -494,8 +489,8 @@ export default function Reports() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             <StatCard label="Active staff" value={String(activeStaff.length)} icon={Users2} accent="primary" testId="stat-active-staff" />
-            <StatCard label="Monthly payroll" value={formatKES(monthlyPayroll)} icon={Wallet} accent="warning" testId="stat-monthly-payroll" />
-            <StatCard label="Payroll this period" value={formatKES(proratedPayroll)} icon={TrendingDown} accent="warning" testId="stat-prorated-payroll" />
+            <StatCard label="Monthly salaries" value={formatKES(monthlyPayroll)} icon={Wallet} accent="warning" testId="stat-monthly-payroll" />
+            <StatCard label="Payroll this period" value={formatKES(payrollInPeriod)} icon={TrendingDown} accent="warning" testId="stat-prorated-payroll" />
           </div>
           <Card>
             <div className="p-4 border-b border-card-border">
@@ -539,7 +534,7 @@ export default function Reports() {
                   <TableRow>
                     <TableHead>Department</TableHead>
                     <TableHead className="text-right">Active headcount</TableHead>
-                    <TableHead className="text-right">Monthly payroll</TableHead>
+                    <TableHead className="text-right">Monthly salaries</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

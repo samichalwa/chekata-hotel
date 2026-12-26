@@ -6,7 +6,7 @@ import { computeInclusiveTaxBreakdown } from "./tax";
 import type { TaxCategory } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
 
 const BRAND = "FFB5502F"; // terracotta, matches invoice/brand accent
 const BRAND_DARK = "FF2A2118";
@@ -103,12 +103,11 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
   const ws = wb.addWorksheet("Overview");
   addTitleBlock(ws, hotelName, "Revenue & Cost Summary", from, to, "B");
 
-  const [bookings, facilities, facilityBookings, orders, staffList, expenses, movieShows, movieSeatBookings] = await Promise.all([
+  const [bookings, facilities, facilityBookings, orders, expenses, movieShows, movieSeatBookings] = await Promise.all([
     storage.listAccommodationBookings(),
     storage.listFacilities(),
     storage.listFacilityBookings(),
     storage.listOrders(),
-    storage.listStaff(),
     storage.listExpenses(),
     storage.listMovieShows(),
     storage.listMovieSeatBookings(),
@@ -147,20 +146,14 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
   const shopRevenue = (await shopIncome(from, to)).amount;
   const totalRevenue = accommodationRevenue + facilityRevenue + barRevenue + restaurantRevenue + movieRevenue + rentRevenue + waterRevenue + wifiRevenue + shopRevenue;
 
-  let periodMonths = 1;
-  if (from && to) {
-    const days = (new Date(to).getTime() - new Date(from).getTime()) / 86400000 + 1;
-    periodMonths = Math.max(1, Math.round(days / 30));
-  }
-  const monthlyPayroll = staffList.filter((s) => s.status === "active").reduce((s, m) => s + m.salary, 0);
-  const proratedPayroll = monthlyPayroll * periodMonths;
+  const payroll = (await payrollCost(from, to)).amount;
 
   const expensesInRange = expenses.filter((e) => inRange(e.date, from, to));
   const expensesByCategory = new Map<string, number>();
   expensesInRange.forEach((e) => expensesByCategory.set(e.category, (expensesByCategory.get(e.category) ?? 0) + e.amount));
   const otherExpensesTotal = Array.from(expensesByCategory.values()).reduce((s, v) => s + v, 0);
 
-  const totalCosts = proratedPayroll + otherExpensesTotal;
+  const totalCosts = payroll + otherExpensesTotal;
   const netProfit = totalRevenue - totalCosts;
   const margin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
@@ -209,7 +202,7 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
   const costHeader = ws.addRow(["Cost category", "Amount (KES)"]);
   styleHeaderRow(costHeader);
   const costRows: [string, number][] = [
-    [`Staff payroll (~${periodMonths} month${periodMonths === 1 ? "" : "s"})`, proratedPayroll],
+    ["Staff payroll (approved runs)", payroll],
     ...Array.from(expensesByCategory.entries()).map(([cat, v]) => [titleCase(cat), v] as [string, number]),
   ];
   costRows.forEach(([label, value]) => {
@@ -476,7 +469,7 @@ async function buildStaffSheet(wb: ExcelJS.Workbook, storage: IStorage, hotelNam
   ws.addRow([]);
 
   // Department breakdown
-  const deptHeader = ws.addRow(["Department", "Active headcount", "Monthly payroll (KES)"]);
+  const deptHeader = ws.addRow(["Department", "Active headcount", "Monthly salaries (KES)"]);
   styleHeaderRow(deptHeader);
   const deptMap = new Map<string, { count: number; payroll: number }>();
   staffList.filter((s) => s.status === "active").forEach((s) => {

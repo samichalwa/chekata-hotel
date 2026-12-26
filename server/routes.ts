@@ -86,7 +86,7 @@ import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./dai
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
 import express from "express";
@@ -1820,6 +1820,12 @@ export async function registerRoutes(
       const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       res.json(await rentIncome(day(req.query.from), day(req.query.to)));
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load rent income" }); }
+  });
+  app.get("/api/reports/payroll-cost", requireModule("reports", "payroll", "staff"), async (req, res) => {
+    try {
+      const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+      res.json(await payrollCost(day(req.query.from), day(req.query.to)));
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load payroll cost" }); }
   });
   app.get("/api/reports/shop-income", requireModule("reports", "shop"), async (req, res) => {
     try {
