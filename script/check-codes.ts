@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { ACCESS_AREAS, ACTION_CODES, CODE_PREFIXES, SCREEN_CODES, screenAt } from "../shared/access-codes";
-import { MODULE_FUNCTIONS } from "../shared/functions";
 
 /** Stops a build when a page has no code of its own, or a code is wrong or used twice. */
 export function checkCodes() {
@@ -15,7 +14,6 @@ export function checkCodes() {
   const pages = [
     ...Array.from(read("client/src/lib/menu.ts").matchAll(/url: "([^"]+)"/g), (m) => m[1]),
     ...Array.from(read("client/src/lib/tenancy.ts").matchAll(/slug: "([^"]*)", title/g), (m) => (m[1] ? `/tenants/${m[1]}` : "/tenants")),
-    ...Object.values(MODULE_FUNCTIONS).flatMap((fns) => fns!.map((f) => f.url)),
   ];
   for (const p of Array.from(new Set(pages))) if (!own.has(p)) bad.push(`Page without a code: ${p}`);
   for (const m of Array.from(read("client/src/App.tsx").matchAll(/<Route path="([^":]+?)\/?(?::[^"]*)?"/g))) if (!screenAt(m[1]) && !SCREEN_CODES.some((c) => c.url?.startsWith(`${m[1]}/`))) bad.push(`Route without a code: ${m[1]}`);

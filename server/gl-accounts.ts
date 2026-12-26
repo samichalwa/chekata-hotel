@@ -5,7 +5,7 @@ import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, MODULE_LABELS } from "@shared/schem
 import { GL_CATEGORIES, GL_CONTROLS, GL_DIMENSION_RULES, GL_KINDS, GL_NORMALS, GL_STATUSES, GL_SUBLEDGERS, GL_TAX_GROUPS, REPORT_COLUMNS, REPORT_GROUPS, REPORT_LAYOUTS, REPORT_PERIODS, glLabel, glStatement, glUsualNormal, reportDates, type GlCard, type ReportDef, type ReportResult } from "@shared/gl-account";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { CARD_ROWS } from "@shared/item-card";
-import { requireModule, requireTablePermission } from "./auth";
+import { requireModule } from "./auth";
 import { hotelToday, officeAlert } from "./director";
 import { mayRead, needs } from "./item-card";
 import { companyDisplayName } from "./pdf";
@@ -205,7 +205,7 @@ async function run(d: ReportDef): Promise<ReportResult> {
 }
 
 export function registerGlAccountRoutes(app: Express) {
-  const can = requireModule("finance"), write = [can, requireTablePermission("finance.chart_of_accounts")], idOf = (req: Request) => Number(req.params.id) || -1;
+  const can = requireModule("finance"), write = [can], idOf = (req: Request) => Number(req.params.id) || -1;
   app.get(`${A}/options`, can, wrap(async (_req, res) => { res.json({ costCentres: await costCentres() }); }));
   app.get(`${A}/export.xlsx`, can, wrap(async (req, res) => {
     const all = await sql`SELECT * FROM chart_of_accounts ORDER BY code` as any[], money = mayMoney(req), code = new Map(all.map((a) => [a.id, a.code])), centres = await costCentres();

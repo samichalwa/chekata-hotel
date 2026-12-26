@@ -7,7 +7,6 @@ import type { NextFunction, Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { sql, storage } from "./storage";
-import { functionsAllow, functionTitle } from "@shared/functions";
 import { SHOP_DEFAULTS, type ShopOrder, type ShopProduct, type ShopSettings } from "@shared/shop";
 import { duplicateRefMessage, findReferenceUse, inFlight, isRealRef, normalizeRef } from "./payment-refs";
 import { issueDocument } from "./documents";

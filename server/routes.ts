@@ -1,7 +1,6 @@
 import { may } from "./access-store";
 import { registerAccessRoles, logChange } from "./access-roles";
 import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
-import { isFunctionRight } from "@shared/functions";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
 import { registerWaterBillingRoutes } from "./water-billing";
@@ -62,7 +61,6 @@ import {
   insertBankAccountSchema, insertBankReconciliationSchema,
   insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
   insertDefinitionListSchema, insertDefinitionListItemSchema,
-  PERMISSION_TABLE_KEYS, type PermissionTableKey,
   insertInventoryItemSchema,
   insertPurchaseRequisitionSchema, insertPurchaseRequisitionLineSchema,
   insertInternalRequisitionSchema, insertInternalRequisitionLineSchema,
@@ -95,12 +93,7 @@ import express from "express";
 import { buildReportsWorkbook, buildFinanceReportsWorkbook, REPORT_SHEET_LABELS, type ReportSheetKey, type FinanceReportKey } from "./reports-excel";
 import { buildAttendanceTemplateWorkbook } from "./attendance-template";
 import { parseAttendanceWorkbook } from "./attendance-import";
-import {
-  requireAuth, requireModule, requireAdmin, requireCanEditMovieBookings,
-  requireAnyModule, requireCanManageTablesList, requireCanManageMenuItemsList, requireCanCloseMaintenanceIssues,
-  requireAdminUsername, requireTablePermission, tableWriteGuard, requireCanAdjustInventory, requireCanConfirmBookingWithoutPayment, requireCanCheckInWithoutId,
-  hashPassword, verifyPassword, toSafeUser, parsePermissions, resolveUserIdFromHeaderToken,
-} from "./auth";
+import { requireAuth, requireModule, requireAdmin, requireAnyModule, requireAdminUsername, hashPassword, verifyPassword, toSafeUser, resolveUserIdFromHeaderToken } from "./auth";
 import { isTestDbConfigured } from "./storage";
 import { runWithEnvironment, getCurrentEnvironment, type DbEnvironment } from "./db-context";
 import { startCopyLiveToTest, getLatestCopyRun, getLastCopiedAt } from "./copy-live-to-test";
@@ -369,7 +362,6 @@ export async function registerRoutes(
   registerAccess(app);
   registerAccessRoles(app);
   registerStoreAccess(app);
-  app.use("/api", tableWriteGuard);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.
   app.use("/api", paymentReferenceGuard);
   // SHPMS is the master for linked tenants/leases/invoices (server/shpms.ts).
@@ -706,7 +698,7 @@ export async function registerRoutes(
   // Director's-discretion override: confirm a booking that has no payment
   // recorded yet. Gated by canConfirmBookingWithoutPayment (or isAdmin),
   // separate from general "accommodation" module access.
-  app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), requireCanConfirmBookingWithoutPayment, async (req, res) => {
+  app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
@@ -728,7 +720,7 @@ export async function registerRoutes(
   // Director's-discretion override: check in a guest with no ID document on
   // file yet. Gated by canCheckInWithoutId (or isAdmin), separate from
   // general "accommodation" module access.
-  app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), requireCanCheckInWithoutId, async (req, res) => {
+  app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
@@ -877,7 +869,7 @@ export async function registerRoutes(
     await storage.deleteFacilityBooking(Number(req.params.id));
     res.status(204).end();
   });
-  app.post("/api/facility-bookings/:id/confirm-override", requireModule("facilities"), requireCanConfirmBookingWithoutPayment, async (req, res) => {
+  app.post("/api/facility-bookings/:id/confirm-override", requireModule("facilities"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const before = await storage.getFacilityBooking(id);
@@ -1082,7 +1074,7 @@ export async function registerRoutes(
     } catch (err) { handleZodError(res, err); }
   });
 
-  app.patch("/api/movie-seat-bookings/:id", requireModule("movie-room"), requireCanEditMovieBookings, async (req, res) => {
+  app.patch("/api/movie-seat-bookings/:id", requireModule("movie-room"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const before = await storage.getMovieSeatBooking(id);
@@ -1232,7 +1224,7 @@ export async function registerRoutes(
 
   // "Record payment" button: receive money against a seat booking (all seats bought together
   // share one bookingRef and get ONE receipt). Never changes the booking status.
-  app.post("/api/movie-seat-bookings/:id/record-payment", requireModule("movie-room"), requireCanEditMovieBookings, async (req, res) => {
+  app.post("/api/movie-seat-bookings/:id/record-payment", requireModule("movie-room"), async (req, res) => {
     let lock: string | null = null;
     try {
       const b = await storage.getMovieSeatBooking(Number(req.params.id));
@@ -1278,7 +1270,7 @@ export async function registerRoutes(
     finally { if (lock) inFlight.delete(lock); }
   });
 
-  app.delete("/api/movie-seat-bookings/:id", requireModule("movie-room"), requireCanEditMovieBookings, async (req, res) => {
+  app.delete("/api/movie-seat-bookings/:id", requireModule("movie-room"), async (req, res) => {
     await storage.deleteMovieSeatBooking(Number(req.params.id));
     res.status(204).end();
   });
@@ -1324,13 +1316,13 @@ export async function registerRoutes(
   app.get("/api/menu-items", requireAnyModule(["bar-restaurant", "lists", "kitchen"]), async (_req, res) => {
     res.json(await storage.listMenuItems());
   });
-  app.post("/api/menu-items", requireAnyModule(["bar-restaurant", "lists"]), requireCanManageMenuItemsList, async (req, res) => {
+  app.post("/api/menu-items", requireAnyModule(["bar-restaurant", "lists"]), async (req, res) => {
     try {
       const data = insertMenuItemSchema.parse(req.body);
       res.status(201).json(await storage.createMenuItem(data));
     } catch (err) { handleZodError(res, err); }
   });
-  app.patch("/api/menu-items/:id", requireAnyModule(["bar-restaurant", "lists"]), requireCanManageMenuItemsList, async (req, res) => {
+  app.patch("/api/menu-items/:id", requireAnyModule(["bar-restaurant", "lists"]), async (req, res) => {
     try {
       const data = insertMenuItemSchema.partial().parse(req.body);
       const updated = await storage.updateMenuItem(Number(req.params.id), data);
@@ -1338,7 +1330,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/menu-items/:id", requireAnyModule(["bar-restaurant", "lists"]), requireCanManageMenuItemsList, async (req, res) => {
+  app.delete("/api/menu-items/:id", requireAnyModule(["bar-restaurant", "lists"]), async (req, res) => {
     await storage.deleteMenuItem(Number(req.params.id));
     res.status(204).end();
   });
@@ -1347,13 +1339,13 @@ export async function registerRoutes(
   app.get("/api/tables", requireAnyModule(["bar-restaurant", "lists"]), async (_req, res) => {
     res.json(await storage.listTables());
   });
-  app.post("/api/tables", requireModule("lists"), requireCanManageTablesList, async (req, res) => {
+  app.post("/api/tables", requireModule("lists"), async (req, res) => {
     try {
       const data = insertTableSchema.parse(req.body);
       res.status(201).json(await storage.createTable(data));
     } catch (err) { handleZodError(res, err); }
   });
-  app.patch("/api/tables/:id", requireModule("lists"), requireCanManageTablesList, async (req, res) => {
+  app.patch("/api/tables/:id", requireModule("lists"), async (req, res) => {
     try {
       const data = insertTableSchema.partial().parse(req.body);
       const updated = await storage.updateTable(Number(req.params.id), data);
@@ -1361,7 +1353,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/tables/:id", requireModule("lists"), requireCanManageTablesList, async (req, res) => {
+  app.delete("/api/tables/:id", requireModule("lists"), async (req, res) => {
     await storage.deleteTable(Number(req.params.id));
     res.status(204).end();
   });
@@ -1878,13 +1870,13 @@ export async function registerRoutes(
   app.get("/api/finance/periods", requireModule("finance", "finance-daily"), async (_req, res) => {
     res.json(await storage.listAccountingPeriods());
   });
-  app.post("/api/finance/periods", requireModule("finance"), requireTablePermission("finance.accounting_periods"), async (req, res) => {
+  app.post("/api/finance/periods", requireModule("finance"), async (req, res) => {
     try {
       const data = insertAccountingPeriodSchema.parse({ ...req.body, createdAt: Date.now() });
       res.status(201).json(await storage.createAccountingPeriod(data));
     } catch (err) { handleZodError(res, err); }
   });
-  app.patch("/api/finance/periods/:id", requireModule("finance"), requireTablePermission("finance.accounting_periods"), async (req, res) => {
+  app.patch("/api/finance/periods/:id", requireModule("finance"), async (req, res) => {
     try {
       const data = insertAccountingPeriodSchema.partial().parse(req.body);
       const user = (req as any).user;
@@ -1894,7 +1886,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/finance/periods/:id", requireModule("finance"), requireTablePermission("finance.accounting_periods"), async (req, res) => {
+  app.delete("/api/finance/periods/:id", requireModule("finance"), async (req, res) => {
     await storage.deleteAccountingPeriod(Number(req.params.id));
     res.status(204).end();
   });
@@ -1907,7 +1899,7 @@ export async function registerRoutes(
   app.get("/api/finance/journal-entries/:id/lines", requireModule("finance", "finance-daily"), async (req, res) => {
     res.json(await storage.listJournalEntryLines(Number(req.params.id)));
   });
-  app.post("/api/finance/journal-entries", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
+  app.post("/api/finance/journal-entries", requireModule("finance-daily"), async (req, res) => {
     try {
       const user = (req as any).user;
       const body = req.body as { entryDate: string; description: string; sourceModule?: string; sourceId?: number; lines: { accountId: number; debit?: number; credit?: number; description?: string; costCentre?: string }[] };
@@ -1933,7 +1925,7 @@ export async function registerRoutes(
       res.status(201).json(created);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to post journal entry" }); }
   });
-  app.post("/api/finance/journal-entries/:id/cancel", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
+  app.post("/api/finance/journal-entries/:id/cancel", requireModule("finance-daily"), async (req, res) => {
     try {
       const user = (req as any).user;
       const { reason } = req.body as { reason?: string };
@@ -2011,7 +2003,7 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // Post one receipt into the cash/bank account the user chooses (Finance & Accounting → Receipts to post).
-  app.post("/api/finance/receipt-posting/post-one", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
+  app.post("/api/finance/receipt-posting/post-one", requireModule("finance-daily"), async (req, res) => {
     try {
       const docId = Number(req.body?.docId), bankAccountId = Number(req.body?.bankAccountId);
       if (!docId) return res.status(400).json({ error: "Choose the receipt to post." });
@@ -2025,7 +2017,7 @@ export async function registerRoutes(
       res.status(409).json({ error: result.reason ?? "Not posted" });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  app.post("/api/finance/receipt-posting/post", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
+  app.post("/api/finance/receipt-posting/post", requireModule("finance-daily"), async (req, res) => {
     try {
       const from = String(req.body?.from ?? "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return res.status(400).json({ error: "Choose the date to post from." });
@@ -2048,13 +2040,13 @@ export async function registerRoutes(
   app.get("/api/finance/bank-accounts", requireModule("finance", "finance-daily"), async (_req, res) => {
     res.json(await storage.listBankAccounts());
   });
-  app.post("/api/finance/bank-accounts", requireModule("finance"), requireTablePermission("finance.bank_accounts"), async (req, res) => {
+  app.post("/api/finance/bank-accounts", requireModule("finance"), async (req, res) => {
     try {
       const data = insertBankAccountSchema.parse(req.body);
       res.status(201).json(await storage.createBankAccount(data));
     } catch (err) { handleZodError(res, err); }
   });
-  app.patch("/api/finance/bank-accounts/:id", requireModule("finance"), requireTablePermission("finance.bank_accounts"), async (req, res) => {
+  app.patch("/api/finance/bank-accounts/:id", requireModule("finance"), async (req, res) => {
     try {
       const data = insertBankAccountSchema.partial().parse(req.body);
       const updated = await storage.updateBankAccount(Number(req.params.id), data);
@@ -2062,7 +2054,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/finance/bank-accounts/:id", requireModule("finance"), requireTablePermission("finance.bank_accounts"), async (req, res) => {
+  app.delete("/api/finance/bank-accounts/:id", requireModule("finance"), async (req, res) => {
     await storage.deleteBankAccount(Number(req.params.id));
     res.status(204).end();
   });
@@ -2071,13 +2063,13 @@ export async function registerRoutes(
   app.get("/api/finance/bank-reconciliations", requireModule("finance"), async (_req, res) => {
     res.json(await storage.listBankReconciliations());
   });
-  app.post("/api/finance/bank-reconciliations", requireModule("finance"), requireTablePermission("finance.bank_accounts"), async (req, res) => {
+  app.post("/api/finance/bank-reconciliations", requireModule("finance"), async (req, res) => {
     try {
       const data = insertBankReconciliationSchema.parse({ ...req.body, createdAt: Date.now() });
       res.status(201).json(await storage.createBankReconciliation(data));
     } catch (err) { handleZodError(res, err); }
   });
-  app.patch("/api/finance/bank-reconciliations/:id", requireModule("finance"), requireTablePermission("finance.bank_accounts"), async (req, res) => {
+  app.patch("/api/finance/bank-reconciliations/:id", requireModule("finance"), async (req, res) => {
     try {
       const data = insertBankReconciliationSchema.partial().parse(req.body);
       const user = (req as any).user;
@@ -2165,24 +2157,10 @@ export async function registerRoutes(
     res.status(204).end();
   });
 
-  // ---------- Table-level permissions ----------
-  app.get("/api/admin/table-permissions", requireModule("system-admin"), async (_req, res) => {
-    res.json({ tableKeys: PERMISSION_TABLE_KEYS, rules: await storage.listPermissionTableRules() });
-  });
-  app.put("/api/admin/table-permissions", requireModule("system-admin"), async (req, res) => {
-    try {
-      const { userId, tableKey, canWrite } = req.body as { userId: number; tableKey: PermissionTableKey; canWrite: boolean };
-      if (!userId || !tableKey) return res.status(400).json({ error: "userId and tableKey are required" });
-      if (!(PERMISSION_TABLE_KEYS as readonly string[]).includes(tableKey)) return res.status(400).json({ error: "Unknown table key" });
-      const rule = await storage.setPermissionTableRule(userId, tableKey, !!canWrite);
-      res.json(rule);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to save table permission" }); }
-  });
-
   // ---------- Definitions (admin-editable dropdown option lists) ----------
   // Names and rights only: System Administration screens list people, but the user accounts themselves stay with administrators.
   app.get("/api/admin/people", requireModule("system-admin"), async (_req, res) => {
-    res.json((await storage.listUsers()).filter((u) => u.active).map((u) => ({ id: u.id, fullName: u.fullName, isAdmin: !!u.isAdmin, permissions: u.permissions })));
+    res.json((await storage.listUsers()).filter((u) => u.active).map((u) => ({ id: u.id, fullName: u.fullName, isAdmin: !!u.isAdmin })));
   });
   app.get("/api/admin/definitions", requireModule("system-admin"), async (_req, res) => {
     res.json(await storage.listDefinitionLists());
@@ -2278,14 +2256,14 @@ export async function registerRoutes(
 
   // ---------- Inventory: Stores (master data) ----------
   registerStoreRoutes(app); // add, change and the store card
-  app.delete("/api/inventory/stores/:id", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
+  app.delete("/api/inventory/stores/:id", requireModule("inventory"), async (req, res) => {
     await storage.deleteStore(Number(req.params.id));
     res.status(204).end();
   });
 
   // ---------- Inventory: Items (master data) ----------
   registerItemRoutes(app); // add, change and the item card
-  app.delete("/api/inventory/items/:id", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
+  app.delete("/api/inventory/items/:id", requireModule("inventory"), async (req, res) => {
     await storage.deleteInventoryItem(Number(req.params.id));
     res.status(204).end();
   });
@@ -2296,7 +2274,7 @@ export async function registerRoutes(
     const storeId = req.query.storeId ? Number(req.query.storeId) : undefined;
     res.json(inMyStores(req, await storage.listStockLedger({ itemId, storeId })));
   });
-  app.post("/api/inventory/stock-adjustments", requireModule("inventory"), requireCanAdjustInventory, async (req, res) => {
+  app.post("/api/inventory/stock-adjustments", requireModule("inventory"), async (req, res) => {
     try {
       const user = (req as any).user;
       const { itemId, storeId, direction, quantity, notes } = req.body as {
@@ -2426,7 +2404,7 @@ export async function registerRoutes(
       } catch (notifyErr) { console.error("Failed to send PR rejection notification:", notifyErr); }
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to reject purchase requisition" }); }
   });
-  app.post("/api/purchasing/requisitions/:id/cancel", requireModule("purchasing"), requireCanAdjustInventory, async (req, res) => {
+  app.post("/api/purchasing/requisitions/:id/cancel", requireModule("purchasing"), async (req, res) => {
     try {
       const { reason } = req.body as { reason?: string };
       if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });
@@ -2615,7 +2593,7 @@ export async function registerRoutes(
       res.status(201).json(result);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to record loan return" }); }
   });
-  app.post("/api/internal-requisitions/:id/cancel", requireModule("internal-requisitions"), requireCanAdjustInventory, async (req, res) => {
+  app.post("/api/internal-requisitions/:id/cancel", requireModule("internal-requisitions"), async (req, res) => {
     try {
       const { reason } = req.body as { reason?: string };
       if (!reason) return res.status(400).json({ error: "A cancellation reason is required" });

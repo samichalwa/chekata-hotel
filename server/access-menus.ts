@@ -25,7 +25,7 @@ const PAGES: Partial<Record<ModuleKey, Record<string, string>>> = {
   "water-sales": { "/water-sales": "WAT001", "/water-sales/metered": "WAT005", "/water-sales/pricing": "WAT012" },
   maintenance: { "/maintenance": "MNT001", "/maintenance/planned": "MNT006" },
   reports: { "/reports": "RPT001", "/reports/accommodation": "RPT002", "/reports/facilities": "RPT003", "/reports/bar-restaurant": "RPT004", "/reports/staff": "RPT005", "/reports/expenses": "RPT006", "/reports/maintenance": "RPT007", "/reports/budgeting": "RPT008", "/reports/assets": "RPT009" },
-  "system-admin": { "/system-admin": "SYS011", "/system-admin/permissions": "SYS023", "/system-admin/definitions": "DEF007" },
+  "system-admin": { "/system-admin": "SYS011", "/system-admin/definitions": "DEF007" },
 };
 const WHOLE: Partial<Record<ModuleKey, string>> = {
   dashboard: "GEN001 GEN006", facilities: "EVT001", "movie-room": "EVT008", kitchen: "FNB009", "fnb-costing": "FNB015", "meter-readings": "MTR001",

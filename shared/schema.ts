@@ -816,88 +816,6 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "System Administration", keys: ["integrity", "message-log", "system-admin", "automations"] },
 ];
 
-// Tables that can be individually write-restricted per user via the System
-// Administration → Table Permissions grid. A user may have module access
-// but be blocked from writing to a specific table within it. Admins always
-// bypass this check. This list grows as later phases add modules.
-export const PERMISSION_TABLE_KEYS = [
-  "finance.chart_of_accounts",
-  "finance.journal_entries",
-  "finance.payment_vouchers",
-  "finance.accounting_periods",
-  "finance.bank_accounts",
-  "housekeeping.rooms",
-  "housekeeping.laundry",
-  "housekeeping.lost_found",
-  "inspections.records",
-  "maintenance.plans",
-  "guest-reviews.reviews",
-  "shop.sales",
-  "shop.orders",
-  "shop.products",
-  "wifi.vouchers",
-  "wifi.devices",
-  "utilities.rates",
-  "utilities.readings",
-  "utilities.bills",
-  "utilities.payments",
-  "utilities.customers",
-  "expiry.items",
-  "automations.settings",
-] as const;
-export type PermissionTableKey = typeof PERMISSION_TABLE_KEYS[number];
-export const PERMISSION_TABLE_LABELS: Record<PermissionTableKey, string> = {
-  "finance.chart_of_accounts": "Finance — Chart of Accounts",
-  "finance.journal_entries": "Finance — Journal Entries",
-  "finance.payment_vouchers": "Finance — Payment Vouchers",
-  "finance.accounting_periods": "Finance — Accounting Periods (open/close)",
-  "finance.bank_accounts": "Finance — Bank Accounts",
-  "housekeeping.rooms": "Housekeeping — Mark rooms Ready",
-  "housekeeping.laundry": "Housekeeping — Laundry",
-  "housekeeping.lost_found": "Housekeeping — Lost & found",
-  "inspections.records": "Inspections — Record inspections, close issues",
-  "maintenance.plans": "Maintenance — Planned maintenance",
-  "guest-reviews.reviews": "Guest Reviews — Handle reviews and settings",
-  "shop.sales": "Hotel Shop — Sales (sell/void)",
-  "shop.orders": "Hotel Shop — Online orders",
-  "shop.products": "Hotel Shop — Products, stock requests and setup",
-  "wifi.vouchers": "Wi-Fi — Vouchers (sell/cancel)",
-  "wifi.devices": "Wi-Fi — Disconnect devices, table codes",
-  "utilities.rates": "Water & Electricity — Rates and billing settings",
-  "utilities.readings": "Water & Electricity — Meter readings",
-  "utilities.bills": "Water & Electricity — Bills",
-  "utilities.payments": "Water & Electricity — Payments and deposits",
-  "utilities.customers": "Water & Electricity — Water customers",
-  "expiry.items": "Expiry Reminders — Permits and licences",
-  "automations.settings": "Automations — Settings",
-};
-// The module rights that reach each table. A user with none of them can't write to it anyway.
-export const PERMISSION_TABLE_MODULES: Record<PermissionTableKey, ModuleKey[]> = {
-  "finance.chart_of_accounts": ["finance"],
-  "finance.journal_entries": ["finance-daily"],
-  "finance.payment_vouchers": ["finance-daily"],
-  "finance.accounting_periods": ["finance"],
-  "finance.bank_accounts": ["finance"],
-  "housekeeping.rooms": ["housekeeping", "accommodation"],
-  "housekeeping.laundry": ["housekeeping"],
-  "housekeeping.lost_found": ["housekeeping"],
-  "inspections.records": ["inspections"],
-  "maintenance.plans": ["maintenance"],
-  "guest-reviews.reviews": ["guest-reviews"],
-  "shop.sales": ["shop"],
-  "shop.orders": ["shop"],
-  "shop.products": ["shop"],
-  "wifi.vouchers": ["wifi"],
-  "wifi.devices": ["wifi"],
-  "utilities.rates": ["water-sales", "meter-readings", "tenants"],
-  "utilities.readings": ["water-sales", "meter-readings", "tenants"],
-  "utilities.bills": ["water-sales", "meter-readings", "tenants"],
-  "utilities.payments": ["water-sales", "meter-readings"],
-  "utilities.customers": ["water-sales"],
-  "expiry.items": ["expiry"],
-  "automations.settings": ["automations"],
-};
-
 // Document types the Approval Matrix can route. Grows in later phases
 export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition"] as const;
 export type ApprovalDocumentType = typeof APPROVAL_DOCUMENT_TYPES[number];
@@ -1146,12 +1064,9 @@ export type ApprovalMatrixRule = typeof approvalMatrixRules.$inferSelect;
 export const permissionTableRules = pgTable("permission_table_rules", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull(),
-  tableKey: text("table_key").notNull(), // one of PERMISSION_TABLE_KEYS
+  tableKey: text("table_key").notNull(), // no longer used
   canWrite: integer("can_write").notNull().default(0),
 });
-export const insertPermissionTableRuleSchema = createInsertSchema(permissionTableRules).omit({ id: true });
-export type InsertPermissionTableRule = z.infer<typeof insertPermissionTableRuleSchema>;
-export type PermissionTableRule = typeof permissionTableRules.$inferSelect;
 
 // ---------- System Administration: Definitions (generic admin-editable lookup lists) ----------
 // Powers every dropdown that should be admin-configurable instead of

@@ -5,7 +5,7 @@ import { MODULE_LABELS } from "@shared/schema";
 import { billable, billStatus, supplierPayable } from "@shared/bills";
 import { CARD_ROWS } from "@shared/item-card";
 import { PAYMENT_TERMS, SUPPLIER_STATUSES, SUPPLIER_TYPES, supplierStatus, type SupplierCard } from "@shared/supplier-card";
-import { requireCanAdjustInventory, requireModule } from "./auth";
+import { requireModule } from "./auth";
 import { billSettings, supplierBills } from "./bills";
 import { officeAlert } from "./director";
 import { mayRead, needs } from "./item-card";
@@ -140,7 +140,7 @@ export function registerSupplierRoutes(app: Express) {
   app.get(`${S}/:id/card`, can, wrap(async (req, res) => { res.json(await supplierCard(req, idOf(req))); }));
   app.post(S, can, wrap(async (req, res) => { res.status(201).json(await saveSupplier(req, 0)); }));
   app.patch(`${S}/:id`, can, wrap(async (req, res) => { res.json(await saveSupplier(req, idOf(req))); }));
-  app.delete(`${S}/:id`, can, requireCanAdjustInventory, wrap(async (req, res) => {
+  app.delete(`${S}/:id`, can, wrap(async (req, res) => {
     const id = idOf(req), s = await storage.getSupplier(id);
     if (!s) throw new ShopError("Supplier not found", 404);
     await sql.begin(async (tx: any) => {

@@ -5,7 +5,7 @@ import {
   users, passwordResetTokens, taxes, tables, maintenanceIssues, MODULE_KEYS,
   chartOfAccounts, accountingPeriods, journalEntries, journalEntryLines,
   bankAccounts, bankReconciliations, paymentVouchers, documentSequences,
-  approvalMatrixRules, permissionTableRules, definitionLists, definitionListItems,
+  approvalMatrixRules, definitionLists, definitionListItems,
   stores, inventoryItems, stockLedger, suppliers,
   purchaseRequisitions, purchaseRequisitionLines, purchaseOrders, purchaseOrderLines,
   goodsReceipts, goodsReceiptLines, internalRequisitions, internalRequisitionLines, loanReturns,
@@ -54,7 +54,6 @@ import type {
   BankReconciliation, InsertBankReconciliation,
   PaymentVoucher, InsertPaymentVoucher,
   ApprovalMatrixRule, InsertApprovalMatrixRule,
-  PermissionTableRule, InsertPermissionTableRule,
   DefinitionList, InsertDefinitionList,
   DefinitionListItem, InsertDefinitionListItem,
   Store, InsertStore,
@@ -2378,9 +2377,6 @@ export interface IStorage {
   resolveApprovalRuleByCategory(documentType: string, category: string | null): Promise<ApprovalMatrixRule | undefined>;
 
   // System Administration: Table-level permissions
-  listPermissionTableRules(): Promise<PermissionTableRule[]>;
-  listPermissionTableRulesForUser(userId: number): Promise<PermissionTableRule[]>;
-  setPermissionTableRule(userId: number, tableKey: string, canWrite: boolean): Promise<PermissionTableRule>;
 
   // System Administration: Definitions
   listDefinitionLists(): Promise<DefinitionList[]>;
@@ -3432,19 +3428,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ---------------- System Administration: Table-level permissions ----------------
-  async listPermissionTableRules() {
-    return db.select().from(permissionTableRules);
-  }
-  async listPermissionTableRulesForUser(userId: number) {
-    return db.select().from(permissionTableRules).where(eq(permissionTableRules.userId, userId));
-  }
-  async setPermissionTableRule(userId: number, tableKey: string, canWrite: boolean) {
-    const existing = await db.select().from(permissionTableRules).where(and(eq(permissionTableRules.userId, userId), eq(permissionTableRules.tableKey, tableKey)));
-    if (existing[0]) {
-      return (await db.update(permissionTableRules).set({ canWrite: canWrite ? 1 : 0 }).where(eq(permissionTableRules.id, existing[0].id)).returning())[0];
-    }
-    return (await db.insert(permissionTableRules).values({ userId, tableKey, canWrite: canWrite ? 1 : 0 }).returning())[0];
-  }
 
   // ---------------- System Administration: Definitions ----------------
   async listDefinitionLists() {

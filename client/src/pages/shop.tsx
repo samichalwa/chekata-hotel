@@ -1,4 +1,4 @@
-// Hotel Shop, staff side. Each tab is its own access right (shared/functions.ts).
+// Hotel Shop, staff side. Each tab is its own access right (shared/access-codes.ts).
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/stat-card";
 import { Card } from "@/components/ui/card";

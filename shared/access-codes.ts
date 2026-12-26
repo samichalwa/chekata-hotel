@@ -183,7 +183,6 @@ const REGISTER: Entry[] = [
   ["SYS016", "SYSAD", "Automations", "/automations", [["SYS017", "Change automations"]]],
   ["SYS018", "SYSAD", "Settings", "/settings", [["SYS019", "Change settings"], ["SYS020", "Send the daily report"]]],
   ["SYS021", "SYSAD", "Test and Live", "/system-admin/environment", [["SYS022", "Copy Live to Test"]]],
-  ["SYS023", "SYSAD", "Table permissions", "/system-admin/permissions", [["SYS024", "Change table permissions"]]],
 ];
 
 export type ScreenCode = { code: string; area: AreaCode; name: string; url: string | null };

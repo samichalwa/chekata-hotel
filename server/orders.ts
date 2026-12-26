@@ -1,7 +1,7 @@
 // Purchase orders as shown on screen: status through to payment, what is still to come, late deliveries, goods receipts and cancelling.
 import type { Express } from "express";
 import { sql, storage } from "./storage";
-import { requireCanAdjustInventory, requireModule } from "./auth";
+import { requireModule } from "./auth";
 import { hotelToday, notifyUserByFullName, officeAlert } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { inMyStores } from "./store-access";
@@ -71,7 +71,7 @@ export function registerOrderRoutes(app: Express) {
   const can = requireModule("purchasing");
   app.get(O, can, wrap(async (_req, res) => { res.json(await listOrders()); }));
 
-  app.post(`${O}/:id/cancel`, can, requireCanAdjustInventory, wrap(async (req, res) => {
+  app.post(`${O}/:id/cancel`, can, wrap(async (req, res) => {
     const id = Number(req.params.id) || 0, reason = str(req.body?.reason, 300), by = who(req);
     if (!reason) throw new ShopError("A cancellation reason is required");
     const was = await sql.begin(async (tx: any) => {

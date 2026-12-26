@@ -2,7 +2,7 @@
 import { postingProblem } from "@shared/gl-account";
 import type { Express } from "express";
 import { sql } from "./storage";
-import { requireModule, requireTablePermission } from "./auth";
+import { requireModule } from "./auth";
 import { notifyModuleUsers } from "./director";
 import { buildOriginFromRequest } from "./approvals";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
@@ -39,7 +39,7 @@ const insert = async (tx: any, v: any, status: string, ruleId: number | null, by
   (await tx`INSERT INTO payment_vouchers ${tx({ ...v, voucher_number: await nextNumber(tx, "payment_voucher"), status, approval_rule_id: ruleId, requested_by: by, created_at: Date.now() })} RETURNING *` as any[])[0];
 
 export function registerVoucherRoutes(app: Express) {
-  const write = [requireModule("finance-daily"), requireTablePermission("finance.payment_vouchers")];
+  const write = [requireModule("finance-daily")];
   app.post(V, ...write, wrap(async (req, res) => {
     const v = await fields(req.body);
     res.status(201).json(camel(await sql.begin((tx: any) => insert(tx, v, "draft", null, who(req)))));

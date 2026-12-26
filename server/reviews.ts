@@ -8,7 +8,7 @@ import { z } from "zod";
 import { sql, storage } from "./storage";
 import { officeAlert } from "./director";
 import { sendSms } from "./sms";
-import { canWriteTable, requireModule } from "./auth";
+import { requireModule } from "./auth";
 import { may } from "./access-store";
 import { getAutomationSettings } from "./automations";
 import { buildReviewsWorkbook, sendWorkbook, periodOf, type ReviewRow } from "./area-reports";
@@ -87,8 +87,8 @@ export function registerReviewStaffRoutes(app: Express) {
     try {
       const key = reviewKey();
       if (!key) return res.status(503).json({ error: "Guest reviews are not connected on this server." });
-      // From Test, or without the write right, reviews open to view only.
-      const write = getCurrentEnvironment() !== "test" && await canWriteTable((req as any).user, "guest-reviews.reviews");
+      // From Test, reviews open to view only.
+      const write = getCurrentEnvironment() !== "test";
       const user = (req as any).user, download = may(user, "REV002");
       const t = `${Math.floor(Date.now() / 1000) + 60}.${(write ? 1 : 0) + (download ? 2 : 0)}.${randomBytes(9).toString("hex")}`;
       res.set("Cache-Control", "no-store").json({ url: `${REVIEWS_STAFF_URL}/enter?t=${t}.${mac(key, `staff:${t}`).slice(0, 40)}` });

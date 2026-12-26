@@ -4,7 +4,7 @@ import type { Express, Request } from "express";
 import { z } from "zod";
 import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
 import type { ActualRow, BudgetActuals, BudgetFileCheck, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
-import { requireCanApproveBudget, requireCanEditBudget, requireModule } from "./auth";
+import { requireModule } from "./auth";
 import { sql } from "./storage";
 import { ShopError, r2, who, wrap } from "./shop";
 import { sendWorkbook } from "./area-reports";
@@ -201,14 +201,14 @@ export function registerBudgetPlanRoutes(app: Express) {
   app.get("/api/budget-plans", view, wrap(async (_req, res) => {
     res.json((await sql`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
   }));
-  app.post("/api/budget-plans", view, requireCanEditBudget, wrap(async (req, res) => {
+  app.post("/api/budget-plans", view, wrap(async (req, res) => {
     const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, a: Assumptions = base ? JSON.parse(base.assumptions) : startingAssumptions();
     const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at)
       VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-plans/:id", view, wrap(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
-  app.patch("/api/budget-plans/:id", view, requireCanEditBudget, wrap(async (req, res) => {
+  app.patch("/api/budget-plans/:id", view, wrap(async (req, res) => {
     const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments); b.assumptions = tidyMonthly(b.assumptions);
     await sql.begin(async (tx: any) => {
       const r = await find(String(req.params.id), tx, true);
@@ -218,7 +218,7 @@ export function registerBudgetPlanRoutes(app: Express) {
     });
     res.json(plan(await find(String(req.params.id))));
   }));
-  app.delete("/api/budget-plans/:id", view, requireCanEditBudget, wrap(async (req, res) => {
+  app.delete("/api/budget-plans/:id", view, wrap(async (req, res) => {
     const gone = await sql`DELETE FROM budget_versions WHERE id = ${Number(req.params.id)} AND status = 'draft' RETURNING id`;
     if (!gone.length) { await find(String(req.params.id)); fail("Only a draft can be deleted.", 409); }
     res.status(204).end();
@@ -227,7 +227,7 @@ export function registerBudgetPlanRoutes(app: Express) {
     const r = await find(String(req.params.id)), [now] = await sql`SELECT name FROM budget_versions WHERE status = 'approved'`;
     res.json({ handEntered: (await handEntered(sql, JSON.parse(r.assumptions))).length, replaces: now?.name ?? null });
   }));
-  app.post("/api/budget-plans/:id/approve", view, requireCanApproveBudget, wrap(async (req, res) => {
+  app.post("/api/budget-plans/:id/approve", view, wrap(async (req, res) => {
     await sql.begin(async (tx: any) => {
       await tx`LOCK TABLE budget_versions IN SHARE ROW EXCLUSIVE MODE`; // two approvals at once would leave two approved budgets
       const r = await find(String(req.params.id), tx);
@@ -254,7 +254,7 @@ export function registerBudgetPlanRoutes(app: Express) {
     await sendWorkbook(res, budgetFile(p ? `${p.name} – new`.slice(0, 80) : "New budget", p?.assumptions ?? startingAssumptions(), p?.adjustments ?? {}), "Budget-File", { start: 0, end: 0 } as any);
   }));
   // Reads a filled-in file. With `create` it becomes a new draft; without, only the check is returned.
-  app.post("/api/budget-file", view, requireCanEditBudget, wrap(async (req, res) => {
+  app.post("/api/budget-file", view, wrap(async (req, res) => {
     const data = String(req.body?.dataBase64 ?? ""), buf = Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
     if (!buf.length) fail("Choose a file to upload.");
     if (buf.length > 5 * 1024 * 1024) fail("The file is larger than 5 MB.");
@@ -278,7 +278,7 @@ export function registerBudgetPlanRoutes(app: Express) {
     const streams = await sql`SELECT i.code, i.label AS name FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' AND i.active = 1 ORDER BY i.sort_order`;
     res.json({ accounts: (await accounts()).map((a) => ({ code: a.code, name: a.name, type: a.type, line: linkOf(a) })), streams, costs: COST_LINES });
   }));
-  app.put("/api/budget-account-links", view, requireCanEditBudget, wrap(async (req, res) => {
+  app.put("/api/budget-account-links", view, wrap(async (req, res) => {
     const links = read(z.array(z.object({ code: z.string().min(1).max(40), line: z.string().max(60) })).max(1000), req.body?.links);
     await sql.begin(async (tx: any) => {
       const known = await accounts(tx), streams = new Set((await tx`SELECT i.code FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream'` as any[]).map((x) => x.code));

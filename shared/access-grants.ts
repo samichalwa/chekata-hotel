@@ -44,6 +44,3 @@ export function take(held: Iterable<string>, code: string): Set<string> {
 }
 /** The User Access codes that a set of permissions needs. */
 export const areasOf = (codes: Iterable<string>) => new Set(Array.from(codes, (c) => AREA.get(c)!).filter(Boolean));
-
-/** Table permissions belong to the older rights and leave with them. */
-export const TABLE_PERMISSION_CODES = new Set(["SYS023", "SYS024"]);

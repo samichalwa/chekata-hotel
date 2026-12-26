@@ -2,7 +2,7 @@
 import type { Express, Request } from "express";
 import { z } from "zod";
 import { sql } from "./storage";
-import { requireAnyModule, requireCanManageMenuItemsList } from "./auth";
+import { requireAnyModule } from "./auth";
 import type { MenuDish } from "@shared/schema";
 
 const toNum = (v: any) => Number(v ?? 0);
@@ -113,7 +113,7 @@ const KITCHEN_FLOW = ["new", "preparing", "ready", "served"] as const;
 
 export function registerMenuRoutes(app: Express) {
   const read = requireAnyModule(["bar-restaurant", "lists", "kitchen"]);
-  const write = [requireAnyModule(["bar-restaurant", "lists"]), requireCanManageMenuItemsList];
+  const write = [requireAnyModule(["bar-restaurant", "lists"])];
 
   app.get("/api/menu/dishes", read, async (_req, res) => {
     const dishes = await loadDishes();

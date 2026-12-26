@@ -1,5 +1,5 @@
 import { SCREEN_CODES, screenAt } from "@shared/access-codes";
-import { areasOf, TABLE_PERMISSION_CODES } from "@shared/access-grants";
+import { areasOf } from "@shared/access-grants";
 import { codesNeeded, holdsCodes } from "@shared/access-map";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getQueryFn, apiRequest, queryClient, setSessionToken } from "@/lib/queryClient";
@@ -87,9 +87,7 @@ export function useLogout() {
 }
 
 /** Does this person hold the permission code? With several, any one of them is enough. */
-export const may = (user: SafeUser | null | undefined, ...codes: string[]): boolean => !!user && codes.some((c) => (!!user.isAdmin || !!user.codes?.includes(c)) && !(TABLE_PERMISSION_CODES.has(c) && inTest(user)));
-/** Table permissions and the older rights are switched off in Test. */
-export const inTest = (user: SafeUser | null | undefined) => (user as AuthedUser | null | undefined)?.environment === "test";
+export const may = (user: SafeUser | null | undefined, ...codes: string[]): boolean => !!user && codes.some((c) => !!user.isAdmin || !!user.codes?.includes(c));
 
 /** Would the server answer this address for them? Asked before loading figures that a page shows only to some. */
 export function mayRead(user: SafeUser | null | undefined, path: string): boolean {

@@ -1,18 +1,16 @@
 import { deniedMessage } from "@shared/access-map";
-import { holdsAny } from "@shared/functions";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, ShieldCheck, ListChecks, Sliders, ChevronDown, ChevronRight, FlaskConical, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, ShieldCheck, ListChecks, ChevronDown, ChevronRight, FlaskConical, Loader2 } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -23,12 +21,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser, useSetupStatus, inTest, may } from "@/hooks/use-auth";
+import { useCurrentUser, useSetupStatus, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import {
   APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS,
-  PERMISSION_TABLE_KEYS, PERMISSION_TABLE_LABELS, PERMISSION_TABLE_MODULES, type PermissionTableKey,
-  type ApprovalMatrixRule, type PermissionTableRule, type DefinitionList, type DefinitionListItem,
+  type ApprovalMatrixRule, type DefinitionList, type DefinitionListItem,
   type SafeUser,
 } from "@shared/schema";
 
@@ -223,60 +220,6 @@ function ApprovalMatrixTab() {
             </TableBody>
           </Table>
         </div>
-      )}
-    </Card>
-  );
-}
-
-// ================= Table Permissions =================
-function TablePermissionsTab() {
-  const { toast } = useToast();
-  const { data: users = [] } = useQuery<SafeUser[]>({ queryKey: ["/api/admin/people"] });
-  const { data: perms } = useQuery<{ tableKeys: readonly PermissionTableKey[]; rules: PermissionTableRule[] }>({ queryKey: ["/api/admin/table-permissions"] });
-  const setRule = useMutation({
-    mutationFn: (payload: { userId: number; tableKey: PermissionTableKey; canWrite: boolean }) => apiRequest("PUT", "/api/admin/table-permissions", payload),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/admin/table-permissions"] }); },
-    onError: (err: Error) => toast({ title: "Couldn't save permission", description: err.message, variant: "destructive" }),
-  });
-  const nonAdminUsers = users.filter((u) => !u.isAdmin).sort((a, b) => a.fullName.localeCompare(b.fullName));
-  const [userId, setUserId] = useState("");
-  const u = nonAdminUsers.find((x) => String(x.id) === userId) ?? nonAdminUsers[0];
-  const tableKeys = perms?.tableKeys ?? PERMISSION_TABLE_KEYS;
-  const hasModule = (u: SafeUser, k: PermissionTableKey) => { const mine: string[] = JSON.parse(u.permissions || "[]"); return PERMISSION_TABLE_MODULES[k].some((m) => holdsAny(mine, m)); };
-  const canWrite = (userId: number, tableKey: PermissionTableKey) => {
-    const rule = perms?.rules.find((r) => r.userId === userId && r.tableKey === tableKey);
-    return rule ? !!rule.canWrite : true; // no row = no restriction configured, defaults to allowed
-  };
-  return (
-    <Card className="p-4 space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Choose a user, then switch off a table to let them view but not change it. A dash means they have no access to it. Administrators can always change everything.
-      </p>
-      {nonAdminUsers.length === 0 ? (
-        <div className="p-8 text-center text-sm text-muted-foreground">No non-administrator users yet.</div>
-      ) : (
-        <>
-          <div className="flex items-center gap-3">
-            <Label htmlFor="table-permissions-user">User</Label>
-            <Select value={String(u.id)} onValueChange={setUserId}>
-              <SelectTrigger id="table-permissions-user" className="min-w-0 flex-1 sm:w-72 sm:flex-none" data-testid="select-table-permissions-user"><SelectValue /></SelectTrigger>
-              <SelectContent>{nonAdminUsers.map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.fullName}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {tableKeys.map((k) => (
-              <li key={k} className="flex min-h-10 items-center justify-between gap-4 px-3 py-1.5 text-sm sm:px-4" data-testid={`row-table-permissions-${k}`}>
-                <span className="font-medium">{PERMISSION_TABLE_LABELS[k]}</span>
-                {hasModule(u, k) ? <Switch
-                  aria-label={`${u.fullName}: ${PERMISSION_TABLE_LABELS[k]}`}
-                  checked={canWrite(u.id, k)}
-                  onCheckedChange={(checked) => setRule.mutate({ userId: u.id, tableKey: k, canWrite: checked })}
-                  data-testid={`switch-permission-${u.id}-${k}`}
-                /> : <span className="w-9 text-center text-muted-foreground" aria-label="No access">–</span>}
-              </li>
-            ))}
-          </ul>
-        </>
       )}
     </Card>
   );
@@ -662,27 +605,23 @@ export default function SystemAdmin() {
   const [pageTab, setPageTab] = usePageTab("/system-admin", "approval");
   const { data: rules = [] } = useQuery<ApprovalMatrixRule[]>({ queryKey: ["/api/admin/approval-matrix"] });
   const { data: lists = [] } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
-  const { data: user } = useCurrentUser(), tables = !inTest(user);
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="System Administration" description={`Approval matrix${tables ? ", table-level permissions," : ""} and admin-editable option lists used across every module.`} />
+      <PageHeader title="System Administration" description="Approval matrix and admin-editable option lists used across every module." />
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
         <StatCard label="Approval rules" value={String(rules.length)} icon={ShieldCheck} testId="stat-approval-rules" />
         <StatCard label="Definition lists" value={String(lists.length)} icon={ListChecks} accent="success" testId="stat-definition-lists" />
-        {tables && <StatCard label="Permission tables" value={String(PERMISSION_TABLE_KEYS.length)} icon={Sliders} accent="warning" testId="stat-permission-tables" />}
       </div>
 
       <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="approval" data-testid="tab-approval-matrix">Approval Matrix</TabsTrigger>
-          {tables && <TabsTrigger value="permissions" data-testid="tab-table-permissions">Table Permissions</TabsTrigger>}
           <TabsTrigger value="definitions" data-testid="tab-definitions">Definitions</TabsTrigger>
           <TabsTrigger value="environment" data-testid="tab-environment"><FlaskConical className="h-4 w-4 mr-1" /> Test/Live</TabsTrigger>
         </TabsList>
         <TabsContent value="approval" className="mt-4"><ApprovalMatrixTab /></TabsContent>
-        {tables && <TabsContent value="permissions" className="mt-4"><TablePermissionsTab /></TabsContent>}
         <TabsContent value="definitions" className="mt-4"><DefinitionsTab /></TabsContent>
         <TabsContent value="environment" className="mt-4"><EnvironmentTab /></TabsContent>
       </Tabs>

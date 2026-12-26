@@ -1,13 +1,10 @@
-import { deniedReply } from "@shared/access-map";
-import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
-import { MODULE_LABELS } from "@shared/schema";
 import type { Request, Response, NextFunction } from "express";
 import session from "express-session";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { PgSessionStore } from "./session-store";
 import { runWithEnvironment, type DbEnvironment } from "./db-context";
-import { PERMISSION_TABLE_LABELS, type ModuleKey, type PermissionTableKey, type SafeUser } from "@shared/schema";
+import { type ModuleKey, type SafeUser } from "@shared/schema";
 
 declare module "express-session" {
   interface SessionData {
@@ -178,140 +175,17 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-/** Names the single right that covers a refused change, or the whole menu when no single right does. */
-function rightNeeded(req: Request, keys: ModuleKey[]) {
-  const ask = { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body };
-  const single = req.method === "GET" ? [] : keys.flatMap((k) => (MODULE_FUNCTIONS[k] ?? []).filter((f) => functionsAllow([`${k}:${f.id}`], ask)).map((f) => f.title === MODULE_LABELS[k] ? `"${f.title}"` : `"${f.title}" (${MODULE_LABELS[k]})`));
-  return `You don't have access to this. The right needed is ${(single.length ? single.slice(0, 2) : keys.map((k) => `"${MODULE_LABELS[k]}"`)).join(" or ")}.`;
-}
-
-// Requires the signed-in user to have access to a given module (admins always pass).
-export function requireModule(...moduleKeys: ModuleKey[]) {
-  const check = (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
-    if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin || (req as any).allowedByCodes) return next();
-    const perms = parsePermissions(user.permissions);
-    if (moduleKeys.some((k) => perms.includes(k))) return next();
-    // Or a single function of a menu that covers this exact request.
-    if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
-    return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
-  };
-  return Object.assign(check, { modules: moduleKeys });
-}
-
-// Requires the signed-in user to be an administrator.
-export function requireAdmin(req: Request, res: Response, next: NextFunction) {
+// The permission codes decide every request before a route is reached (registerAccess in access-compare.ts).
+// These stand on the routes as a second lock: a request that was not decided there is never served.
+function decided(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (!user.isAdmin && !(req as any).allowedByCodes) return res.status(403).json({ error: "Administrator access required" });
-  next();
+  if (user.isAdmin || (req as any).allowedByCodes) return next();
+  return res.status(403).json({ error: "Access denied" });
 }
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "edit movie bookings" right — used to gate editing/cancelling an *existing*
-// movie seat booking, separate from the "movie-room" module access needed to
-// view the page and create new bookings.
-export function requireCanEditMovieBookings(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canEditMovieBookings) return next();
-  return res.status(403).json({ error: "You don't have rights to edit movie bookings" });
-}
-
-// Passes if the user has access to ANY of the given modules (admins always
-// pass). Used where a resource (e.g. Tables, Menu Items) is read from more
-// than one page — e.g. Bar & Restaurant needs to read Tables to populate a
-// dropdown, even for a user who wasn't separately granted the Lists module.
-export function requireAnyModule(moduleKeys: ModuleKey[]) {
-  const check = (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
-    if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin || (req as any).allowedByCodes) return next();
-    const perms = parsePermissions(user.permissions);
-    if (moduleKeys.some((k) => perms.includes(k))) return next();
-    // Or a single function of a menu that covers this exact request.
-    if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
-    return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
-  };
-  return Object.assign(check, { modules: moduleKeys });
-}
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "manage tables list" right — used to gate creating/editing/deleting Table
-// entries from the Lists module, separate from the "lists" module access
-// needed just to view them.
-export function requireCanManageTablesList(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canManageTablesList) return next();
-  return res.status(403).json({ error: "You don't have rights to manage the Tables list" });
-}
-
-// Same pattern as above, for the Menu Items list.
-export function requireCanManageMenuItemsList(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canManageMenuItemsList) return next();
-  return res.status(403).json({ error: "You don't have rights to manage the Menu Items list" });
-}
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "close maintenance issues" right — used to gate the final Close action on
-// a reported maintenance issue, separate from the "maintenance" module
-// access needed to view/report/progress issues.
-export function requireCanCloseMaintenanceIssues(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canCloseMaintenanceIssues) return next();
-  return res.status(403).json({ error: "You don't have rights to close maintenance issues" });
-}
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "adjust inventory" right — used to gate manual stock adjustments and the
-// cancellation of Purchase Requisitions, Purchase Orders, and Internal
-// Requisitions, separate from the module access needed to view/create them.
-export function requireCanAdjustInventory(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canAdjustInventory) return next();
-  return res.status(403).json({ error: "You don't have rights to adjust inventory or cancel this document" });
-}
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "confirm booking without payment" right — used to gate the Director's-
-// discretion override that confirms an accommodation/facility booking before
-// any payment has been recorded.
-export function requireCanConfirmBookingWithoutPayment(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canConfirmBookingWithoutPayment) return next();
-  return res.status(403).json({ error: "You don't have rights to confirm a booking without payment" });
-}
-
-// Requires the signed-in user to be an administrator OR to hold the dedicated
-// "check in without ID" right — used to gate the Director's-discretion
-// override that checks in a guest before any ID document has been recorded.
-export function requireCanCheckInWithoutId(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canCheckInWithoutId) return next();
-  return res.status(403).json({ error: "You don't have rights to check in a guest without an ID document" });
-}
-
-// Budgeting: viewing needs the menu; changing a draft and approving it are separate rights.
-export function requireCanEditBudget(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canEditBudget) return next();
-  return res.status(403).json(deniedReply("FIN034"));
-}
-export function requireCanApproveBudget(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || (req as any).allowedByCodes || user.canApproveBudget) return next();
-  return res.status(403).json(deniedReply("FIN035"));
-}
+export const requireModule = (..._menus: ModuleKey[]) => decided;
+export const requireAnyModule = (_menus: ModuleKey[]) => decided;
+export const requireAdmin = decided;
 
 // Settings is restricted to the literal "admin" account only, per governance
 // spec, even for other users who otherwise hold isAdmin rights. This is
@@ -324,67 +198,3 @@ export function requireAdminUsername(req: Request, res: Response, next: NextFunc
   return res.status(403).json({ error: "Settings is restricted to the admin account" });
 }
 
-// Generic table-level write permission check, reusable by every module.
-// Admins always bypass. A missing permission_table_rules row means no
-// restriction has been configured for that user/table, so access is
-// allowed by default (module-level access already gated the route).
-// Only a row with can_write = 0 explicitly blocks the write.
-export function requireTablePermission(tableKey: string) {
-  const check = async (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
-    if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin || (req as any).allowedByCodes) return next();
-    const rules = await storage.listPermissionTableRulesForUser(user.id);
-    const rule = rules.find((r) => r.tableKey === tableKey);
-    if (rule && !rule.canWrite) {
-      return res.status(403).json({ error: "You don't have write rights for this table" });
-    }
-    return next();
-  };
-  return Object.assign(check, { tableKey });
-}
-
-// Table Permissions for the newer modules, matched by address so each write route is covered in one place.
-// First match wins. Paths are relative to /api.
-const TABLE_WRITE_ROUTES: [RegExp, PermissionTableKey][] = [
-  [/^\/housekeeping\/laundry(\/|$)/, "housekeeping.laundry"],
-  [/^\/housekeeping\/lost(\/|$)/, "housekeeping.lost_found"],
-  [/^\/housekeeping\//, "housekeeping.rooms"],
-  [/^\/inspections(\/|$)/, "inspections.records"],
-  [/^\/maintenance-plans(\/|$)/, "maintenance.plans"],
-  [/^\/expiry(\/|$)/, "expiry.items"],
-  [/^\/automations(\/|$)/, "automations.settings"],
-  [/^\/guest-reviews\/alerts$/, "guest-reviews.reviews"],
-  [/^\/shop\/sales(\/|$)/, "shop.sales"],
-  [/^\/shop\/orders(\/|$)/, "shop.orders"],
-  [/^\/shop\/(products|stock|settings)(\/|$)/, "shop.products"],
-  [/^\/wifi\/vouchers(\/|$)/, "wifi.vouchers"],
-  [/^\/wifi\/(sessions|tables)\//, "wifi.devices"],
-  [/^\/water-billing\/(tariffs(\/|$)|settings$|deposit-accounts$)/, "utilities.rates"],
-  [/^\/meter-reader\/settings$/, "utilities.rates"],
-  [/^\/water-billing\/(payment-claims\/|payment-message\/post|payments\/|deposits\/|customers\/[^/]+\/(record-payment|deposits)$)/, "utilities.payments"],
-  [/^\/meter-reader\/payment-claims$/, "utilities.payments"],
-  [/^\/water-billing\/(bills|reminders)\//, "utilities.bills"],
-  [/^\/meter-reader\/run-auto-billing$/, "utilities.bills"],
-  [/^\/tenants\/electricity-readings\/[^/]+\/invoice$/, "utilities.bills"],
-  [/^\/water-billing\/readings(\/|$)/, "utilities.readings"],
-  [/^\/meter-reader\/(water|electricity)$/, "utilities.readings"],
-  [/^\/tenants\/electricity-readings(\/(?!scan$)|$)/, "utilities.readings"],
-  [/^\/water-billing\/customers(\/|$)/, "utilities.customers"],
-];
-export const tableKeyForWrite = (path: string) => TABLE_WRITE_ROUTES.find(([re]) => re.test(path.toLowerCase().replace(/\/+$/, "")))?.[1] ?? null;
-
-export async function canWriteTable(user: any, key: PermissionTableKey): Promise<boolean> {
-  if (user?.isAdmin) return true;
-  const rule = (await storage.listPermissionTableRulesForUser(user.id)).find((r) => r.tableKey === key);
-  return !rule || !!rule.canWrite;
-}
-
-export async function tableWriteGuard(req: Request, res: Response, next: NextFunction) {
-  if (req.method === "GET" || req.method === "HEAD" || (req as any).allowedByCodes) return next();
-  const key = tableKeyForWrite(req.path);
-  try {
-    if (!key || await canWriteTable((req as any).user, key)) return next();
-    return res.status(403).json({ error: `You can view this but not change it. The right needed is "${PERMISSION_TABLE_LABELS[key]}" in Table Permissions.` });
-  } catch (e) { return next(e); }
-}

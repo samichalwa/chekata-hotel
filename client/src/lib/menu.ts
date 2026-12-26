@@ -151,7 +151,6 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Controls", title: "Approval matrix", url: "/system-admin", icon: ShieldCheck, page: "System Administration" },
     { sub: "Controls", title: "Integrity checks", url: "/integrity", icon: ListChecks },
     { sub: "Controls", title: "Message log", url: "/message-log", icon: MessagesSquare },
-    { sub: "Controls", title: "Table permissions", url: "/system-admin/permissions", icon: KeyRound },
     { sub: "Set-up", title: "Automations", url: "/automations", icon: Workflow },
     { sub: "Set-up", title: "Settings", url: "/settings", icon: SettingsIcon },
     { sub: "Set-up", title: "Test and Live", url: "/system-admin/environment", icon: FlaskConical },
