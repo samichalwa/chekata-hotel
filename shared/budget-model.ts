@@ -170,7 +170,7 @@ export function startingAssumptions(): Assumptions {
     ["pool", "Swimming pool", "Entry", null, null, null], ["laundry", "Guest laundry", "Load", null, null, null], ["showers", "Showers", "Ticket", null, null, null]];
   const cost = (...annual: [number, number, number]) => ({ annual, before: 0 });
   return {
-    startMonth: "2027-01", openingMonth: "2027-07",
+    startMonth: "2027-03", openingMonth: "2027-03",
     rooms: [{ id: "standard", name: "Standard rooms", count: 8, rate: 2500 }, { id: "executive", name: "Executive rooms", count: 2, rate: 4500 }],
     occupancy: [{ from: 35, to: 55 }, { from: 55, to: 55 }, { from: 56, to: 64 }],
     dayUse: [4, 5, 6], dayUseRate: 80,
