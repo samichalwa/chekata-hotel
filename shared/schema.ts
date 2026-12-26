@@ -1200,6 +1200,8 @@ export const users = pgTable("users", {
   canAdjustInventory: integer("can_adjust_inventory").notNull().default(0), // Inventory/Purchasing/Internal Requisitions: cancel PR/PO/IR and make manual stock adjustments
   canConfirmBookingWithoutPayment: integer("can_confirm_booking_without_payment").notNull().default(0), // Accommodation/Facilities: override — confirm a booking before payment is received (e.g. Director's discretion)
   canCheckInWithoutId: integer("can_check_in_without_id").notNull().default(0), // Accommodation: override — check in a guest before a guest ID document has been recorded
+  canEditBudget: integer("can_edit_budget").notNull().default(0), // Budgeting: make, change and delete budget drafts
+  canApproveBudget: integer("can_approve_budget").notNull().default(0), // Budgeting: approve a budget, which locks it
   canAccessLive: integer("can_access_live").notNull().default(1), // Environment access: log in to the Live (production) environment
   canAccessTest: integer("can_access_test").notNull().default(0), // Environment access: log in to the Test environment. Admins always bypass both checks.
   storeAccess: text("store_access"), // stores this user may use: JSON array of store ids, null = every store

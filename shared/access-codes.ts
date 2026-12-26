@@ -124,7 +124,7 @@ const REGISTER: Entry[] = [
   ["FIN001", "FINAN", "Chart of Accounts", "/finance", [["FIN002", "Add or change a GL account"], ["FIN003", "Delete a GL account"]]],
   ["FIN004", "FINAN", "Accounting periods", "/finance/periods", [["FIN005", "Open, close or delete a period"]]],
   ["FIN006", "FINAN", "Bank accounts", "/finance/banking", [["FIN007", "Add or change a bank account"], ["FIN008", "Reconcile a bank account"]]],
-  ["FIN009", "FINAN", "Budgeting", "/budgeting", [["FIN010", "Add or delete budget lines"]]],
+  ["FIN009", "FINAN", "Budgeting", "/budgeting", [["FIN010", "Add or delete budget lines"], ["FIN034", "Edit budgets"], ["FIN035", "Approve budgets"]]],
   ["FIN011", "ACCTS", "Receipts to post", "/finance-daily", [["FIN012", "Post receipts"]]],
   ["FIN013", "ACCTS", "Supplier bills", "/finance-daily/bills", [["FIN014", "Record or submit a supplier bill"], ["FIN015", "Review, approve or reject a supplier bill"], ["FIN016", "Cancel a supplier bill"], ["FIN017", "Record or use a supplier credit note"]]],
   ["FIN018", "ACCTS", "Payment vouchers", "/finance-daily/vouchers", [["FIN019", "Create or submit a payment voucher"], ["FIN020", "Review, approve or reject a payment voucher"], ["FIN021", "Post a payment voucher"], ["FIN022", "Cancel a payment voucher"]]],

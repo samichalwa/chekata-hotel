@@ -619,6 +619,8 @@ const userFormSchema = z.object({
   canAdjustInventory: z.boolean(),
   canConfirmBookingWithoutPayment: z.boolean(),
   canCheckInWithoutId: z.boolean(),
+  canEditBudget: z.boolean(),
+  canApproveBudget: z.boolean(),
   canAccessLive: z.boolean(),
   canAccessTest: z.boolean(),
   storeAccess: z.array(z.number()).nullable(),
@@ -642,11 +644,12 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
           canCloseMaintenanceIssues: !!user.canCloseMaintenanceIssues, canAdjustInventory: !!user.canAdjustInventory,
           canConfirmBookingWithoutPayment: !!user.canConfirmBookingWithoutPayment,
           canCheckInWithoutId: !!user.canCheckInWithoutId,
+          canEditBudget: !!user.canEditBudget, canApproveBudget: !!user.canApproveBudget,
           canAccessLive: user.canAccessLive === undefined ? true : !!user.canAccessLive, canAccessTest: !!user.canAccessTest,
           storeAccess: parseStoreAccess({ storeAccess: user.storeAccess }),
           staffId: user.staffId ?? null,
         }
-      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canAccessLive: true, canAccessTest: false, storeAccess: [], staffId: null };
+      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canEditBudget: false, canApproveBudget: false, canAccessLive: true, canAccessTest: false, storeAccess: [], staffId: null };
   const form = useForm<UserFormInput, any, UserFormValues>({
     resolver: zodResolver(
       userFormSchema.refine((v) => user || (v.password && v.password.length >= 6), {
@@ -662,6 +665,8 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
 
   const isAdminWatch = form.watch("isAdmin");
   const permissionsWatch = form.watch("permissions");
+  const { data: me } = useCurrentUser();
+  const hasBudgetingAccess = me?.environment === "test" && (isAdminWatch || holdsAny(permissionsWatch as string[], "budgeting")); // budget planning is only in Test for now
   const hasMovieRoomAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "movie-room");
   const hasListsAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "lists");
   const hasMaintenanceAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "maintenance");
@@ -849,6 +854,32 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
                   </div>
                   <FormControl>
                     <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-check-in-without-id" />
+                  </FormControl>
+                </FormItem>
+              )} />
+            )}
+            {hasBudgetingAccess && (
+              <FormField control={form.control} name="canEditBudget" render={({ field }) => (
+                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
+                  <div>
+                    <FormLabel className="mb-0">Can edit budgets</FormLabel>
+                    <FormDescription>Allows creating, changing and deleting budget drafts. Admins always have this right.</FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-edit-budget" />
+                  </FormControl>
+                </FormItem>
+              )} />
+            )}
+            {hasBudgetingAccess && (
+              <FormField control={form.control} name="canApproveBudget" render={({ field }) => (
+                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
+                  <div>
+                    <FormLabel className="mb-0">Can approve budgets</FormLabel>
+                    <FormDescription>Allows approving a budget, which locks it and sets the income targets. Admins always have this right.</FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-approve-budget" />
                   </FormControl>
                 </FormItem>
               )} />

@@ -35,7 +35,7 @@ const AGREED = new Set([
   console.log("Actions without an address yet:", ACTION_CODES.filter((a) => !used.has(a.code)).map((a) => `${a.code} ${a.name}`).join(", ") || "none");
   console.log("Screens without an address:", SCREEN_CODES.filter((s) => !used.has(s.code)).map((a) => `${a.code} ${a.name}`).join(", ") || "none");
 
-  const TICKS = ["canEditMovieBookings", "canManageTablesList", "canManageMenuItemsList", "canCloseMaintenanceIssues", "canAdjustInventory", "canConfirmBookingWithoutPayment", "canCheckInWithoutId"];
+  const TICKS = ["canEditMovieBookings", "canManageTablesList", "canManageMenuItemsList", "canCloseMaintenanceIssues", "canAdjustInventory", "canConfirmBookingWithoutPayment", "canCheckInWithoutId", "canEditBudget", "canApproveBudget"];
   const all = Object.fromEntries(TICKS.map((t) => [t, 1])), person = (permissions: string[], extra: object = {}): Person => ({ username: "x", isAdmin: 0, permissions: JSON.stringify(permissions), ...extra });
   const fns = Object.entries(MODULE_FUNCTIONS).flatMap(([m, f]) => f!.map((x) => `${m}:${x.id}`)), rights = [...MODULE_KEYS, ...fns] as string[];
   const cases: [string, Person, string[]][] = [["nothing", person([]), []], ["admin", { ...person([]), username: "admin", isAdmin: 1 }, []], ["another administrator", { ...person([]), isAdmin: 1 }, []], ["everything", person([...MODULE_KEYS], all), []], ["all tick boxes only", person([], all), []]];

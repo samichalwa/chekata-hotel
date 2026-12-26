@@ -1,3 +1,4 @@
+import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
 import { isFunctionRight } from "@shared/functions";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
@@ -418,10 +419,10 @@ export async function registerRoutes(
   });
   app.post("/api/users", requireAdmin, async (req, res) => {
     try {
-      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canAccessLive, canAccessTest, staffId } = req.body as {
+      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canEditBudget, canApproveBudget, canAccessLive, canAccessTest, staffId } = req.body as {
         username?: string; password?: string; fullName?: string; isAdmin?: boolean; permissions?: ModuleKey[]; active?: boolean;
         canEditMovieBookings?: boolean; canManageTablesList?: boolean; canManageMenuItemsList?: boolean; canCloseMaintenanceIssues?: boolean;
-        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
+        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canEditBudget?: boolean; canApproveBudget?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
       };
       if (!username || !password || !fullName) return res.status(400).json({ error: "Username, password and full name are required." });
       if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters." });
@@ -446,6 +447,8 @@ export async function registerRoutes(
         canAdjustInventory: canAdjustInventory ? 1 : 0,
         canConfirmBookingWithoutPayment: canConfirmBookingWithoutPayment ? 1 : 0,
         canCheckInWithoutId: canCheckInWithoutId ? 1 : 0,
+        canEditBudget: canEditBudget ? 1 : 0,
+        canApproveBudget: canApproveBudget ? 1 : 0,
         canAccessLive: canAccessLive === false ? 0 : 1,
         canAccessTest: canAccessTest ? 1 : 0,
         storeAccess: await readStoreAccess(req.body.storeAccess === undefined ? [] : req.body.storeAccess), // a new user gets only the stores chosen
@@ -464,10 +467,10 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const target = await storage.getUser(id);
       if (!target) return res.status(404).json({ error: "User not found" });
-      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canAccessLive, canAccessTest, staffId } = req.body as {
+      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canEditBudget, canApproveBudget, canAccessLive, canAccessTest, staffId } = req.body as {
         username?: string; password?: string; fullName?: string; isAdmin?: boolean; permissions?: ModuleKey[]; active?: boolean;
         canEditMovieBookings?: boolean; canManageTablesList?: boolean; canManageMenuItemsList?: boolean; canCloseMaintenanceIssues?: boolean;
-        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
+        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canEditBudget?: boolean; canApproveBudget?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
       };
       const currentUserId = (req as any).user.id;
       if (currentUserId === id && isAdmin === false) {
@@ -493,6 +496,8 @@ export async function registerRoutes(
       if (typeof canAdjustInventory === "boolean") patch.canAdjustInventory = canAdjustInventory ? 1 : 0;
       if (typeof canConfirmBookingWithoutPayment === "boolean") patch.canConfirmBookingWithoutPayment = canConfirmBookingWithoutPayment ? 1 : 0;
       if (typeof canCheckInWithoutId === "boolean") patch.canCheckInWithoutId = canCheckInWithoutId ? 1 : 0;
+      if (typeof canEditBudget === "boolean") patch.canEditBudget = canEditBudget ? 1 : 0;
+      if (typeof canApproveBudget === "boolean") patch.canApproveBudget = canApproveBudget ? 1 : 0;
       if (typeof canAccessLive === "boolean") patch.canAccessLive = canAccessLive ? 1 : 0;
       if (req.body.storeAccess !== undefined) patch.storeAccess = await readStoreAccess(req.body.storeAccess);
       if (typeof canAccessTest === "boolean") patch.canAccessTest = canAccessTest ? 1 : 0;
@@ -3373,11 +3378,14 @@ export async function registerRoutes(
   });
   app.post("/api/budget-lines", requireModule("budgeting"), async (req, res) => {
     try {
-      const data = insertBudgetLineSchema.parse(req.body);
+      const data = insertBudgetLineSchema.parse(req.body), locked = await lockedTarget({ month: data.month, stream: data.incomeStreamCode });
+      if (locked) return res.status(409).json({ error: locked });
       res.status(201).json(await storage.upsertBudgetLine(data));
     } catch (err) { handleZodError(res, err); }
   });
   app.delete("/api/budget-lines/:id", requireModule("budgeting"), async (req, res) => {
+    const locked = await lockedTarget({ id: Number(req.params.id) });
+    if (locked) return res.status(409).json({ error: locked });
     await storage.deleteBudgetLine(Number(req.params.id));
     res.status(204).end();
   });
@@ -3386,6 +3394,8 @@ export async function registerRoutes(
     if (!from || !to) return res.status(400).json({ error: "from and to (YYYY-MM) query params are required" });
     res.json(await storage.getBudgetVariance(from, to));
   });
+
+  registerBudgetPlanRoutes(app); // versions built from planning assumptions, and budget against posted figures
 
   // ================= Phase 5: Assets =================
   app.get("/api/assets/gl-accounts", requireModule("assets"), async (_req, res) => {

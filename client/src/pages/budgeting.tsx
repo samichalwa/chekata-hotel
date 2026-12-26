@@ -18,6 +18,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, todayISO } from "@/lib/format";
 import type { BudgetLine, DefinitionListItem } from "@shared/schema";
+import { useCurrentUser } from "@/hooks/use-auth";
+import { BudgetPlanner } from "@/components/budget-planner";
 import { DatePair } from "@/components/date-pair";
 
 function extractErrorMessage(raw: string): string {
@@ -119,6 +121,12 @@ function BudgetLineFormDialog({ streams, trigger }: { streams: DefinitionListIte
 }
 
 export default function Budgeting() {
+  const { data: user } = useCurrentUser();
+  // Budget planning is only in Test for now. The server holds the same rule (OPEN_IN in server/budget-plans.ts).
+  return user?.environment === "test" ? <BudgetPlanner targets={<IncomeTargets />} /> : <div className="p-4 sm:p-6 space-y-6 w-full"><IncomeTargets heading /></div>;
+}
+
+function IncomeTargets({ heading = false }: { heading?: boolean }) {
   const { toast } = useToast();
   const [fromMonth, setFromMonth] = useState(currentMonthISO());
   const [toMonth, setToMonth] = useState(currentMonthISO());
@@ -143,11 +151,11 @@ export default function Budgeting() {
   const streamLabel = (code: string) => activeStreams.find((s) => s.code === code)?.label ?? streams.find((s) => s.code === code)?.label ?? code;
 
   return (
-  <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader
+  <div className="space-y-6">
+      {heading && <PageHeader
         title="Budgeting"
         description="Set monthly income-stream budgets and track variance against posted Finance actuals. Income streams are fully configurable in Lists."
-      />
+      />}
 
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-4">

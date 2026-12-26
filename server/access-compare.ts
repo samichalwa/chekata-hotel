@@ -17,7 +17,7 @@ export type Today = Map<string, Guard[]>;
 
 const TICKS: Record<string, string> = {
   requireCanEditMovieBookings: "canEditMovieBookings", requireCanManageTablesList: "canManageTablesList", requireCanManageMenuItemsList: "canManageMenuItemsList",
-  requireCanAdjustInventory: "canAdjustInventory", requireCanConfirmBookingWithoutPayment: "canConfirmBookingWithoutPayment", requireCanCheckInWithoutId: "canCheckInWithoutId",
+  requireCanAdjustInventory: "canAdjustInventory", requireCanConfirmBookingWithoutPayment: "canConfirmBookingWithoutPayment", requireCanCheckInWithoutId: "canCheckInWithoutId", requireCanEditBudget: "canEditBudget", requireCanApproveBudget: "canApproveBudget",
 };
 const BOOKING: ModuleKey[] = ["movie-room", "bar-restaurant", "accommodation", "shop"];
 /** Limits written inside the route instead of in front of it. */

@@ -76,6 +76,8 @@ export function toSafeUser(user: {
   canAdjustInventory?: number;
   canConfirmBookingWithoutPayment?: number;
   canCheckInWithoutId?: number;
+  canEditBudget?: number;
+  canApproveBudget?: number;
   canAccessLive?: number;
   canAccessTest?: number;
   storeAccess?: string | null;
@@ -97,6 +99,8 @@ export function toSafeUser(user: {
     canAdjustInventory: user.canAdjustInventory ?? 0,
     canConfirmBookingWithoutPayment: user.canConfirmBookingWithoutPayment ?? 0,
     canCheckInWithoutId: user.canCheckInWithoutId ?? 0,
+    canEditBudget: user.canEditBudget ?? 0,
+    canApproveBudget: user.canApproveBudget ?? 0,
     canAccessLive: user.canAccessLive ?? 1,
     canAccessTest: user.canAccessTest ?? 0,
     favorites: user.favorites ?? null,
@@ -288,6 +292,20 @@ export function requireCanCheckInWithoutId(req: Request, res: Response, next: Ne
   if (!user) return res.status(401).json({ error: "Not signed in" });
   if (user.isAdmin || user.canCheckInWithoutId) return next();
   return res.status(403).json({ error: "You don't have rights to check in a guest without an ID document" });
+}
+
+// Budgeting: viewing needs the menu; changing a draft and approving it are separate rights.
+export function requireCanEditBudget(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+  if (user.isAdmin || user.canEditBudget) return next();
+  return res.status(403).json({ error: "You can view budgets but not change them. The right needed is \"Can edit budgets\"." });
+}
+export function requireCanApproveBudget(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+  if (user.isAdmin || user.canApproveBudget) return next();
+  return res.status(403).json({ error: "You don't have access to this. The right needed is \"Can approve budgets\"." });
 }
 
 // Settings is restricted to the literal "admin" account only, per governance

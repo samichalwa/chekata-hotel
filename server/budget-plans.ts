@@ -1,0 +1,276 @@
+// Budget versions: a draft built from planning assumptions, approved to lock it, revised as a new version, and compared with what Finance has posted.
+import ExcelJS from "exceljs";
+import type { Express, Request } from "express";
+import { z } from "zod";
+import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
+import type { ActualRow, BudgetActuals, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
+import { requireCanApproveBudget, requireCanEditBudget, requireModule } from "./auth";
+import { getCurrentEnvironment } from "./db-context";
+import { sql } from "./storage";
+import { ShopError, r2, who, wrap } from "./shop";
+import { sendWorkbook } from "./area-reports";
+import { addTitleBlock, styleHeaderRow, styleTotalsRow } from "./reports-excel";
+
+/** Where budget planning may be used. Add "live" to release it there. The screen reads `planning` from the sign-in environment in client/src/pages/budgeting.tsx. */
+const OPEN_IN = new Set(["test"]);
+export const budgetPlanningOpen = () => OPEN_IN.has(getCurrentEnvironment());
+const run = (fn: Parameters<typeof wrap>[0]) => wrap(async (req, res) => {
+  if (!budgetPlanningOpen()) throw new ShopError("Budget planning is only available in the Test environment.", 404);
+  return fn(req, res);
+});
+
+const TABLES = `
+CREATE TABLE IF NOT EXISTS budget_versions (
+  id SERIAL PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', start_month TEXT NOT NULL, assumptions TEXT NOT NULL, adjustments TEXT NOT NULL DEFAULT '{}', note TEXT,
+  based_on INTEGER, revision INTEGER NOT NULL DEFAULT 1, replaced_lines TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL, approved_by TEXT, approved_at BIGINT);
+CREATE UNIQUE INDEX IF NOT EXISTS budget_versions_one_approved ON budget_versions (status) WHERE status = 'approved';
+CREATE TABLE IF NOT EXISTS budget_version_lines (
+  id SERIAL PRIMARY KEY, version_id INTEGER NOT NULL, month TEXT NOT NULL, line_code TEXT NOT NULL, line_name TEXT NOT NULL, line_group TEXT NOT NULL, stream TEXT, sort INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL, UNIQUE (version_id, month, line_code));
+CREATE TABLE IF NOT EXISTS budget_account_links (account_code TEXT PRIMARY KEY, line_code TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL);`;
+export const createBudgetPlanTables = (db: any) => db.unsafe(TABLES);
+
+/** Where a cost account counts until someone changes it under Account links. */
+const LINKED: Record<string, string> = { "5000": "payroll", "5010": "payroll", "5020": "payroll", "5100": "utilities", "5200": "maintenance", "5210": "admin", "5300": "admin", "5400": "admin", "6100": "depreciation" };
+
+/** The same for an income account that has no income stream yet. */
+const LINKED_INCOME: Record<string, string> = { "4000": "accommodation", "4010": "conference", "4020": "movie_seats", "4030": "restaurant", "4040": "shop_rentals" };
+const linkOf = (a: { code: string; type: string; stream?: string | null; link?: string | null }): string => a.link ?? (a.type === "income" ? a.stream ?? LINKED_INCOME[a.code] : LINKED[a.code]) ?? "";
+
+const fail = (m: string, status = 400): never => { throw new ShopError(m, status); };
+const today = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
+const monthName = (m: string) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+
+function read<T>(schema: z.ZodType<T>, v: unknown): T {
+  const r = schema.safeParse(v);
+  if (r.success) return r.data;
+  const i = r.error.issues[0], at = i.path.filter((p) => typeof p === "string").at(-1);
+  return fail(/^(Invalid|Too|Unrec)/.test(i.message) ? `Check the assumptions: ${at ? `"${String(at)}" ` : "one of them "}is missing or out of range.` : i.message);
+}
+/** Only changes to a line and month that the budget still has are kept. */
+function tidy(a: Assumptions, adj: Adjustments): Adjustments {
+  const lines = new Set(budgetLinesOf(a).map((l) => l.code)), months = new Set(monthsFrom(a.startMonth)), out: Adjustments = {};
+  for (const [line, by] of Object.entries(adj)) if (lines.has(line)) { const kept = Object.fromEntries(Object.entries(by).filter(([m]) => months.has(m))); if (Object.keys(kept).length) out[line] = kept; }
+  return out;
+}
+const summary = (r: any): BudgetPlanSummary => ({ id: r.id, name: r.name, status: r.status, startMonth: r.start_month, note: r.note ?? "", basedOn: r.based_on, basedOnName: r.based_on_name ?? null, revision: r.revision, updatedBy: r.updated_by, updatedAt: Number(r.updated_at), approvedBy: r.approved_by, approvedAt: r.approved_at == null ? null : Number(r.approved_at) });
+const plan = (r: any): BudgetPlan => ({ ...summary(r), assumptions: JSON.parse(r.assumptions), adjustments: JSON.parse(r.adjustments), replaced: r.replaced_lines ? JSON.parse(r.replaced_lines) : [] });
+async function find(id: string | number, tx: any = sql, lock = false) {
+  const [r] = await tx`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on WHERE v.id = ${Number(id)} ${lock ? tx`FOR UPDATE OF v` : tx``}`;
+  return r ?? fail("This budget no longer exists.", 404);
+}
+const sameRevision = (r: any, revision: unknown) => { if (Number(revision) !== r.revision) fail(`${r.updated_by} changed this budget after you opened it. Reload the page before saving.`, 409); };
+
+// ---------- the income targets used by Today, Daily Close, the daily report and Reports ----------
+const coveredStreams = (a: Assumptions) => Array.from(new Set([...budgetLinesOf(a).map((l) => l.stream), ...budgetLinesOf(startingAssumptions()).map((l) => l.stream)].filter(Boolean))) as string[];
+const handEntered = (tx: any, a: Assumptions) => tx`SELECT month, income_stream_code AS stream, budgeted_amount AS amount, notes FROM budget_lines
+  WHERE version_id IS NULL AND month BETWEEN ${a.startMonth} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND income_stream_code IN ${tx(coveredStreams(a))} ORDER BY month, income_stream_code`;
+async function writeTargets(tx: any, id: number, name: string, a: Assumptions) {
+  const now = Date.now();
+  await tx`DELETE FROM budget_lines WHERE month BETWEEN ${a.startMonth} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND (version_id IS NOT NULL OR income_stream_code IN ${tx(coveredStreams(a))})`;
+  await tx`INSERT INTO budget_lines (month, income_stream_code, budgeted_amount, notes, version_id, created_at, updated_at)
+    SELECT month, stream, SUM(amount), ${`From ${name}`}, ${id}::int, ${now}::bigint, ${now}::bigint FROM budget_version_lines WHERE version_id = ${id} AND line_group = 'income' AND stream IS NOT NULL GROUP BY month, stream HAVING SUM(amount) <> 0`;
+}
+/** Today and Reports read the income stream on the account itself. */
+async function tagIncomeAccounts(tx: any) {
+  for (const x of await accounts(tx)) if (x.type === "income" && linkOf(x) !== (x.stream ?? "")) await tx`UPDATE chart_of_accounts SET income_stream_code = ${linkOf(x) || null} WHERE code = ${x.code}`;
+}
+/** Copying Live over Test clears the targets and the streams on accounts; the approved budget puts its own back. */
+export async function restoreBudgetTargets(db: any) {
+  const done = await db`SELECT * FROM budget_versions WHERE status IN ('approved', 'superseded') ORDER BY approved_at, id`; // oldest first, as they were approved
+  if (done.length) await db.begin(async (tx: any) => { for (const r of done) await writeTargets(tx, r.id, r.name, JSON.parse(r.assumptions)); await tagIncomeAccounts(tx); });
+}
+/** A target that comes from the approved budget is changed by revising the budget. */
+export async function lockedTarget(where: { id: number } | { month: string; stream: string }): Promise<string | null> {
+  const [r] = "id" in where ? await sql`SELECT v.name FROM budget_lines b JOIN budget_versions v ON v.id = b.version_id WHERE b.id = ${where.id}`
+    : await sql`SELECT v.name FROM budget_lines b JOIN budget_versions v ON v.id = b.version_id WHERE b.month = ${where.month} AND b.income_stream_code = ${where.stream}`;
+  return r ? `This amount comes from the approved budget "${r.name}". Revise that budget to change it.` : null;
+}
+
+// ---------- budget against posted figures ----------
+const accounts = async (tx: any = sql) => await tx`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link FROM chart_of_accounts a LEFT JOIN budget_account_links k ON k.account_code = a.code WHERE a.type IN ('income', 'expense') AND a.active = 1 ORDER BY a.code` as any[];
+export async function budgetActuals(from: string, to: string): Promise<BudgetActuals> {
+  // Each month uses the version approved last, so a revision that starts later leaves the earlier months as they were.
+  const budget = await sql`SELECT l.* FROM budget_version_lines l JOIN budget_versions v ON v.id = l.version_id WHERE l.month BETWEEN ${from} AND ${to} AND v.status IN ('approved', 'superseded')
+    AND v.id = (SELECT v2.id FROM budget_versions v2 JOIN budget_version_lines l2 ON l2.version_id = v2.id WHERE l2.month = l.month AND v2.status IN ('approved', 'superseded') ORDER BY v2.approved_at DESC, v2.id DESC LIMIT 1) ORDER BY l.sort` as any[];
+  const posted = await sql`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link, SUM(l.debit - l.credit)::float8 AS debit
+    FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
+    WHERE j.status = 'posted' AND a.type IN ('income', 'expense') AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5 ORDER BY a.code` as any[];
+  const labels = new Map((await sql`SELECT i.code, i.label FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream'` as any[]).map((r) => [r.code, r.label]));
+  const [v] = await sql`SELECT id, name, start_month FROM budget_versions WHERE status = 'approved'` as any[];
+  // Bar and restaurant sales often share one account. Until an account is linked to Bar, the two are compared together.
+  const barApart = (await accounts()).some((a) => a.type === "income" && linkOf(a) === "bar");
+  if (!barApart) { labels.set("restaurant", "Restaurant and bar"); for (const b of budget) if (b.stream === "bar") b.stream = "restaurant"; }
+
+  const now = today(), month = now.slice(0, 7), days = new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7), 0)).getUTCDate();
+  const due = (m: string) => (m < month ? 1 : m > month ? 0 : Number(now.slice(8)) / days);
+  type Sum = ActualRow & { due: number };
+  const rows = new Map<string, Sum>(), row = (key: string, name: string, group: "income" | "cost") => rows.get(key) ?? rows.set(key, { key, name, group, budget: 0, actual: 0, difference: 0, flag: null, due: 0 }).get(key)!;
+  for (const b of budget) {
+    if (b.line_group === "cash") continue;
+    const income = b.line_group === "income" as Group;
+    const r = income ? row(`i:${b.stream}`, labels.get(b.stream) ?? b.line_name, "income") : row(`c:${b.line_code}`, b.line_name, "cost");
+    r.budget += b.amount; r.due += b.amount * due(b.month);
+  }
+  const unlinked: BudgetActuals["unlinked"] = [];
+  for (const p of posted) {
+    const amount = p.type === "income" ? -p.debit : p.debit;
+    const link = linkOf(p), line = p.type === "expense" ? COST_LINES.find((l) => l.code === link) : null;
+    if (p.type === "income" && link) row(`i:${link}`, labels.get(link) ?? link, "income").actual += amount;
+    else if (line) row(`c:${line.code}`, line.name, "cost").actual += amount;
+    else if (r2(amount)) unlinked.push({ code: p.code, name: p.name, type: p.type, amount: r2(amount) });
+  }
+  const list = Array.from(rows.values()).map(({ due, ...r }): ActualRow => ({
+    ...r, budget: r2(r.budget), actual: r2(r.actual), difference: r2(r.actual - r.budget),
+    flag: r.group === "cost" ? (r.actual > r.budget + 1 ? "over" : null) : due > 0 && r.actual < due * 0.9 ? "behind" : null,
+  })).filter((r) => r.budget || r.actual);
+  return { from, to, version: v ? { id: v.id, name: v.name, startMonth: v.start_month } : null, hasBudget: budget.length > 0, rows: list, unlinked };
+}
+/** For the Owner's alerts: cost lines already past this month's budget. */
+export async function overBudgetNow() {
+  if (!budgetPlanningOpen()) return [];
+  const m = today().slice(0, 7), a = await budgetActuals(m, m);
+  return a.hasBudget ? a.rows.filter((r) => r.flag === "over").sort((x, y) => y.difference - x.difference) : [];
+}
+
+// ---------- Excel ----------
+const GROUPS: [Group, string][] = [["income", "Income"], ["direct", "Direct costs"], ["operating", "Operating costs"], ["below", "Depreciation and interest"], ["cash", "Loan repayment"]];
+export function budgetWorkbook(p: BudgetPlan, b: Budget): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook(), last = b.months.length, KES = "#,##0;(#,##0);-";
+  const state = p.status === "approved" ? "Approved" : p.status === "draft" ? "Draft" : "Replaced by a later version", title = `${p.name} (${state})`;
+  const col = (n: number) => { let s = ""; while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const page = { orientation: "landscape" as const, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  const years = Array.from({ length: Math.ceil(last / 12) }, (_, y) => ({ name: `${monthName(b.months[y * 12])} – ${monthName(b.months[Math.min(last, y * 12 + 12) - 1])}`, a: y * 12, z: Math.min(last, y * 12 + 12) }));
+  const part = (v: number[], y: { a: number; z: number }) => r2(v.slice(y.a, y.z).reduce((s, x) => s + x, 0));
+
+  const yearly = wb.addWorksheet("Yearly summary", { pageSetup: { ...page, fitToHeight: 1 } }), monthly = wb.addWorksheet("Monthly budget", { views: [{ state: "frozen", xSplit: 1, ySplit: 4 }], pageSetup: page });
+  addTitleBlock(monthly, "The Chekata", title, undefined, undefined, "H"); monthly.getCell("A2").value = `Monthly budget, KES. Shaded amounts were set by hand.`;
+  styleHeaderRow(monthly.addRow(["Line", ...b.months.map(monthName)]));
+  const at: Record<string, number> = {}, totalRow = (key: string, name: string, f: (c: string) => string, values: number[]) => {
+    const r = monthly.addRow([name, ...values.map((v, i) => ({ formula: f(col(i + 2)), result: r2(v) }))]); at[key] = r.number; styleTotalsRow(r);
+  };
+  for (const [g, name] of GROUPS) {
+    const lines = b.lines.filter((l) => l.group === g), first = monthly.rowCount + 1;
+    for (const l of lines) {
+      const r = monthly.addRow([l.name, ...l.amounts]); at[l.code] = r.number;
+      l.byHand.forEach((h, i) => { if (h) r.getCell(i + 2).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF2CC" } }; });
+    }
+    if (g !== "cash") totalRow(g, `Total ${name.toLowerCase()}`, (c) => `SUM(${c}${first}:${c}${first + lines.length - 1})`, b.totals.map((t) => t[g as "income"]));
+    if (g === "operating") totalRow("ebitda", "Operating profit", (c) => `${c}${at.income}-${c}${at.direct}-${c}${at.operating}`, b.totals.map((t) => t.ebitda));
+    if (g === "below") totalRow("profit", "Net profit before tax", (c) => `${c}${at.ebitda}-${c}${at.below}`, b.totals.map((t) => t.profit));
+    if (g === "cash") totalRow("cash", "Cash after loan payments", (c) => `${c}${at.ebitda}-${c}${at.interest}-${c}${at.principal}`, b.totals.map((t) => t.cash));
+  }
+  monthly.getColumn(1).width = 34;
+  for (let c = 2; c <= last + 1; c++) { monthly.getColumn(c).width = 13; for (let r = 4; r <= monthly.rowCount; r++) { monthly.getCell(r, c).alignment = { horizontal: "right" }; if (r > 4) monthly.getCell(r, c).numFmt = KES; } }
+
+  addTitleBlock(yearly, "The Chekata", title, undefined, undefined, "D"); yearly.getCell("A2").value = "Totals for each 12 months, KES";
+  styleHeaderRow(yearly.addRow(["Line", ...years.map((y) => y.name)]));
+  const linked = (key: string, name: string, v: number[], total = false) => { const r = yearly.addRow([name, ...years.map((y) => ({ formula: `SUM('Monthly budget'!${col(y.a + 2)}${at[key]}:${col(y.z + 1)}${at[key]})`, result: part(v, y) }))]); if (total) styleTotalsRow(r); };
+  const T: Partial<Record<Group, [string, string, keyof Budget["totals"][number]][]>> = { income: [["income", "Total income", "income"]], direct: [["direct", "Total direct costs", "direct"]], operating: [["operating", "Total operating costs", "operating"], ["ebitda", "Operating profit", "ebitda"]], below: [["below", "Total depreciation and interest", "below"], ["profit", "Net profit before tax", "profit"]], cash: [["cash", "Cash after loan payments", "cash"]] };
+  for (const [g] of GROUPS) { for (const l of b.lines.filter((l) => l.group === g)) linked(l.code, l.name, l.amounts); for (const [k, name, f] of T[g]!) linked(k, name, b.totals.map((t) => t[f]), true); }
+  yearly.getColumn(1).width = 34; for (let c = 2; c <= years.length + 1; c++) { yearly.getColumn(c).width = 24; for (let r = 4; r <= yearly.rowCount; r++) { yearly.getCell(r, c).alignment = { horizontal: "right" }; if (r > 4) yearly.getCell(r, c).numFmt = KES; } }
+
+  const as = wb.addWorksheet("Assumptions", { pageSetup: page }), a = p.assumptions;
+  addTitleBlock(as, "The Chekata", title, undefined, undefined, "F"); as.getCell("A2").value = "Assumptions behind the calculated amounts";
+  const block = (head: string[], rows: unknown[][]) => { styleHeaderRow(as.addRow(head)); for (const r of rows) as.addRow(r); as.addRow([]); };
+  const from = (m: string | null, none: string) => (m ? monthName(m) : none);
+  block(["Dates", "Month"], [["Budget starts", monthName(a.startMonth)], ["Hotel opens", monthName(a.openingMonth)]]);
+  block(["Rooms", "Number", "Rate (KES)"], a.rooms.map((r) => [r.name, r.count, r.rate]));
+  block(["Occupancy", "First month %", "Last month %", "Day-use %"], a.occupancy.map((o, i) => [`Year ${i + 1} from opening`, o.from, o.to, a.dayUse[i]]));
+  block(["Season", "Factor"], a.season.map((s, i) => [new Date(Date.UTC(2026, i, 15)).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }), s]));
+  block(["Restaurant, bar, movies and conference", "Value"], [["Day-use rate, % of room rate", a.dayUseRate], ["Restaurant seats", a.restaurant.seats], ["Sittings a day", a.restaurant.sittings], ["Seats filled %", a.restaurant.share], ["Meals per occupied room-night", a.restaurant.perNight], ["Spend per meal", a.restaurant.spend], ["Food cost %", a.restaurant.foodCost],
+    ["Bar customers a day", a.bar.patrons], ["Bar spend each", a.bar.spend], ["Bar markup on cost %", a.bar.markup], ["Movie seats sold per show", a.movie.seatsSold], ["Shows per weekend day", a.movie.shows], ["Movie ticket", a.movie.price], ["Conference guests per event", a.conference.delegates], ["Minimum guests charged", a.conference.minimum], ["Events a month", a.conference.events], ["Rate per guest", a.conference.rate]]);
+  block(["Position", "Number", "Monthly salary (KES)", "Starts"], a.staff.map((s) => [s.position, s.count, s.salary, from(s.start, "At opening")]));
+  block(["Payroll", "Value"], [["Yearly pay rise %", a.payroll.raise], ["Employer contributions %", a.payroll.benefits], ["NITA levy per person a month", a.payroll.nita]]);
+  block(["Shop", "Monthly rent (KES)", "Starts"], a.shops.map((s) => [s.name, s.rent, from(s.start, "Not set")]));
+  block(["Other income", "Unit", "Price (KES)", "Units a month", "Starts", "Direct cost %"], a.streams.map((s) => [s.name, s.unit, s.price ?? "Not set", s.volume ?? "Not set", from(s.start, "Not set"), s.costPct]));
+  block(["Running costs (KES)", "Year 1", "Year 2", "Year 3", "Each month before opening"], (["utilities", "maintenance", "marketing", "insurance", "admin"] as const).map((c) => [b.lines.find((l) => l.code === c)!.name.replace(" and booking commission", ""), ...a.costs[c].annual, a.costs[c].before]));
+  block(["Booking commission", "Value"], [["Commission %", a.commission.rate], ["Rooms booked through agents %", a.commission.share]]);
+  block(["Assets", "Cost (KES)", "Years"], a.assets.map((x) => [x.name, x.cost, x.years]));
+  block(["Loan", "Value"], [["Amount (KES)", a.loan.amount], ["Interest % a year", a.loan.rate], ["Years", a.loan.years]]);
+  as.getColumn(1).width = 42; for (let c = 2; c <= 6; c++) as.getColumn(c).width = c === 5 ? 26 : 21;
+  as.eachRow((r, n) => { if (n > 3) r.eachCell((c, i) => { if (i > 1) { c.alignment = { horizontal: "right" }; if (typeof c.value === "number") c.numFmt = "#,##0.##"; } }); });
+  // "#,##0.##" leaves a bare point after whole numbers.
+  as.eachRow((r) => r.eachCell((c) => { if (typeof c.value === "number") c.numFmt = Number.isInteger(c.value) ? "#,##0" : "#,##0.00"; }));
+  return wb;
+}
+
+// ---------- addresses ----------
+const newPlan = z.object({ name: z.string().trim().min(1, "Give the budget a name").max(80), fromId: z.number().int().positive().nullish() });
+const change = z.object({ revision: z.number(), name: z.string().trim().min(1, "Give the budget a name").max(80), note: z.string().max(1000), assumptions: assumptionsSchema, adjustments: adjustmentsSchema });
+const view = requireModule("budgeting");
+
+export function registerBudgetPlanRoutes(app: Express) {
+  app.get("/api/budget-plans", view, run(async (_req, res) => {
+    res.json((await sql`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
+  }));
+  app.post("/api/budget-plans", view, requireCanEditBudget, run(async (req, res) => {
+    const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, a: Assumptions = base ? JSON.parse(base.assumptions) : startingAssumptions();
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at)
+      VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    res.status(201).json(plan(await find(r.id)));
+  }));
+  app.get("/api/budget-plans/:id", view, run(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
+  app.patch("/api/budget-plans/:id", view, requireCanEditBudget, run(async (req, res) => {
+    const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments);
+    await sql.begin(async (tx: any) => {
+      const r = await find(String(req.params.id), tx, true);
+      if (r.status !== "draft") fail("An approved budget can't be changed. Revise it to make a new draft.", 409);
+      sameRevision(r, b.revision);
+      await tx`UPDATE budget_versions SET name = ${b.name}, note = ${b.note.trim()}, start_month = ${b.assumptions.startMonth}, assumptions = ${JSON.stringify(b.assumptions)}, adjustments = ${JSON.stringify(adj)}, revision = revision + 1, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${r.id}`;
+    });
+    res.json(plan(await find(String(req.params.id))));
+  }));
+  app.delete("/api/budget-plans/:id", view, requireCanEditBudget, run(async (req, res) => {
+    const gone = await sql`DELETE FROM budget_versions WHERE id = ${Number(req.params.id)} AND status = 'draft' RETURNING id`;
+    if (!gone.length) { await find(String(req.params.id)); fail("Only a draft can be deleted.", 409); }
+    res.status(204).end();
+  }));
+  app.get("/api/budget-plans/:id/approval", view, run(async (req, res) => {
+    const r = await find(String(req.params.id)), [now] = await sql`SELECT name FROM budget_versions WHERE status = 'approved'`;
+    res.json({ handEntered: (await handEntered(sql, JSON.parse(r.assumptions))).length, replaces: now?.name ?? null });
+  }));
+  app.post("/api/budget-plans/:id/approve", view, requireCanApproveBudget, run(async (req, res) => {
+    await sql.begin(async (tx: any) => {
+      await tx`LOCK TABLE budget_versions IN SHARE ROW EXCLUSIVE MODE`; // two approvals at once would leave two approved budgets
+      const r = await find(String(req.params.id), tx);
+      if (r.status !== "draft") fail("This budget is already approved.", 409);
+      sameRevision(r, req.body?.revision);
+      const a = read(assumptionsSchema, JSON.parse(r.assumptions)), b = calculateBudget(a, JSON.parse(r.adjustments)), now = Date.now();
+      const rows = b.lines.flatMap((l, sort) => b.months.map((month, i) => ({ version_id: r.id, month, line_code: l.code, line_name: l.name, line_group: l.group, stream: l.stream ?? null, sort, amount: l.amounts[i] })));
+      for (let i = 0; i < rows.length; i += 500) await tx`INSERT INTO budget_version_lines ${tx(rows.slice(i, i + 500))}`;
+      const replaced = await handEntered(tx, a);
+      await tx`UPDATE budget_versions SET status = 'superseded' WHERE status = 'approved'`;
+      await tx`UPDATE budget_versions SET status = 'approved', approved_by = ${who(req)}, approved_at = ${now}, replaced_lines = ${JSON.stringify(replaced)} WHERE id = ${r.id}`;
+      await writeTargets(tx, r.id, r.name, a);
+      await tagIncomeAccounts(tx);
+    });
+    res.json(plan(await find(String(req.params.id))));
+  }));
+  app.get("/api/budget-plans/:id/excel", view, run(async (req, res) => {
+    const p = plan(await find(String(req.params.id)));
+    await sendWorkbook(res, budgetWorkbook(p, calculateBudget(p.assumptions, p.adjustments)), (/budget/i.test(p.name) ? p.name : `Budget ${p.name}`).replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, ""), { start: 0, end: 0 });
+  }));
+  app.get("/api/budget-actuals", view, run(async (req: Request, res) => {
+    const { from, to } = req.query as Record<string, string>;
+    if (!MONTH.test(from) || !MONTH.test(to) || from > to) fail("Choose the first and last month.");
+    res.json(await budgetActuals(from, to));
+  }));
+  app.get("/api/budget-account-links", view, run(async (_req, res) => {
+    const streams = await sql`SELECT i.code, i.label AS name FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' AND i.active = 1 ORDER BY i.sort_order`;
+    res.json({ accounts: (await accounts()).map((a) => ({ code: a.code, name: a.name, type: a.type, line: linkOf(a) })), streams, costs: COST_LINES });
+  }));
+  app.put("/api/budget-account-links", view, requireCanEditBudget, run(async (req, res) => {
+    const links = read(z.array(z.object({ code: z.string().min(1).max(40), line: z.string().max(60) })).max(1000), req.body?.links);
+    await sql.begin(async (tx: any) => {
+      const known = await accounts(tx), streams = new Set((await tx`SELECT i.code FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream'` as any[]).map((x) => x.code));
+      for (const l of links) {
+        const a = known.find((x) => x.code === l.code) ?? fail(`Account ${l.code} is no longer active. Reload the page.`, 409);
+        if (l.line && !(a.type === "income" ? streams.has(l.line) : COST_LINES.some((c) => c.code === l.line))) fail(`Choose a budget line from the list for ${a.code} ${a.name}.`);
+        await tx`INSERT INTO budget_account_links (account_code, line_code, updated_by, updated_at) VALUES (${l.code}, ${l.line}, ${who(req)}, ${Date.now()}) ON CONFLICT (account_code) DO UPDATE SET line_code = EXCLUDED.line_code, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
+        if (a.type === "income") await tx`UPDATE chart_of_accounts SET income_stream_code = ${l.line || null} WHERE code = ${l.code}`;
+      }
+    });
+    res.json({ ok: true });
+  }));
+}

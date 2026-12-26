@@ -156,7 +156,7 @@ function AppRouter() {
       <Route path="/purchasing/:tab?" component={() => <Guarded moduleKey="purchasing" component={Purchasing} />} />
       <Route path="/internal-requisitions/:tab?" component={() => <Guarded moduleKey="internal-requisitions" component={InternalRequisitions} />} />
       <Route path="/temporary-labor-requisitions" component={() => <Guarded moduleKey="hr" component={TemporaryLaborRequisitions} />} />
-      <Route path="/budgeting" component={() => <Guarded moduleKey="budgeting" component={Budgeting} />} />
+      <Route path="/budgeting/:tab?" component={() => <Guarded moduleKey="budgeting" component={Budgeting} />} />
       <Route path="/assets/:tab?" component={() => <Guarded moduleKey="assets" component={AssetsPage} />} />
       <Route path="/water-sales/:tab?" component={() => <Guarded moduleKey="water-sales" component={WaterSalesPage} />} />
       <Route path="/shop/:tab?" component={() => <Guarded moduleKey="shop" component={ShopPage} />} />

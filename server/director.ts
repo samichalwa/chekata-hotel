@@ -415,6 +415,10 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const gap = budget.proRataBudget - budget.actual;
     alerts.push({ id: "budget-behind", severity: "warning", title: "Posted income is behind budget", detail: `KES ${Math.round(gap).toLocaleString("en-KE")} below the pro-rata target for today.`, link: "/budgeting" });
   }
+  if (can("budgeting")) {
+    const over = await (await import("./budget-plans")).overBudgetNow();
+    if (over.length) alerts.push({ id: "budget-over", severity: "warning", title: `${over.length} cost line${over.length === 1 ? "" : "s"} over this month's budget`, detail: over.slice(0, 3).map((r) => `${r.name}: KES ${Math.round(r.difference).toLocaleString("en-KE")} over`).join(", ") + (over.length > 3 ? ` and ${over.length - 3} more` : ""), link: "/budgeting/actual" });
+  }
   if (people && people.onLeaveToday > 0) {
     alerts.push({ id: "leave-today", severity: "info", title: `${people.onLeaveToday} staff on leave today`, detail: people.names.slice(0, 4).join(", ") + (people.names.length > 4 ? "…" : ""), link: "/leave" });
   }

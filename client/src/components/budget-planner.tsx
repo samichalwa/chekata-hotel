@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Copy, FileSpreadsheet, Link2, Plus, Save, Trash2, TrendingDown, TrendingUp, Undo2, Wallet } from "lucide-react";
+import { calculateBudget, assumptionsSchema, type Adjustments, type Assumptions, type Budget } from "@shared/budget-model";
+import type { AccountLinks, BudgetActuals, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
+import { AssumptionCards } from "@/components/budget-assumptions";
+import { BudgetTable } from "@/components/budget-table";
+import { monthName, plainAmount } from "@/components/budget-fields";
+import { DatePair } from "@/components/date-pair";
+import { PageHeader, StatCard } from "@/components/stat-card";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCurrentUser } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import { errText } from "@/lib/api-error";
+import { formatKES } from "@/lib/format";
+import { usePageTab } from "@/lib/page-tab";
+import { apiRequest, authedFetch, queryClient } from "@/lib/queryClient";
+
+type Edit = { revision: number; name: string; note: string; assumptions: Assumptions; adjustments: Adjustments };
+/** Changes not saved yet, kept while the person looks at another screen. */
+const unsaved = new Map<number, Edit>();
+let lastOpened: number | null = null;
+
+const STATUS = { draft: "Draft", approved: "Approved", superseded: "Replaced" } as const;
+const StatusBadge = ({ status }: { status: BudgetPlanSummary["status"] }) => <Badge variant={status === "approved" ? "default" : status === "draft" ? "secondary" : "outline"}>{STATUS[status]}</Badge>;
+const when = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const refresh = () => queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(budget-|director)/.test(String(q.queryKey[0])) });
+
+export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
+  const { data: me } = useCurrentUser(), { toast } = useToast();
+  const canEdit = !!me?.isAdmin || !!me?.canEditBudget, canApprove = !!me?.isAdmin || !!me?.canApproveBudget;
+  const [tab, setTab] = usePageTab("/budgeting", "budget");
+  const { data: plans, isLoading, error } = useQuery<BudgetPlanSummary[]>({ queryKey: ["/api/budget-plans"], refetchOnMount: "always" });
+  const [chosen, setChosen] = useState<number | null>(lastOpened);
+  const id = plans?.some((p) => p.id === chosen) ? chosen : plans?.[0]?.id ?? null;
+  const { data: plan } = useQuery<BudgetPlan>({ queryKey: [`/api/budget-plans/${id}`], enabled: id != null, refetchOnMount: "always" });
+  const [, redraw] = useState(0);
+  const saved: Edit | null = useMemo(() => (plan ? { revision: plan.revision, name: plan.name, note: plan.note, assumptions: plan.assumptions, adjustments: plan.adjustments } : null), [plan]);
+  const edit = (plan && unsaved.get(plan.id)) || saved, dirty = !!plan && unsaved.has(plan.id), draft = plan?.status === "draft", open = draft && canEdit;
+  const budget = useMemo(() => (edit ? calculateBudget(edit.assumptions, edit.adjustments) : null), [edit]);
+  const [naming, setNaming] = useState<null | { fromId: number | null; name: string }>(null), [approving, setApproving] = useState(false), [removing, setRemoving] = useState<BudgetPlanSummary | null>(null);
+
+  const pick = (n: number) => { lastOpened = n; setChosen(n); };
+  const change = (part: Partial<Edit>) => { if (!plan || !edit || !open) return; unsaved.set(plan.id, { ...edit, ...part }); redraw((x) => x + 1); };
+  const discard = () => { if (plan) unsaved.delete(plan.id); redraw((x) => x + 1); };
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (unsaved.size) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const oops = (title: string) => (e: Error) => { toast({ title, description: errText(e), variant: "destructive" }); };
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const ok = assumptionsSchema.safeParse(edit!.assumptions);
+      if (!ok.success) { const m = ok.error.issues[0].message; throw new Error(/^(Invalid|Too)/.test(m) ? "One of the assumptions is missing or out of range." : m); }
+      return (await (await apiRequest("PATCH", `/api/budget-plans/${plan!.id}`, edit)).json()) as BudgetPlan;
+    },
+    onSuccess: (p) => { unsaved.delete(p.id); queryClient.setQueryData([`/api/budget-plans/${p.id}`], p); refresh(); toast({ title: "Budget saved" }); },
+    onError: oops("Not saved"),
+  });
+  const create = useMutation({
+    mutationFn: async (b: { name: string; fromId: number | null }) => (await (await apiRequest("POST", "/api/budget-plans", b)).json()) as BudgetPlan,
+    onSuccess: (p) => { queryClient.setQueryData([`/api/budget-plans/${p.id}`], p); queryClient.setQueryData<BudgetPlanSummary[]>(["/api/budget-plans"], (l = []) => [...l, p]); pick(p.id); setNaming(null); setTab("assumptions"); refresh(); toast({ title: "Draft created" }); },
+    onError: oops("Draft not created"),
+  });
+  const approve = useMutation({
+    mutationFn: async () => (await (await apiRequest("POST", `/api/budget-plans/${plan!.id}/approve`, { revision: plan!.revision })).json()) as BudgetPlan,
+    onSuccess: (p) => { setApproving(false); queryClient.setQueryData([`/api/budget-plans/${p.id}`], p); refresh(); toast({ title: "Budget approved and locked" }); },
+    onError: (e: Error) => { setApproving(false); refresh(); oops("Not approved")(e); },
+  });
+  const remove = useMutation({
+    mutationFn: async (n: number) => { await apiRequest("DELETE", `/api/budget-plans/${n}`); return n; },
+    onSuccess: (n) => { unsaved.delete(n); setRemoving(null); queryClient.setQueryData<BudgetPlanSummary[]>(["/api/budget-plans"], (l = []) => l.filter((p) => p.id !== n)); refresh(); toast({ title: "Draft deleted" }); },
+    onError: (e: Error) => { setRemoving(null); refresh(); oops("Not deleted")(e); },
+  });
+  const excel = useMutation({
+    mutationFn: async (p: BudgetPlanSummary) => {
+      const r = await authedFetch(`/api/budget-plans/${p.id}/excel`), url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+      a.href = url; a.download = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "Chekata-Budget.xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
+    onError: oops("Excel not downloaded"),
+  });
+
+  const startNew = () => setNaming({ fromId: null, name: `Budget ${new Date().getFullYear() + (new Date().getMonth() > 5 ? 1 : 0)}` });
+  const revise = (p: BudgetPlanSummary) => setNaming({ fromId: p.id, name: `${p.name} – revised`.slice(0, 80) });
+  const none = !isLoading && !error && !plans?.length;
+
+  const empty = (
+    <Card className="flex flex-col items-center gap-3 p-8 text-center" data-testid="card-no-budget">
+      <Wallet className="h-8 w-8 text-muted-foreground" />
+      <div><p className="font-medium">No budget yet</p><p className="mt-1 text-sm text-muted-foreground">A new budget starts with the planning model's figures. You can change every one of them.</p></div>
+      {canEdit ? <Button onClick={startNew} data-testid="button-first-budget"><Plus className="mr-1 h-4 w-4" />New budget</Button> : <p className="text-sm text-muted-foreground">The right needed to create one is "Can edit budgets".</p>}
+    </Card>
+  );
+
+  return (
+    <div className="p-4 sm:p-6 space-y-5 w-full">
+      <PageHeader title="Budgeting" description="Plan 36 months, approve the budget, then follow it against what Finance has posted." />
+      <Tabs page value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="budget" data-testid="tab-budget">Budget</TabsTrigger>
+          <TabsTrigger value="assumptions" data-testid="tab-assumptions">Assumptions</TabsTrigger>
+          <TabsTrigger value="actual" data-testid="tab-actual">Budget vs actual</TabsTrigger>
+          <TabsTrigger value="versions" data-testid="tab-versions">Versions</TabsTrigger>
+          <TabsTrigger value="targets" data-testid="tab-targets">Income targets</TabsTrigger>
+        </TabsList>
+
+        {error && <Card className="mt-4 p-6 text-sm text-destructive">{errText(error)}</Card>}
+        {(tab === "budget" || tab === "assumptions") && !none && !!plans && (
+          <Card className="mt-4 flex flex-wrap items-center gap-2 p-3" data-testid="card-budget-version">
+            <Select value={id ? String(id) : undefined} onValueChange={(v) => pick(Number(v))}>
+              <SelectTrigger className="w-full sm:w-72" aria-label="Budget version" data-testid="select-budget-version"><SelectValue placeholder="Budget" /></SelectTrigger>
+              <SelectContent>{plans.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name} ({STATUS[p.status].toLowerCase()})</SelectItem>)}</SelectContent>
+            </Select>
+            {plan && <StatusBadge status={plan.status} />}
+            {dirty && <span className="text-xs text-muted-foreground" data-testid="text-unsaved">Not saved</span>}
+            <div className="flex flex-wrap gap-2 sm:ml-auto">
+              {dirty && <Button variant="ghost" size="sm" onClick={discard} data-testid="button-discard-budget"><Undo2 className="mr-1 h-4 w-4" />Undo changes</Button>}
+              {open && dirty && <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-budget"><Save className="mr-1 h-4 w-4" />{save.isPending ? "Saving…" : "Save"}</Button>}
+              {plan && !dirty && <Button variant="outline" size="sm" onClick={() => excel.mutate(plan)} disabled={excel.isPending} data-testid="button-budget-excel"><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>}
+              {plan && draft && !dirty && canApprove && <Button size="sm" onClick={() => setApproving(true)} data-testid="button-approve-budget"><CheckCircle2 className="mr-1 h-4 w-4" />Approve</Button>}
+              {plan && !draft && canEdit && <Button variant="outline" size="sm" onClick={() => revise(plan)} data-testid="button-revise-budget"><Copy className="mr-1 h-4 w-4" />Revise</Button>}
+            </div>
+          </Card>
+        )}
+
+        <TabsContent value="budget" className="mt-4 space-y-4">
+          {isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
+          {none ? empty : budget && edit && plan && (
+            <><YearCards budget={budget} />
+              <BudgetTable key={plan.id} budget={budget} editable={!!open} onChange={(adjustments) => change({ adjustments })} adjustments={edit.adjustments} /></>
+          )}
+        </TabsContent>
+        <TabsContent value="assumptions" className="mt-4 space-y-4">
+          {none ? empty : budget && edit && plan && (
+            <><YearCards budget={budget} />
+              {!draft && <p className="text-sm text-muted-foreground">This budget is locked. Choose Revise to change it in a new draft.</p>}
+              {draft && !canEdit && <p className="text-sm text-muted-foreground">You can view this draft. The right needed to change it is "Can edit budgets".</p>}
+              <AssumptionCards value={edit.assumptions} budget={budget} editable={!!open} onChange={(assumptions) => change({ assumptions })} /></>
+          )}
+        </TabsContent>
+        <TabsContent value="actual" className="mt-4 space-y-4"><Actuals canEdit={canEdit} /></TabsContent>
+        <TabsContent value="versions" className="mt-4 space-y-4">
+          {none ? empty : (
+            <>
+              {canEdit && <div className="flex justify-end"><Button size="sm" onClick={startNew} data-testid="button-new-budget"><Plus className="mr-1 h-4 w-4" />New budget</Button></div>}
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {plans?.map((p) => (
+                  <Card key={p.id} className="flex flex-col gap-3 p-4" data-testid={`card-version-${p.id}`}>
+                    <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words font-medium">{p.name}</p><StatusBadge status={p.status} /></div>
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
+                      <p>36 months from {monthName(p.startMonth)}</p>
+                      {p.basedOnName && <p>Revised from {p.basedOnName}</p>}
+                      <p>{p.approvedAt ? `Approved by ${p.approvedBy}, ${when(p.approvedAt)}` : `Last changed by ${p.updatedBy}, ${when(p.updatedAt)}`}</p>
+                      {unsaved.has(p.id) && <p className="text-foreground">Has changes that are not saved</p>}
+                    </div>
+                    <div className="mt-auto flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => { pick(p.id); setTab("budget"); }} data-testid={`button-open-version-${p.id}`}>Open</Button>
+                      <Button size="sm" variant="ghost" onClick={() => excel.mutate(p)} disabled={excel.isPending} data-testid={`button-excel-version-${p.id}`}><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>
+                      {canEdit && <Button size="sm" variant="ghost" onClick={() => revise(p)} data-testid={`button-revise-version-${p.id}`}><Copy className="mr-1 h-4 w-4" />{p.status === "draft" ? "Copy" : "Revise"}</Button>}
+                      {canEdit && p.status === "draft" && <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={() => setRemoving(p)} data-testid={`button-delete-version-${p.id}`}><Trash2 className="h-4 w-4" /></Button>}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </>
+          )}
+        </TabsContent>
+        <TabsContent value="targets" className="mt-4">{targets}</TabsContent>
+      </Tabs>
+
+      <Dialog open={!!naming} onOpenChange={(o) => !o && setNaming(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{naming?.fromId ? "New draft from this budget" : "New budget"}</DialogTitle><DialogDescription>{naming?.fromId ? "Everything saved in it is copied. The original stays as it is." : "Starts with the planning model's figures."}</DialogDescription></DialogHeader>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (naming?.name.trim()) create.mutate(naming); }}>
+            <div className="space-y-1.5"><Label htmlFor="budget-name">Name</Label><Input id="budget-name" maxLength={80} value={naming?.name ?? ""} onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })} data-testid="input-budget-name" /></div>
+            <DialogFooter><Button type="submit" disabled={!naming?.name.trim() || create.isPending} data-testid="button-create-budget">{create.isPending ? "Creating…" : "Create draft"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {approving && plan && <ApproveDialog plan={plan} busy={approve.isPending} onClose={() => setApproving(false)} onApprove={() => approve.mutate()} />}
+      <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle><AlertDialogDescription>This draft and its figures are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => removing && remove.mutate(removing.id)} data-testid="button-confirm-delete-budget">Delete</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function YearCards({ budget }: { budget: Budget }) {
+  const year = (k: "income" | "profit" | "cash" | "ebitda") => budget.totals.slice(0, 12).reduce((s, t) => s + t[k], 0), span = `${monthName(budget.months[0])} – ${monthName(budget.months[11])}`;
+  const three = (k: "income" | "profit" | "cash" | "ebitda") => `36 months: ${formatKES(budget.totals.reduce((s, t) => s + t[k], 0)).replace("-", "-\u2060")}`;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">First 12 months, {span}</p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Income" value={formatKES(year("income"))} hint={three("income")} icon={TrendingUp} accent="success" testId="stat-plan-income" />
+        <StatCard label="Operating profit" value={formatKES(year("ebitda"))} hint={three("ebitda")} icon={year("ebitda") < 0 ? TrendingDown : TrendingUp} accent={year("ebitda") < 0 ? "warning" : "success"} testId="stat-plan-ebitda" />
+        <StatCard label="Net profit before tax" value={formatKES(year("profit"))} hint={three("profit")} icon={year("profit") < 0 ? TrendingDown : TrendingUp} accent={year("profit") < 0 ? "warning" : "success"} testId="stat-plan-profit" />
+        <StatCard label="Cash after loan payments" value={formatKES(year("cash"))} hint={three("cash")} icon={Wallet} accent={year("cash") < 0 ? "warning" : "success"} testId="stat-plan-cash" />
+      </div>
+    </div>
+  );
+}
+
+function ApproveDialog({ plan, busy, onClose, onApprove }: { plan: BudgetPlan; busy: boolean; onClose: () => void; onApprove: () => void }) {
+  const { data, error } = useQuery<{ handEntered: number; replaces: string | null }>({ queryKey: [`/api/budget-plans/${plan.id}/approval`], refetchOnMount: "always", gcTime: 0 });
+  return (
+    <AlertDialog open onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Approve {plan.name}?</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>It will be locked. To change it later, revise it as a new draft.</p>
+              <p>Its income becomes the monthly targets on Today, Daily Close and Reports.</p>
+              {data?.replaces && <p>It takes the place of {data.replaces}, which is kept under Versions.</p>}
+              {!!data?.handEntered && <p className="text-foreground" data-testid="text-replaced-targets">{data.handEntered} income target{data.handEntered === 1 ? "" : "s"} entered by hand will be replaced. The old amounts are kept with this budget.</p>}
+              {error && <p className="text-destructive">{errText(error)}</p>}
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction disabled={!data || busy} onClick={(e) => { e.preventDefault(); onApprove(); }} data-testid="button-confirm-approve-budget">{busy ? "Approving…" : "Approve"}</AlertDialogAction></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function Actuals({ canEdit }: { canEdit: boolean }) {
+  const month = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 7);
+  const [from, setFrom] = useState(month), [to, setTo] = useState(month), [linking, setLinking] = useState(false);
+  const { data, isLoading, error } = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${from}&to=${to}`], enabled: !!from && !!to, refetchOnMount: "always" });
+  const sum = (g: string, k: "budget" | "actual") => data?.rows.filter((r) => r.group === g).reduce((s, r) => s + r[k], 0) ?? 0;
+  const flagged = data?.hasBudget ? data.rows.filter((r) => r.flag) : [], stray = (t: string) => data?.unlinked.filter((u) => u.type === t).reduce((s, u) => s + u.amount, 0) ?? 0;
+  const early = data?.version && !data.hasBudget;
+  return (
+    <>
+      <Card className="flex flex-wrap items-center gap-2 p-3">
+        <DatePair type="month" from={from} to={to} onFrom={setFrom} onTo={setTo} ids={["input-actual-from", "input-actual-to"]} />
+        <div className="order-2 flex flex-wrap gap-2 sm:order-none">
+          <Button variant="ghost" size="sm" onClick={() => { setFrom(month); setTo(month); }} data-testid="button-actual-month">This month</Button>
+          <Button variant="ghost" size="sm" onClick={() => { setFrom(`${month.slice(0, 4)}-01`); setTo(month); }} data-testid="button-actual-year">Year to date</Button>
+        </div>
+        <Button className="order-3 sm:ml-auto" variant="outline" size="sm" onClick={() => setLinking(true)} data-testid="button-account-links"><Link2 className="mr-1 h-4 w-4" />Account links</Button>
+      </Card>
+      {isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
+      {error && <Card className="p-6 text-sm text-destructive">{errText(error)}</Card>}
+      {data && (
+        <>
+          {!data.version && <Card className="p-4 text-sm text-muted-foreground" data-testid="text-no-approved">No budget is approved yet, so only posted figures show.</Card>}
+          {early && <Card className="p-4 text-sm text-muted-foreground" data-testid="text-budget-later">The approved budget covers 36 months from {monthName(data.version!.startMonth)}, so there is no budget for these months.</Card>}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard label="Income posted" value={formatKES(sum("income", "actual") + stray("income"))} hint={`Budget ${formatKES(sum("income", "budget"))}`} icon={TrendingUp} accent="success" testId="stat-actual-income" />
+            <StatCard label="Costs posted" value={formatKES(sum("cost", "actual") + stray("expense"))} hint={`Budget ${formatKES(sum("cost", "budget"))}`} icon={TrendingDown} accent="warning" testId="stat-actual-costs" />
+            <StatCard label="Result" value={formatKES(sum("income", "actual") + stray("income") - sum("cost", "actual") - stray("expense"))} hint={`Budget ${formatKES(sum("income", "budget") - sum("cost", "budget"))}`} icon={Wallet} accent="muted" testId="stat-actual-result" />
+            <StatCard label="Lines to check" value={String(flagged.length)} hint={`${flagged.filter((r) => r.flag === "over").length} over budget, ${flagged.filter((r) => r.flag === "behind").length} behind target`} icon={CheckCircle2} accent={flagged.length ? "warning" : "success"} testId="stat-actual-flags" />
+          </div>
+          {(["income", "cost"] as const).map((g) => {
+            const rows = data.rows.filter((r) => r.group === g);
+            return (
+              <Card key={g} className="overflow-hidden">
+                <h2 className="border-b border-card-border p-4 text-lg font-semibold">{g === "income" ? "Income" : "Costs"}</h2>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Line</TableHead><TableHead className="text-right">Budget</TableHead><TableHead className="text-right">Actual</TableHead><TableHead className="text-right">Difference</TableHead><TableHead><span className="sr-only">Status</span></TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {!rows.length && <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">Nothing budgeted or posted in this period.</TableCell></TableRow>}
+                    {rows.map((r) => (
+                      <TableRow key={r.key} data-testid={`row-actual-${r.key.slice(2)}`}>
+                        <TableCell>{r.name}</TableCell>
+                        <TableCell className="text-right tabular-nums">{plainAmount(r.budget)}</TableCell><TableCell className="text-right tabular-nums">{plainAmount(r.actual)}</TableCell><TableCell className="text-right tabular-nums">{plainAmount(r.difference)}</TableCell>
+                        <TableCell className="whitespace-nowrap">{data.hasBudget && r.flag && <Badge variant={r.flag === "over" ? "destructive" : "secondary"}>{r.flag === "over" ? "Over budget" : "Behind target"}</Badge>}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            );
+          })}
+          {!!data.unlinked.length && (
+            <Card className="p-4" data-testid="card-unlinked">
+              <h2 className="font-semibold">Posted to accounts with no budget line</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Counted in the totals. Use Account links to place them on a line.</p>
+              <div className="mt-3 divide-y divide-border text-sm">{data.unlinked.map((u) => <div key={u.code} className="flex justify-between gap-3 py-2"><span>{u.code} {u.name}</span><span className="tabular-nums">{plainAmount(u.amount)}</span></div>)}</div>
+            </Card>
+          )}
+          {to >= month && data.hasBudget && <p className="text-xs text-muted-foreground">This month's income is compared with the share of the target due by today. Costs are compared with the whole month's budget.</p>}
+        </>
+      )}
+      {linking && <LinksDialog canEdit={canEdit} onClose={() => setLinking(false)} />}
+    </>
+  );
+}
+
+function LinksDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () => void }) {
+  const { toast } = useToast(), { data, error } = useQuery<AccountLinks>({ queryKey: ["/api/budget-account-links"], refetchOnMount: "always" });
+  const [changed, setChanged] = useState<Record<string, string>>({});
+  const save = useMutation({
+    mutationFn: () => apiRequest("PUT", "/api/budget-account-links", { links: Object.entries(changed).map(([code, line]) => ({ code, line })) }),
+    onSuccess: () => { refresh(); toast({ title: "Account links saved" }); onClose(); },
+    onError: (e: Error) => { toast({ title: "Not saved", description: errText(e), variant: "destructive" }); },
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Account links</DialogTitle><DialogDescription>The budget line each account is compared with.{canEdit ? "" : " The right needed to change them is \"Can edit budgets\"."}</DialogDescription></DialogHeader>
+        {error && <p className="text-sm text-destructive">{errText(error)}</p>}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          {(["income", "expense"] as const).map((t) => (
+            <section key={t}>
+              <h3 className="text-sm font-semibold">{t === "income" ? "Income accounts" : "Cost accounts"}</h3>
+              <div className="divide-y divide-border">
+                {data?.accounts.filter((a) => a.type === t).map((a) => (
+                  <div key={a.code} className="flex flex-col gap-1.5 py-2 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="text-sm">{a.code} {a.name}</span>
+                    <Select disabled={!canEdit} value={(changed[a.code] ?? a.line) || "none"} onValueChange={(v) => setChanged((c) => ({ ...c, [a.code]: v === "none" ? "" : v }))}>
+                      <SelectTrigger className="w-full sm:w-64" aria-label={`Budget line for ${a.name}`} data-testid={`select-link-${a.code}`}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="none">Not linked</SelectItem>{(t === "income" ? data.streams : data.costs).map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+        {canEdit && <DialogFooter><Button onClick={() => save.mutate()} disabled={!Object.keys(changed).length || save.isPending} data-testid="button-save-links">{save.isPending ? "Saving…" : "Save"}</Button></DialogFooter>}
+      </DialogContent>
+    </Dialog>
+  );
+}

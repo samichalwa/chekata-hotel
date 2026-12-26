@@ -13,6 +13,9 @@ import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 //                          lives in — not cloned data.
 //   - test_copy_runs      The audit trail of copy operations, always kept
 //                          on Live regardless of which DB is being copied.
+//   - budget_versions, budget_version_lines, budget_account_links
+//                          Budget planning is used in Test only for now, so a copy
+//                          would wipe it. Add them here when it opens in Live.
 //   - password_reset_tokens  Live, time-limited security tokens. Copying
 //                          them into Test would be a needless security
 //                          surface for zero functional benefit.
@@ -313,6 +316,8 @@ export async function startCopyLiveToTest(startedByUserId: number, startedByUser
 
       await updateRun(runId, { currentStep: "Pointing document/photo links at the isolated Test file copy…" });
       await rewriteFileUrls();
+      const { restoreBudgetTargets } = await import("./budget-plans");
+      await restoreBudgetTargets(testSql!);
 
       await updateRun(runId, { currentStep: "Copying uploaded files (guest IDs, leases, staff & asset photos)…" });
       const filesCopied = await copyUploadedFiles();
