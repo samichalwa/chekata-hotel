@@ -118,6 +118,6 @@ export async function paymentReferenceGuard(req: Request, res: Response, next: N
     next();
   } catch (err) {
     console.error("[payment-refs] guard failed:", err);
-    next();
+    res.status(503).json({ error: "The payment reference couldn't be checked just now, so nothing was saved. Please try again." });
   }
 }

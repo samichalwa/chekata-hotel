@@ -170,6 +170,8 @@ export function registerWaterDepositRoutes(app: Express) {
       if (!d) throw new DepositError("Deposit not found", 404);
       if (d.status !== "posted") throw new DepositError("This deposit is already cancelled.", 409);
       if (d.payment_method === "applied") throw new DepositError("This is the deposit applied to unpaid bills. Reverse that payment on the customer's statement instead.", 409);
+      const [held] = await sql`SELECT deposit_amount FROM water_customers WHERE id = ${d.customer_id}` as any[];
+      if (n(held?.deposit_amount) - n(d.amount) + n(d.replaces_hand_entered) < -0.5) throw new DepositError("Part of this deposit has already been used to pay a bill. Reverse that payment on the customer's statement first.", 409);
       const date = today();
       const period = await storage.findOpenPeriodForDate(date);
       if (period && period.status === "closed") throw new DepositError(`Accounting period "${period.name}" covering ${date} is closed. Reopen it to cancel this deposit.`, 409);

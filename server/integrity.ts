@@ -136,7 +136,7 @@ async function checkDuplicateRefs(): Promise<CheckResult> {
     ["accommodation_bookings", "Room booking", "id", "booking_ref"], ["facility_bookings", "Event booking", "id", null],
     ["movie_seat_bookings", "Movie booking", "booking_ref", "booking_ref"], ["orders", "Bar/restaurant order", "id", null], ["pos_payments", "Bar/restaurant bill payment", "id", null],
     ["payment_vouchers", "Payment voucher", "id", null], ["rent_invoice_payments", "Rent payment", "id", null],
-    ["water_sales", "Water sale", "id", null], ["water_bill_payments", "Metered water payment", "id", null], ["table_reservations", "Table reservation", "reservation_ref", "reservation_ref"],
+    ["wifi_vouchers", "Wi-Fi voucher", "id", null], ["water_sales", "Water sale", "id", null], ["water_bill_payments", "Metered water payment", "id", null], ["table_reservations", "Table reservation", "reservation_ref", "reservation_ref"],
   ];
   for (const [table, label, key, refCol] of T) {
     const rows = await sql.unsafe(`SELECT ${key} AS k${refCol ? `, ${refCol} AS bref` : ""}, payment_reference FROM ${table} WHERE COALESCE(payment_reference,'') <> ''`) as any[];
@@ -207,7 +207,7 @@ async function checkRooms(): Promise<CheckResult> {
   const overlaps = await sql`SELECT a.id AS a_id, b.id AS b_id, a.guest_name AS a_name, b.guest_name AS b_name, r.name AS room, a.check_in, a.check_out, b.check_in AS b_in, b.check_out AS b_out
     FROM accommodation_bookings a JOIN accommodation_bookings b ON a.room_id = b.room_id AND a.id < b.id
     LEFT JOIN rooms r ON r.id = a.room_id
-    WHERE a.status <> 'cancelled' AND b.status <> 'cancelled' AND a.check_in < b.check_out AND b.check_in < a.check_out` as any[];
+    WHERE a.status NOT IN ('cancelled', 'checked_out') AND b.status NOT IN ('cancelled', 'checked_out') AND a.check_in < b.check_out AND b.check_in < a.check_out` as any[];
   for (const o of overlaps) items.push({ label: `Room ${o.room ?? ""} double-booked`, detail: `#${o.a_id} ${o.a_name} (${o.check_in}→${o.check_out}) overlaps #${o.b_id} ${o.b_name} (${o.b_in}→${o.b_out}).`, link: "/accommodation" });
   const out = await sql`SELECT id, guest_name, total_amount, amount_paid, credited_amount, check_out FROM accommodation_bookings
     WHERE status = 'checked_out' AND total_amount - credited_amount - amount_paid > 0.5` as any[];

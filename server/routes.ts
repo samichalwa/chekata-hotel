@@ -80,13 +80,14 @@ import { buildDocumentPdf, buildMaintenanceReportPdf, buildPayslipPdf } from "./
 import { emailPayslipsForRun } from "./payroll-pdf-email";
 import { sendTransactionalEmail } from "./email";
 import { notifyApproversOfSubmission, notifyRequesterOfDecision, buildOriginFromRequest } from "./approvals";
-import { registerDirectorRoutes, notifyModuleUsers, notifyUserByFullName, officeAlert, kesText, hotelToday } from "./director";
+import { registerDirectorRoutes, notifyModuleUsers, notifyUserByFullName, notifyUserIds, officeAlert, kesText, hotelToday } from "./director";
 import { registerPushRoutes } from "./push";
 import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./daily-report";
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
 import { availableStock } from "./available";
+import { deleteGuard, depreciationBlock, entryOwner, facilityClash, oneAtATime, releaseDepreciation, roomClash } from "./guards";
 import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
@@ -557,7 +558,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/rooms/:id", requireModule("accommodation"), async (req, res) => {
+  app.delete("/api/rooms/:id", requireModule("accommodation"), deleteGuard("room"), async (req, res) => {
     await storage.deleteRoom(Number(req.params.id));
     res.status(204).end();
   });
@@ -582,7 +583,11 @@ export async function registerRoutes(
       // dedicated /confirm-override endpoint below. Status is server-computed
       // here so client input can't bypass the gate.
       data.status = (data.amountPaid ?? 0) > 0 ? "confirmed" : "pending_payment";
-      const booking = await storage.createAccommodationBooking(data);
+      const booking = await oneAtATime(async () => {
+        const clash = await roomClash(data.roomId, data.checkIn, data.checkOut);
+        if (clash) throw new Error(clash);
+        return storage.createAccommodationBooking(data);
+      });
       const room = await storage.getRoom(booking.roomId);
       const nights = nightsBetween(booking.checkIn, booking.checkOut);
       const doc = await issueDocument(storage, {
@@ -650,7 +655,14 @@ export async function registerRoutes(
         const notReady = await roomNotReady(data.roomId ?? before.roomId);
         if (notReady) return res.status(409).json({ error: notReady });
       }
-      let updated = await storage.updateAccommodationBooking(id, data);
+      const done = (s?: string | null) => s === "cancelled" || s === "checked_out";
+      const next = { roomId: data.roomId ?? before.roomId, checkIn: data.checkIn ?? before.checkIn, checkOut: data.checkOut ?? before.checkOut };
+      const moved = next.roomId !== before.roomId || next.checkIn !== before.checkIn || next.checkOut !== before.checkOut || done(before.status);
+      let updated = await oneAtATime(async () => {
+        const clash = moved && !done(data.status ?? before.status) ? await roomClash(next.roomId, next.checkIn, next.checkOut, id) : null;
+        if (clash) throw new Error(clash);
+        return storage.updateAccommodationBooking(id, data);
+      });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
       const roomStatus = data.status === "checked_out" && before.status !== "checked_out" ? await afterCheckOut(updated) : null;
       // An online booking cancelled here releases its pending M-Pesa submission too.
@@ -687,7 +699,7 @@ export async function registerRoutes(
       res.json({ ...updated, _document: docResult, _roomStatus: roomStatus });
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/accommodation-bookings/:id", requireModule("accommodation"), async (req, res) => {
+  app.delete("/api/accommodation-bookings/:id", requireModule("accommodation"), deleteGuard("room booking"), async (req, res) => {
     const gone = await storage.getAccommodationBooking(Number(req.params.id));
     await storage.deleteAccommodationBooking(Number(req.params.id));
     if (gone?.bookingRef) {
@@ -786,7 +798,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/facilities/:id", requireModule("facilities"), async (req, res) => {
+  app.delete("/api/facilities/:id", requireModule("facilities"), deleteGuard("facility"), async (req, res) => {
     await storage.deleteFacility(Number(req.params.id));
     res.status(204).end();
   });
@@ -800,7 +812,11 @@ export async function registerRoutes(
       const data = insertFacilityBookingSchema.parse(req.body);
       // Payment-gated confirmation: same rule as accommodation bookings.
       data.status = (data.amountPaid ?? 0) > 0 ? "confirmed" : "pending_payment";
-      const booking = await storage.createFacilityBooking(data);
+      const booking = await oneAtATime(async () => {
+        const clash = await facilityClash(data);
+        if (clash) throw new Error(clash);
+        return storage.createFacilityBooking(data);
+      });
       const facility = await storage.getFacility(booking.facilityId);
       const doc = await issueDocument(storage, {
         docType: "invoice",
@@ -837,7 +853,14 @@ export async function registerRoutes(
           return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
         }
       }
-      let updated = await storage.updateFacilityBooking(id, data);
+      const next = { facilityId: data.facilityId ?? before.facilityId, eventDate: data.eventDate ?? before.eventDate,
+        startTime: data.startTime === undefined ? before.startTime : data.startTime, endTime: data.endTime === undefined ? before.endTime : data.endTime };
+      const moved = next.facilityId !== before.facilityId || next.eventDate !== before.eventDate || (next.startTime || null) !== (before.startTime || null) || (next.endTime || null) !== (before.endTime || null) || before.status === "cancelled";
+      let updated = await oneAtATime(async () => {
+        const clash = moved && (data.status ?? before.status) !== "cancelled" ? await facilityClash(next, id) : null;
+        if (clash) throw new Error(clash);
+        return storage.updateFacilityBooking(id, data);
+      });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
@@ -866,7 +889,7 @@ export async function registerRoutes(
       res.json({ ...updated, _document: docResult });
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/facility-bookings/:id", requireModule("facilities"), async (req, res) => {
+  app.delete("/api/facility-bookings/:id", requireModule("facilities"), deleteGuard("facility booking"), async (req, res) => {
     await storage.deleteFacilityBooking(Number(req.params.id));
     res.status(204).end();
   });
@@ -1081,7 +1104,7 @@ export async function registerRoutes(
       const before = await storage.getMovieSeatBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
       const data = insertMovieSeatBookingSchema.partial().parse(req.body);
-      if (data.seatRow || typeof data.seatNumber === "number") {
+      if ((data.status ?? before.status) !== "cancelled" && (data.seatRow || typeof data.seatNumber === "number" || data.showId !== undefined || before.status === "cancelled")) {
         const newRow = data.seatRow ?? before.seatRow;
         const newNumber = data.seatNumber ?? before.seatNumber;
         const showId = data.showId ?? before.showId;
@@ -1271,7 +1294,7 @@ export async function registerRoutes(
     finally { if (lock) inFlight.delete(lock); }
   });
 
-  app.delete("/api/movie-seat-bookings/:id", requireModule("movie-room"), async (req, res) => {
+  app.delete("/api/movie-seat-bookings/:id", requireModule("movie-room"), deleteGuard("seat booking"), async (req, res) => {
     await storage.deleteMovieSeatBooking(Number(req.params.id));
     res.status(204).end();
   });
@@ -1529,7 +1552,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/staff/:id", requireModule("staff"), async (req, res) => {
+  app.delete("/api/staff/:id", requireModule("staff"), deleteGuard("staff"), async (req, res) => {
     await storage.deleteStaff(Number(req.params.id));
     res.status(204).end();
   });
@@ -1635,6 +1658,7 @@ export async function registerRoutes(
       }
       const patch: Partial<typeof data> & Record<string, any> = { ...data };
       if (data.status === "resolved" && before.status !== "resolved") patch.resolvedAt = Date.now();
+      if (data.status === "open" || data.status === "in_progress") { patch.resolvedAt = null; patch.closedAt = null; patch.closedBy = null; }
       if (closingNow) { patch.closedAt = Date.now(); patch.closedBy = currentUser.fullName; }
       const updated = await storage.updateMaintenanceIssue(id, patch);
       if (!updated) return res.status(404).json({ error: "Maintenance issue not found" });
@@ -1893,7 +1917,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/finance/periods/:id", requireModule("finance"), async (req, res) => {
+  app.delete("/api/finance/periods/:id", requireModule("finance"), deleteGuard("period"), async (req, res) => {
     await storage.deleteAccountingPeriod(Number(req.params.id));
     res.status(204).end();
   });
@@ -1941,8 +1965,11 @@ export async function registerRoutes(
       if (bill) return res.status(409).json({ error: `This entry belongs to ${bill}. Cancel the bill under Supplier bills instead.` });
       const owner = await creditOwning(Number(req.params.id));
       if (owner) return res.status(409).json({ error: owner });
+      const madeBy = (await entryOwner(Number(req.params.id))) ?? (await depreciationBlock(Number(req.params.id)));
+      if (madeBy) return res.status(409).json({ error: madeBy });
       const updated = await storage.cancelJournalEntry(Number(req.params.id), user.username, reason);
       if (!updated) return res.status(404).json({ error: "Journal entry not found" });
+      await releaseDepreciation(updated.id);
       res.json(updated);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to cancel journal entry" }); }
   });
@@ -2061,7 +2088,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/finance/bank-accounts/:id", requireModule("finance"), async (req, res) => {
+  app.delete("/api/finance/bank-accounts/:id", requireModule("finance"), deleteGuard("bank account"), async (req, res) => {
     await storage.deleteBankAccount(Number(req.params.id));
     res.status(204).end();
   });
@@ -2263,14 +2290,14 @@ export async function registerRoutes(
 
   // ---------- Inventory: Stores (master data) ----------
   registerStoreRoutes(app); // add, change and the store card
-  app.delete("/api/inventory/stores/:id", requireModule("inventory"), async (req, res) => {
+  app.delete("/api/inventory/stores/:id", requireModule("inventory"), deleteGuard("store"), async (req, res) => {
     await storage.deleteStore(Number(req.params.id));
     res.status(204).end();
   });
 
   // ---------- Inventory: Items (master data) ----------
   registerItemRoutes(app); // add, change and the item card
-  app.delete("/api/inventory/items/:id", requireModule("inventory"), async (req, res) => {
+  app.delete("/api/inventory/items/:id", requireModule("inventory"), deleteGuard("item"), async (req, res) => {
     await storage.deleteInventoryItem(Number(req.params.id));
     res.status(204).end();
   });
@@ -2375,6 +2402,9 @@ export async function registerRoutes(
       const updated = await storage.reviewPurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Purchase requisition not found" });
       res.json(updated);
+      if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
+        moduleKey: "purchasing", docType: "Purchase Requisition", docNumber: updated.prNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/purchasing",
+      }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review purchase requisition" }); }
   });
   app.post("/api/purchasing/requisitions/:id/approve", requireModule("purchasing"), async (req, res) => {
@@ -2449,6 +2479,9 @@ export async function registerRoutes(
       const updated = await storage.reviewPurchaseOrder(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Purchase order not found" });
       res.json(updated);
+      if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
+        moduleKey: "purchasing", docType: "Purchase Order", docNumber: updated.poNumber, requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing/orders",
+      }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review purchase order" }); }
   });
   app.post("/api/purchasing/orders/:id/approve", requireModule("purchasing"), async (req, res) => {
@@ -2559,6 +2592,9 @@ export async function registerRoutes(
       const updated = await storage.reviewInternalRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Internal requisition not found" });
       res.json(updated);
+      if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
+        moduleKey: "internal-requisitions", docType: "Internal Requisition", docNumber: updated.irNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/internal-requisitions",
+      }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review internal requisition" }); }
   });
   app.post("/api/internal-requisitions/:id/approve", requireModule("internal-requisitions"), async (req, res) => {
@@ -2644,7 +2680,7 @@ export async function registerRoutes(
   app.patch("/api/temporary-labor-requisitions/:id", requireModule("hr"), async (req, res) => {
     try {
       const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
-      const data = insertTemporaryLaborRequisitionSchema.partial().parse(body);
+      const data = insertTemporaryLaborRequisitionSchema.omit({ tlrNumber: true, requestedBy: true, createdAt: true, status: true, approvalRuleId: true, reviewedBy: true, reviewedAt: true, approvedBy: true, approvedAt: true, rejectedReason: true, cancelReason: true }).partial().parse(body);
       const parsedLines = Array.isArray(lines) ? lines.map((l) => insertTemporaryLaborRequisitionLineSchema.omit({ requisitionId: true }).parse(l)) : undefined;
       const updated = await storage.updateTemporaryLaborRequisition(Number(req.params.id), data, parsedLines as any);
       if (!updated) return res.status(404).json({ error: "Temporary labor requisition not found" });
@@ -2671,6 +2707,9 @@ export async function registerRoutes(
       const updated = await storage.reviewTemporaryLaborRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Temporary labor requisition not found" });
       res.json(updated);
+      if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
+        moduleKey: "hr", docType: "Temporary Labor Requisition", docNumber: updated.tlrNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/temporary-labor-requisitions",
+      }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review temporary labor requisition" }); }
   });
   app.post("/api/temporary-labor-requisitions/:id/approve", requireModule("hr"), async (req, res) => {
@@ -2799,6 +2838,11 @@ export async function registerRoutes(
   app.patch("/api/tenancy-leases/:id", requireModule("tenants"), async (req, res) => {
     try {
       const data = insertTenancyLeaseSchema.omit({ createdAt: true }).partial().parse(req.body);
+      const lease = await storage.getTenancyLease(Number(req.params.id));
+      if (lease && (data.status ?? lease.status) === "active" && (lease.status !== "active" || (data.shopId ?? lease.shopId) !== lease.shopId)) {
+        const other = (await storage.listTenancyLeases()).find((l) => l.id !== lease.id && l.shopId === (data.shopId ?? lease.shopId) && l.status === "active");
+        if (other) return res.status(409).json({ error: "This shop already has an active lease. End it first." });
+      }
       const updated = await storage.updateTenancyLease(Number(req.params.id), data);
       if (!updated) return res.status(404).json({ error: "Lease not found" });
       res.json(updated);
@@ -2928,6 +2972,7 @@ export async function registerRoutes(
       const invoice = await storage.getRentInvoice(Number(req.params.id));
       if (!invoice) return res.status(404).json({ error: "Rent invoice not found" });
       if (invoice.status === "paid") return res.status(409).json({ error: PAID_RESEND });
+      if (invoice.status === "cancelled") return res.status(409).json({ error: "This invoice is cancelled, so it can't be sent." });
       const lease = await storage.getTenancyLease(invoice.leaseId);
       const tenant = lease ? await storage.getTenant(lease.tenantId) : undefined;
       const shop = lease ? await storage.getShop(lease.shopId) : undefined;
@@ -3119,7 +3164,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/leave-types/:id", requireModule("leave"), async (req, res) => {
+  app.delete("/api/leave-types/:id", requireModule("leave"), deleteGuard("leave type"), async (req, res) => {
     await storage.deleteLeaveType(Number(req.params.id));
     res.status(204).end();
   });
@@ -3128,6 +3173,12 @@ export async function registerRoutes(
     const staffId = req.query.staffId ? Number(req.query.staffId) : undefined;
     res.json(await storage.listLeaveRequests(staffId));
   });
+  // The staff member (if they sign in) and the leave office hear what was decided.
+  const tellLeaveDecision = async (r: { staffId: number; status: string; startDate: string; endDate: string; rejectedReason?: string | null }, by?: number) => {
+    const note = { category: "leave", title: `Leave ${r.status}`, body: `${r.startDate} → ${r.endDate}${r.status === "rejected" && r.rejectedReason ? ` · ${r.rejectedReason}` : ""}`, linkPath: "/leave" };
+    const own = (await storage.listUsers()).filter((u: any) => u.active && u.staffId === r.staffId && u.id !== by).map((u: any) => u.id as number);
+    await notifyUserIds(own, { ...note, title: `Your leave was ${r.status}` });
+  };
   app.post("/api/leave-requests", requireModule("leave"), async (req, res) => {
     try {
       const data = insertLeaveRequestSchema.parse(req.body);
@@ -3142,6 +3193,7 @@ export async function registerRoutes(
       const updated = await storage.reviewLeaveRequest(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Leave request not found" });
       res.json(updated);
+      void notifyModuleUsers("leave", { category: "leave", title: "Leave request reviewed, needs approval", body: `${updated.days} day${updated.days === 1 ? "" : "s"} · ${updated.startDate} → ${updated.endDate}`, page: "/leave", linkPath: "/approvals" }, user.id);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review leave request" }); }
   });
   app.post("/api/leave-requests/:id/approve", requireModule("leave"), async (req, res) => {
@@ -3150,6 +3202,7 @@ export async function registerRoutes(
       const updated = await storage.decideLeaveRequest(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, "approved", user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Leave request not found" });
       res.json(updated);
+      void tellLeaveDecision(updated, (req as any).user?.id);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to approve leave request" }); }
   });
   app.post("/api/leave-requests/:id/reject", requireModule("leave"), async (req, res) => {
@@ -3159,6 +3212,7 @@ export async function registerRoutes(
       const updated = await storage.decideLeaveRequest(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, "rejected", user.fullName ?? user.username, reason);
       if (!updated) return res.status(404).json({ error: "Leave request not found" });
       res.json(updated);
+      void tellLeaveDecision(updated, (req as any).user?.id);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to reject leave request" }); }
   });
   app.post("/api/leave-requests/:id/cancel", requireModule("leave"), async (req, res) => {
@@ -3167,6 +3221,7 @@ export async function registerRoutes(
       const updated = await storage.cancelLeaveRequest(Number(req.params.id), reason ?? "");
       if (!updated) return res.status(404).json({ error: "Leave request not found" });
       res.json(updated);
+      void tellLeaveDecision(updated, (req as any).user?.id);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to cancel leave request" }); }
   });
 
@@ -3241,7 +3296,7 @@ export async function registerRoutes(
     try {
       const { periodMonth, periodStart, periodEnd } = req.body as { periodMonth?: string; periodStart?: string; periodEnd?: string };
       if (!periodMonth || !periodStart || !periodEnd) return res.status(400).json({ error: "periodMonth, periodStart and periodEnd are required." });
-      const createdBy = req.session.userId ? String(req.session.userId) : "system";
+      const createdBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
       const run = await storage.createPayrollRun(periodMonth, periodStart, periodEnd, createdBy);
       res.status(201).json(run);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to create payroll run" }); }
@@ -3256,7 +3311,7 @@ export async function registerRoutes(
   });
   app.post("/api/payroll/runs/:id/approve", requireModule("payroll"), async (req, res) => {
     try {
-      const approvedBy = req.session.userId ? String(req.session.userId) : "system";
+      const approvedBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
       const run = await storage.approvePayrollRun(Number(req.params.id), approvedBy);
       const settings = await storage.getSettings();
       // Fire-and-forget-ish: we await it so the response reflects real send status, but a slow
@@ -3268,7 +3323,7 @@ export async function registerRoutes(
   app.post("/api/payroll/runs/:id/cancel", requireModule("payroll"), async (req, res) => {
     try {
       const { reason } = req.body as { reason?: string };
-      const updated = await storage.cancelPayrollRun(Number(req.params.id), reason ?? "");
+      const updated = await storage.cancelPayrollRun(Number(req.params.id), String(reason ?? "").trim(), (req as any).user?.fullName ?? (req as any).user?.username ?? "system");
       if (!updated) return res.status(404).json({ error: "Payroll run not found" });
       res.json(updated);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to cancel payroll run" }); }
@@ -3410,7 +3465,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/asset-categories/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/asset-categories/:id", requireAdmin, deleteGuard("asset category"), async (req, res) => {
     await storage.deleteAssetCategory(Number(req.params.id));
     res.status(204).end();
   });
@@ -3447,7 +3502,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  app.delete("/api/assets/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/assets/:id", requireAdmin, deleteGuard("asset"), async (req, res) => {
     await storage.deleteAsset(Number(req.params.id));
     // Its maintenance history stays, just no longer attached to an asset.
     await sql`UPDATE maintenance_issues SET asset_id = NULL WHERE asset_id = ${Number(req.params.id)}`;

@@ -5,7 +5,7 @@ import { sendTransactionalEmail } from "./email";
 import { firstName } from "@shared/names";
 
 function currentPeriodMonth(): string {
-  return new Date().toISOString().slice(0, 7); // YYYY-MM
+  return new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 7); // YYYY-MM
 }
 
 function formatDate(): string {
@@ -44,7 +44,7 @@ export async function runTenantBillingCycle(storage: IStorage, createdBy = "syst
 
   for (const lease of activeLeases) {
     try {
-      const existing = await storage.getRentInvoiceForPeriod(lease.id, periodMonth);
+      const existing = await storage.getRentInvoiceForPeriod(lease.id, periodMonth, true); // one cancelled on purpose is not raised again by itself
       if (existing) {
         result.invoicesSkipped++;
         continue;

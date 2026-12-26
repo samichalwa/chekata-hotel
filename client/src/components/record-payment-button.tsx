@@ -24,21 +24,22 @@ export function usePendingOnlinePayments(enabled = true) {
 /** One-tap way to receive money for a booking or reservation — no edit form, no status field.
  * If the guest already pasted an M-Pesa message online, the button opens that submission for
  * verification instead, so the same payment can't be recorded twice. */
-export function RecordPaymentButton({ endpoint, due, guestName, summary, invalidate, pending, testId, compact, extraBody }: {
+export function RecordPaymentButton({ endpoint, due, guestName, summary, invalidate, pending, testId, compact, extraBody, allowAdvance }: {
   endpoint: string; extraBody?: Record<string, unknown>; due: number; guestName: string; summary: string; invalidate: string[][];
   pending?: OnlineRow | null; testId: string; compact?: boolean;
+  allowAdvance?: boolean; // the account keeps anything above the balance as an advance
 }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
-  const [amount, setAmount] = useState(String(Math.round(due)));
+  const [amount, setAmount] = useState(due > 0.5 ? String(Math.round(due)) : "");
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [sms, setSms] = useState("");
   const [paid, setPaid] = useState<{ code: string; on: string } | null>(null); // date on the pasted message
-  useEffect(() => { if (open) { setAmount(String(Math.round(due))); setMethod(""); setReference(""); setSms(""); setPaid(null); } }, [open, due]);
+  useEffect(() => { if (open) { setAmount(due > 0.5 ? String(Math.round(due)) : ""); setMethod(""); setReference(""); setSms(""); setPaid(null); } }, [open, due]);
   const amt = Number(amount);
-  const valid = amt > 0 && amt <= due + 0.5 && !!method && (method !== "mpesa" || reference.trim().length > 0);
+  const valid = amt > 0 && (allowAdvance || amt <= due + 0.5) && !!method && (method !== "mpesa" || reference.trim().length > 0);
   const save = useMutation({
     mutationFn: async () => (await apiRequest("POST", endpoint, { ...extraBody, amount: amt, paymentMethod: method, paymentReference: reference.trim() || null,
       ...(paid && paid.code === reference.trim() && endpoint.startsWith("/api/water-billing/") ? { paidOn: paid.on } : {}) })).json(),
@@ -60,7 +61,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
       </>
     );
   }
-  if (!(due > 0.5)) return null;
+  if (!(due > 0.5) && !allowAdvance) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -71,7 +72,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
         <div className="rounded-md bg-muted p-3 text-sm space-y-0.5">
           <div className="font-medium">{guestName}</div>
           <div className="text-muted-foreground">{summary}</div>
-          <div className="flex justify-between pt-1"><span className="text-muted-foreground">Balance due</span><span className="font-semibold tabular-nums" data-testid="text-record-payment-due">{formatKES(due)}</span></div>
+          <div className="flex justify-between pt-1"><span className="text-muted-foreground">Balance due</span><span className="font-semibold tabular-nums" data-testid="text-record-payment-due">{formatKES(Math.max(0, due))}</span></div>
         </div>
         <div className="space-y-3">
           <PaymentSmsPaste value={sms} onChange={setSms} testId="record-payment-sms" onRead={(d) => {
@@ -82,7 +83,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
           <div className="space-y-1.5">
             <Label htmlFor="rp-amount">Amount received (KES)<Req /></Label>
             <Input id="rp-amount" type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-record-payment-amount" />
-            {amt > due + 0.5 && <p className="text-xs text-destructive">More than the balance due.</p>}
+            {amt > Math.max(0, due) + 0.5 && (allowAdvance ? <p className="text-xs text-muted-foreground">{formatKES(amt - Math.max(0, due))} will be kept as an advance on the account.</p> : <p className="text-xs text-destructive">More than the balance due.</p>)}
           </div>
           <div className="space-y-1.5">
             <Label>Payment method<Req /></Label>

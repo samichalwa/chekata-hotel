@@ -298,6 +298,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
   const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
   const staffMap = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
   const { data: lines = [], isLoading } = useQuery<PayrollLine[]>({ queryKey: [`/api/payroll/runs/${run.id}/lines`] });
+  const approved = run.status === "approved";
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
 
@@ -355,15 +356,17 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
                 <Button size="sm" onClick={() => approve.mutate()} disabled={approve.isPending} data-testid="button-approve-payrun">
                   <CheckCircle2 className="h-4 w-4 mr-1" /> {approve.isPending ? "Approving..." : "Approve & email payslips"}
                 </Button>
+              </>
+            )}
+            {run.status !== "cancelled" && (
                 <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
-                  <AlertDialogTrigger asChild><Button size="sm" variant="outline" data-testid="button-cancel-payrun"><Ban className="h-4 w-4 mr-1" /> Cancel</Button></AlertDialogTrigger>
+                  <AlertDialogTrigger asChild><Button size="sm" variant="outline" data-testid="button-cancel-payrun"><Ban className="h-4 w-4 mr-1" /> {approved ? "Reverse" : "Cancel"}</Button></AlertDialogTrigger>
                   <AlertDialogContent>
-                    <AlertDialogHeader><AlertDialogTitle>Cancel this pay run?</AlertDialogTitle><AlertDialogDescription>Provide a reason for the cancellation.</AlertDialogDescription></AlertDialogHeader>
-                    <Textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason for cancellation" data-testid="input-cancel-payrun-reason" />
-                    <AlertDialogFooter><AlertDialogCancel>Back</AlertDialogCancel><AlertDialogAction onClick={() => cancel.mutate()}>Confirm cancel</AlertDialogAction></AlertDialogFooter>
+                    <AlertDialogHeader><AlertDialogTitle>{approved ? "Reverse this approved pay run?" : "Cancel this pay run?"}</AlertDialogTitle><AlertDialogDescription>{approved ? "Its Finance entry is cancelled and the month can be run again. Payslips already emailed are not recalled." : "Give a reason for the cancellation."}<Req /></AlertDialogDescription></AlertDialogHeader>
+                    <Textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason" data-testid="input-cancel-payrun-reason" />
+                    <AlertDialogFooter><AlertDialogCancel>Back</AlertDialogCancel><AlertDialogAction disabled={!cancelReason.trim() || cancel.isPending} onClick={() => cancel.mutate()}>{approved ? "Confirm reversal" : "Confirm cancel"}</AlertDialogAction></AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
-              </>
             )}
           </div>
         </div>

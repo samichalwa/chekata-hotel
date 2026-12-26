@@ -18,6 +18,7 @@ import { randomBytes } from "crypto";
 import { customerBill, customerByNo, customerByToken, ensureCustomerToken, getCustomer, hasPendingCustomerPayment, applyCustomerPayment, timeLabel } from "./pos";
 import type { PosCustomer } from "@shared/schema";
 import { firstName } from "@shared/names";
+import { oneAtATime } from "./guards";
 import { runWithEnvironment } from "./db-context";
 
 // ---------- helpers ----------
@@ -463,6 +464,7 @@ export function registerPublicBookingRoutes(app: Express) {
       const summary = `${label} room — ${nights} night${nights > 1 ? "s" : ""}, ${checkIn} to ${checkOut}, ${guests} guest${guests > 1 ? "s" : ""}`;
       const payment = await insertPayment({ kind: "room", targetRef: ref, guestName, guestPhone, guestEmail, check, amountDue: due, rawMessage: str(b.mpesaMessage, 1000), summary });
       try {
+        await oneAtATime(async () => {
         const room = await pick(); // re-check right before writing
         if (!room) throw Object.assign(new Error("That room type is no longer available for those dates. Please choose another."), { status: 409 });
         await storage.createAccommodationBooking({
@@ -471,6 +473,7 @@ export function registerPublicBookingRoutes(app: Express) {
           notes: `Online booking ${ref} — M-Pesa ${check.code} (${kes(check.amount)}) awaiting office verification${notes ? ` | Guest note: ${notes}` : ""}`,
           bookingRef: ref, source: "online", createdAt: Date.now(),
         } as any);
+        });
       } catch (err: any) {
         await sql`DELETE FROM online_payments WHERE id = ${payment.id}`;
         return res.status(err?.status ?? 500).json({ error: err?.status ? err.message : "Booking failed. Please try again." });

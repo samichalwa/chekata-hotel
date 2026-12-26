@@ -106,6 +106,11 @@ if (!connectionString) {
   );
 }
 
+/** Today's date in Nairobi (the server clock runs on UTC). */
+const nairobiDay = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+/** A rule has a review step when a person or a position is named to review. */
+const hasReview = (r: { reviewerUserId?: number | null; reviewerPosition?: string | null }) => r.reviewerUserId != null || !!r.reviewerPosition?.trim();
+
 // `prepare: false` is required against Supabase's transaction pooler (port 6543).
 // This is the real, production database — every call site in this file
 // (and everywhere `storage`/`db`/`sql` is imported from) that runs outside
@@ -1007,6 +1012,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   // 42P10 "no unique or exclusion constraint matching" until we backfill the constraint here.
   await ensureUniqueConstraint("document_sequences", "sequence_key", "document_sequences_sequence_key_key");
   await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('credit_note', 'CN', 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('journal_entry', 'JE', 1, 6), ('payment_voucher', 'PV', 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
 
   // ---- Idempotent column additions for installs upgraded from an earlier version ----
   async function ensureColumn(table: string, column: string, ddl: string) {
@@ -1179,7 +1185,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("settings", "online_max_unpaid", "INTEGER NOT NULL DEFAULT 3");
   await ensureColumn("settings", "login_max_attempts", "INTEGER NOT NULL DEFAULT 5");
   await ensureColumn("settings", "login_lock_minutes", "INTEGER NOT NULL DEFAULT 15");
-  await ensureColumn("online_payments", "hold_released_at", "BIGINT");
+  await sql`ALTER TABLE IF EXISTS online_payments ADD COLUMN IF NOT EXISTS hold_released_at BIGINT`; // a new database gets it with the table below
   await ensureColumn("settings", "receipt_posting", "TEXT");
   await ensureColumn("settings", "integrity_check_time", "TEXT NOT NULL DEFAULT '02:00'");
   await ensureColumn("settings", "integrity_tax_day", "INTEGER NOT NULL DEFAULT 1");
@@ -1299,6 +1305,7 @@ CREATE TABLE IF NOT EXISTS online_payments (
   reviewed_at BIGINT,
   review_note TEXT,
   summary TEXT,
+  hold_released_at BIGINT,
   created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS integrity_runs (
@@ -2284,7 +2291,7 @@ export interface IStorage {
   listPayrollLines(payrollRunId: number): Promise<PayrollLine[]>;
   createPayrollRun(periodMonth: string, periodStart: string, periodEnd: string, createdBy: string): Promise<PayrollRun>;
   approvePayrollRun(id: number, approvedBy: string): Promise<PayrollRun>;
-  cancelPayrollRun(id: number, reason: string): Promise<PayrollRun | undefined>;
+  cancelPayrollRun(id: number, reason: string, cancelledBy: string): Promise<PayrollRun | undefined>;
   setPayslipEmailStatus(lineId: number, status: string, error?: string): Promise<void>;
 
   // Expenses
@@ -2503,7 +2510,7 @@ export interface IStorage {
 
   listRentInvoices(leaseId?: number): Promise<RentInvoice[]>;
   getRentInvoice(id: number): Promise<RentInvoice | undefined>;
-  getRentInvoiceForPeriod(leaseId: number, periodMonth: string): Promise<RentInvoice | undefined>;
+  getRentInvoiceForPeriod(leaseId: number, periodMonth: string, withCancelled?: boolean): Promise<RentInvoice | undefined>;
   createRentInvoiceForPeriod(leaseId: number, periodMonth: string, createdBy: string): Promise<RentInvoice>;
   postRentInvoice(invoiceId: number, receivableAccountId: number, entryDate: string, createdBy: string): Promise<RentInvoice>;
   recordRentInvoicePayment(invoiceId: number, data: { amount: number; bankAccountId: number; paymentMethod?: string; paymentReference?: string; recordedBy: string }): Promise<RentInvoicePayment>;
@@ -2785,11 +2792,17 @@ export class DatabaseStorage implements IStorage {
     return (await db.select().from(leaveRequests).where(eq(leaveRequests.id, id)))[0];
   }
   async createLeaveRequest(data: InsertLeaveRequest) {
+    const span = Math.round((Date.parse(data.endDate) - Date.parse(data.startDate)) / 86400000) + 1;
+    if (!(span >= 1)) throw new Error("The last day of leave can't be before the first day");
+    if (!(data.days > 0) || data.days > span) throw new Error(`${data.startDate} to ${data.endDate} is ${span} day${span === 1 ? "" : "s"}; the leave days can't be more than that`);
+    const [clash] = await sql`SELECT start_date, end_date, status FROM leave_requests WHERE staff_id = ${data.staffId} AND status IN ('pending_review', 'pending_approval', 'approved')
+      AND start_date <= ${data.endDate} AND end_date >= ${data.startDate} LIMIT 1` as any[];
+    if (clash) throw new Error(`This person already has leave from ${clash.start_date} to ${clash.end_date} (${String(clash.status).replace("_", " ")})`);
     // Leave has no separate draft/submit step — creation IS the submission, so
     // routing is resolved immediately, banding on days requested (not KES).
     const rule = await this.resolveApprovalRuleByAmount("leave_request", data.days);
     if (!rule) throw new Error("No approval rule is configured for a leave request of this length — ask an administrator to add one in the Approval Matrix before requesting leave");
-    const status = rule.reviewerUserId != null ? "pending_review" : "pending_approval";
+    const status = hasReview(rule) ? "pending_review" : "pending_approval";
     return (await db.insert(leaveRequests).values({ ...data, status, approvalRuleId: rule.id, createdAt: Date.now() } as InsertLeaveRequest & { status: string; approvalRuleId: number; createdAt: number }).returning())[0];
   }
   async reviewLeaveRequest(id: number, actor: ApprovalActor, reviewedBy: string) {
@@ -2816,7 +2829,8 @@ export class DatabaseStorage implements IStorage {
       status === "approved"
         ? { status, approvedBy: decidedBy, approvedAt: Date.now() }
         : { status, rejectedReason: reason ?? null },
-    ).where(eq(leaveRequests.id, id)).returning())[0];
+    ).where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, current.status))).returning())[0];
+    if (!updated) throw new Error("This leave request was just changed by someone else. Refresh and try again");
     if (status === "approved") {
       const year = Number(current.startDate.slice(0, 4));
       const [balance] = await db.select().from(leaveBalances).where(and(eq(leaveBalances.staffId, current.staffId), eq(leaveBalances.leaveTypeId, current.leaveTypeId), eq(leaveBalances.year, year)));
@@ -2832,13 +2846,15 @@ export class DatabaseStorage implements IStorage {
   async cancelLeaveRequest(id: number, reason: string) {
     const current = await this.getLeaveRequest(id);
     if (!current) return undefined;
-    if (current.status === "cancelled") throw new Error("This leave request is already cancelled");
+    if (current.status === "cancelled" || current.status === "rejected") throw new Error(`This leave request is already ${current.status}`);
+    const updated = (await db.update(leaveRequests).set({ status: "cancelled", cancelReason: reason }).where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, current.status))).returning())[0];
+    if (!updated) throw new Error("This leave request was just changed by someone else. Refresh and try again");
     if (current.status === "approved") {
       const year = Number(current.startDate.slice(0, 4));
       const [balance] = await db.select().from(leaveBalances).where(and(eq(leaveBalances.staffId, current.staffId), eq(leaveBalances.leaveTypeId, current.leaveTypeId), eq(leaveBalances.year, year)));
       if (balance) await db.update(leaveBalances).set({ taken: Math.max(0, balance.taken - current.days) }).where(eq(leaveBalances.id, balance.id));
     }
-    return (await db.update(leaveRequests).set({ status: "cancelled", cancelReason: reason }).where(eq(leaveRequests.id, id)).returning())[0];
+    return updated;
   }
   async listLeaveBalances(staffId?: number, year?: number) {
     const conditions = [];
@@ -2959,7 +2975,7 @@ export class DatabaseStorage implements IStorage {
 
       const nssfEmployeeAmount = nssfEmployeeRate ? round2(Math.min(gross, nssfEmployeeRate.upperLimit ?? gross) * (nssfEmployeeRate.ratePercent / 100)) : 0;
       const nssfEmployerAmount = nssfEmployerRate ? round2(Math.min(gross, nssfEmployerRate.upperLimit ?? gross) * (nssfEmployerRate.ratePercent / 100)) : 0;
-      const shifAmount = shifRate ? round2(Math.max(gross * (shifRate.ratePercent / 100), shifRate.minAmount ?? 0)) : 0;
+      const shifAmount = shifRate && gross > 0 ? round2(Math.max(gross * (shifRate.ratePercent / 100), shifRate.minAmount ?? 0)) : 0;
       const housingLevyEmployeeAmount = ahlEmployeeRate ? round2(gross * (ahlEmployeeRate.ratePercent / 100)) : 0;
       const housingLevyEmployerAmount = ahlEmployerRate ? round2(gross * (ahlEmployerRate.ratePercent / 100)) : 0;
       const taxablePay = Math.max(0, gross - nssfEmployeeAmount - shifAmount - housingLevyEmployeeAmount);
@@ -3043,9 +3059,12 @@ export class DatabaseStorage implements IStorage {
       { accountId: netPayable, debit: 0, credit: net, description: `Payroll ${run.runNumber} — net pay payable` },
     ].filter((l) => l.credit > 0);
 
+    // Claimed first, so two people approving together can't post it twice.
+    const claimed = await db.update(payrollRuns).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(and(eq(payrollRuns.id, id), eq(payrollRuns.status, "draft"))).returning();
+    if (!claimed.length) throw new Error("This payroll run has just been approved or cancelled by someone else");
     const entry = await this.postJournalEntry(
       {
-        entryDate: new Date().toISOString().slice(0, 10),
+        entryDate: nairobiDay(),
         description: `Payroll run ${run.runNumber} — ${run.periodMonth}`,
         sourceModule: "payroll",
         sourceId: run.id,
@@ -3053,15 +3072,23 @@ export class DatabaseStorage implements IStorage {
         createdAt: Date.now(),
       } as any,
       [...debitLines, ...creditLines],
-    );
+    ).catch(async (e) => {
+      await db.update(payrollRuns).set({ status: "draft", approvedBy: null, approvedAt: null }).where(eq(payrollRuns.id, id));
+      throw e;
+    });
 
-    return (await db.update(payrollRuns).set({ status: "approved", approvedBy, approvedAt: Date.now(), journalEntryId: entry.id }).where(eq(payrollRuns.id, id)).returning())[0];
+    return (await db.update(payrollRuns).set({ journalEntryId: entry.id }).where(eq(payrollRuns.id, id)).returning())[0];
   }
-  async cancelPayrollRun(id: number, reason: string) {
+  async cancelPayrollRun(id: number, reason: string, cancelledBy: string) {
+    if (!reason) throw new Error("Give a reason");
     const run = await this.getPayrollRun(id);
     if (!run) return undefined;
-    if (run.status === "approved") throw new Error("Cannot cancel an approved payroll run — it has already posted to the general ledger");
     if (run.status === "cancelled") throw new Error("This payroll run is already cancelled");
+    // An approved run has posted to Finance, so its entry is cancelled too (refused when that period is closed).
+    if (run.status === "approved" && run.journalEntryId) {
+      const entry = await this.getJournalEntry(run.journalEntryId);
+      if (entry && entry.status !== "cancelled") await this.cancelJournalEntry(entry.id, cancelledBy, `Payroll run ${run.runNumber} reversed: ${reason}`);
+    }
     return (await db.update(payrollRuns).set({ status: "cancelled", cancelReason: reason }).where(eq(payrollRuns.id, id)).returning())[0];
   }
 
@@ -3799,7 +3826,7 @@ export class DatabaseStorage implements IStorage {
     const amount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
     const rule = await this.resolveApprovalRuleByAmount("purchase_requisition", amount);
     if (!rule) throw new Error("No approval rule is configured for a purchase requisition of this amount — ask an administrator to add one in the Approval Matrix before submitting");
-    const nextStatus = rule.reviewerUserId != null ? "pending_review" : "pending_approval";
+    const nextStatus = hasReview(rule) ? "pending_review" : "pending_approval";
     return (await db.update(purchaseRequisitions).set({ status: nextStatus, approvalRuleId: rule.id }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
   async reviewPurchaseRequisition(id: number, actor: ApprovalActor, reviewedBy: string) {
@@ -3914,7 +3941,7 @@ export class DatabaseStorage implements IStorage {
       if (!what.length && JSON.stringify(old.map((l) => [l.type === "direct" ? null : l.itemId, l.notes])) === JSON.stringify(lines.map((l) => [l.itemId ?? null, l.notes ?? null]))) throw new Error("Nothing was changed");
       const { purpose, department, type, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt } = pr;
       const changes = [...prChanges(pr.changes), { at: Date.now(), by, reason, what, before: { purpose, department, type, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt, lines: old.map(({ id: _i, requisitionId: _r, ...l }) => l) } }];
-      const [updated] = await tx.update(purchaseRequisitions).set({ ...data, type: typeOf(lines), status: rule.reviewerUserId != null ? "pending_review" : "pending_approval", approvalRuleId: rule.id, reviewedBy: null, reviewedAt: null, approvedBy: null, approvedAt: null, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning();
+      const [updated] = await tx.update(purchaseRequisitions).set({ ...data, type: typeOf(lines), status: hasReview(rule) ? "pending_review" : "pending_approval", approvalRuleId: rule.id, reviewedBy: null, reviewedAt: null, approvedBy: null, approvedAt: null, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning();
       await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
       for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: id });
       await tx.update(purchaseOrders).set({ status: "pending_approval" }).where(eq(purchaseOrders.id, po.id));
@@ -3982,7 +4009,7 @@ export class DatabaseStorage implements IStorage {
     await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
     if (!rule) throw new Error("No approval rule is configured for a purchase order of this amount — ask an administrator to add one in the Approval Matrix before submitting");
-    const nextStatus = rule.reviewerUserId != null ? "pending_review" : "pending_approval";
+    const nextStatus = hasReview(rule) ? "pending_review" : "pending_approval";
     return (await db.update(purchaseOrders).set({ status: nextStatus, approvalRuleId: rule.id }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
   async reviewPurchaseOrder(id: number, actor: ApprovalActor, reviewedBy: string) {
@@ -4029,7 +4056,7 @@ export class DatabaseStorage implements IStorage {
     if (data.lines.some((l) => !(l.quantityReceived > 0) || !(l.unitCost >= 0))) throw new Error("Enter a quantity above zero and a unit cost for each line received");
     if (new Set(data.lines.map((l) => l.poLineId)).size !== data.lines.length) throw new Error("Enter each order line once");
     // Checked first, so stock never comes in without its accounting entry.
-    const today = new Date().toISOString().slice(0, 10), period = await this.findOpenPeriodForDate(today);
+    const today = nairobiDay(), period = await this.findOpenPeriodForDate(today);
     if (period?.status === "closed") throw new Error(`Accounting period "${period.name}" covering ${today} is closed. Reopen it before receiving goods.`);
     const grnNumber = await this.getNextSequenceNumber("goods_receipt");
 
@@ -4117,7 +4144,7 @@ export class DatabaseStorage implements IStorage {
       jeLines.push({ accountId: po.payableAccountId, debit: 0, credit: totalReceivedValue, description: `Goods receipt ${grnNumber} — PO ${po.poNumber}` });
       await this.postJournalEntry(
         {
-          entryDate: new Date().toISOString().slice(0, 10),
+          entryDate: nairobiDay(),
           description: `Goods receipt ${grnNumber} against PO ${po.poNumber}`,
           sourceModule: "inventory",
           sourceId: grn.id,
@@ -4220,7 +4247,7 @@ export class DatabaseStorage implements IStorage {
     const category = await this.resolveInternalRequisitionCategory(lines);
     const rule = await this.resolveApprovalRuleByCategory("internal_requisition", category);
     if (!rule) throw new Error("No approval rule is configured for this item category — ask an administrator to add one (or a catch-all rule) in the Approval Matrix before submitting");
-    const nextStatus = rule.reviewerUserId != null ? "pending_review" : "pending_approval";
+    const nextStatus = hasReview(rule) ? "pending_review" : "pending_approval";
     return (await db.update(internalRequisitions).set({ status: nextStatus, approvalRuleId: rule.id }).where(eq(internalRequisitions.id, id)).returning())[0];
   }
   async reviewInternalRequisition(id: number, actor: ApprovalActor, reviewedBy: string) {
@@ -4515,9 +4542,9 @@ export class DatabaseStorage implements IStorage {
   async getRentInvoice(id: number) {
     return (await db.select().from(rentInvoices).where(eq(rentInvoices.id, id)))[0];
   }
-  async getRentInvoiceForPeriod(leaseId: number, periodMonth: string) {
+  async getRentInvoiceForPeriod(leaseId: number, periodMonth: string, withCancelled = false) {
     // Rent only — a month can also have a separate electricity invoice (invoice_kind = 'electricity').
-    return (await db.select().from(rentInvoices).where(and(eq(rentInvoices.leaseId, leaseId), eq(rentInvoices.periodMonth, periodMonth), eq(rentInvoices.invoiceKind, "rent"))))[0];
+    return (await db.select().from(rentInvoices).where(and(eq(rentInvoices.leaseId, leaseId), eq(rentInvoices.periodMonth, periodMonth), eq(rentInvoices.invoiceKind, "rent"), withCancelled ? undefined : ne(rentInvoices.status, "cancelled"))))[0];
   }
   async createRentInvoiceForPeriod(leaseId: number, periodMonth: string, createdBy: string) {
     const lease = await this.getTenancyLease(leaseId);

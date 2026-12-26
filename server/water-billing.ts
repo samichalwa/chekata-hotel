@@ -1059,8 +1059,8 @@ export function registerWaterBillingRoutes(app: Express) {
   // Customers
   app.get("/api/water-billing/customers", W, async (_req, res) => {
     const rows = await sql`SELECT c.*, t.name AS tariff_name,
-        (SELECT r.current_reading FROM water_readings r WHERE r.customer_id = c.id ORDER BY r.period_month DESC LIMIT 1) AS last_reading,
-        (SELECT r.period_month FROM water_readings r WHERE r.customer_id = c.id ORDER BY r.period_month DESC LIMIT 1) AS last_month,
+        (SELECT r.current_reading FROM water_readings r WHERE r.customer_id = c.id ORDER BY r.period_month DESC, r.reading_date DESC, r.id DESC LIMIT 1) AS last_reading,
+        (SELECT r.period_month FROM water_readings r WHERE r.customer_id = c.id ORDER BY r.period_month DESC, r.reading_date DESC, r.id DESC LIMIT 1) AS last_month,
         (SELECT COALESCE(SUM(d.amount), 0) FROM water_deposits d WHERE d.customer_id = c.id AND d.status = 'posted') AS deposit_posted,
         (SELECT row_to_json(x) FROM (SELECT n.run_date, n.top_up, n.deposit_applied FROM water_disconnect_notices n JOIN water_bills nb ON nb.id = n.bill_id
           WHERE n.customer_id = c.id AND nb.status IN ('unpaid', 'partially_paid') ORDER BY n.id DESC LIMIT 1) x) AS cut_notice,
@@ -1419,7 +1419,9 @@ export function registerWaterBillingRoutes(app: Express) {
   // Payments — on the customer's account, applied oldest bill first.
   app.post("/api/water-billing/customers/:id/record-payment", W, async (req, res) => {
     try {
-      const r = await postWaterPayment({ customerId: Number(req.params.id), amount: Number(req.body?.amount), method: String(req.body?.paymentMethod ?? ""), reference: req.body?.paymentReference, by: who(req),
+      const [billed] = await sql`SELECT 1 FROM water_bills WHERE customer_id = ${Number(req.params.id)} AND status <> 'cancelled' LIMIT 1` as any[];
+      if (!billed) return res.status(409).json({ error: "This account has no bill yet. Record the money with the Deposit button instead." });
+      const r = await postWaterPayment({ customerId: Number(req.params.id), amount: Number(req.body?.amount), method: String(req.body?.paymentMethod ?? ""), reference: req.body?.paymentReference, by: who(req), allowAdvance: true,
         paidAt: /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.paidOn ?? "")) && String(req.body.paidOn) < today() ? Date.parse(`${req.body.paidOn}T12:00:00+03:00`) : null });
       res.status(201).json(r);
     } catch (e: any) { res.status(e?.status ?? 400).json({ error: e?.message ?? "Failed" }); }
