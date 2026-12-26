@@ -1,5 +1,7 @@
-// Integrity checks: read-only reports that confirm the books, bookings, stock and payroll agree.
+// Integrity checks: reports that confirm the books, bookings, stock and payroll agree. A difference in the books is put on the
+// Integrity Suspense account so the accounts balance, and stays on the suspense report until it is corrected.
 // Daily checks run nightly and on demand; the tax check runs once a month (previous month) and on demand.
+import { IntegritySuspense } from "@/components/integrity-suspense";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
@@ -21,10 +23,11 @@ import type { Settings } from "@shared/schema";
 
 type Status = "pass" | "warn" | "fail";
 interface CheckItem { label: string; detail: string; link?: string }
-interface Check { id: string; group: string; title: string; description: string; status: Status; summary: string; count: number; items: CheckItem[] }
+interface Check { id: string; group: string; title: string; description: string; status: Status; summary: string; count: number; items: CheckItem[]; ranAt?: number; ranBy?: string }
+type Known = { id: string; group: string; title: string };
 interface TaxRow { taxName: string; ratePercent: number; stream: string; gross: number; base: number; tax: number; creditGross: number; creditTax: number; netTax: number; documents: number }
 interface Run { id: number; kind: "daily" | "tax"; period: string; ranAt: number; ranBy: string; fails: number; warns: number; checks: Check[]; taxSummary?: TaxRow[] }
-interface Latest { run: Run | null; history: { id: number; period: string; ran_at: string; ran_by: string; fails: number; warns: number }[]; previousMonth: string }
+interface Latest { run: Run | null; history: { id: number; period: string; ran_at: string; ran_by: string; fails: number; warns: number }[]; previousMonth: string; checks?: Known[] }
 
 const kes = (v: number) => `KES ${Math.round(v || 0).toLocaleString("en-KE")}`;
 const when = (ms: number) => new Date(Number(ms)).toLocaleString("en-KE", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" });
@@ -36,7 +39,11 @@ const STATUS: Record<Status, { label: string; icon: any; cls: string }> = {
   fail: { label: "Fail", icon: XCircle, cls: "text-red-700 dark:text-red-400" },
 };
 
-function CheckCard({ c }: { c: Check }) {
+type Runner = { run: (id: string) => void; busy: string | null; any: boolean };
+const RunOne = ({ id, r }: { id: string; r: Runner }) => <Button size="sm" variant="outline" className="h-7" disabled={r.any} onClick={() => r.run(id)} data-testid={`button-run-check-${id}`}><Play className="mr-1 h-3 w-3" />{r.busy === id ? "Running…" : "Run"}</Button>;
+const NeverRun = ({ c, r }: { c: Known; r: Runner }) => <Card className="flex items-center justify-between gap-3 p-4" data-testid={`card-check-${c.id}`}><div><h3 className="text-sm font-semibold">{c.id} · {c.title}</h3><p className="text-xs text-muted-foreground">Not run yet</p></div><RunOne id={c.id} r={r} /></Card>;
+
+function CheckCard({ c, r }: { c: Check; r: Runner }) {
   const [open, setOpen] = useState(c.status === "fail");
   const S = STATUS[c.status];
   return (
@@ -46,10 +53,11 @@ function CheckCard({ c }: { c: Check }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 className="font-semibold text-sm">{c.id} · {c.title}</h3>
-            <span className={`text-xs font-semibold ${S.cls}`} data-testid={`status-check-${c.id}`}>{S.label}</span>
+            <span className="flex items-center gap-2"><span className={`text-xs font-semibold ${S.cls}`} data-testid={`status-check-${c.id}`}>{S.label}</span><RunOne id={c.id} r={r} /></span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">{c.description}</p>
           <p className="text-sm mt-1.5" data-testid={`text-check-summary-${c.id}`}>{c.summary}</p>
+          {c.ranAt && <p className="mt-0.5 text-xs text-muted-foreground">Run {when(c.ranAt)} by {c.ranBy}</p>}
           {c.items.length > 0 && (
             <>
               <Button variant="ghost" size="sm" className="px-0 h-7 mt-1" onClick={() => setOpen((v) => !v)} data-testid={`button-toggle-check-${c.id}`}>
@@ -95,21 +103,21 @@ function RunHeader({ run, onRun, running, runLabel, extra }: { run: Run | null; 
           </Button>
         )}
         <Button size="sm" onClick={onRun} disabled={running} data-testid={`button-run-${runLabel}`}>
-          <Play className="h-3.5 w-3.5 mr-1.5" />{running ? "Running…" : "Run checks"}
+          <Play className="h-3.5 w-3.5 mr-1.5" />{running ? "Running…" : "Run all"}
         </Button>
       </div>
     </Card>
   );
 }
 
-function Groups({ run }: { run: Run }) {
-  const groups = Array.from(new Set(run.checks.map((c) => c.group)));
+function Groups({ run, r, known = [] }: { run: Run | null; r: Runner; known?: Known[] }) {
+  const done = run?.checks ?? [], every: (Known | Check)[] = known.length ? known.map((k) => done.find((c) => c.id === k.id) ?? k) : done, groups = Array.from(new Set(every.map((c) => c.group)));
   return (
     <div className="space-y-5">
       {groups.map((g) => (
         <section key={g} className="space-y-2">
           <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{g}</h2>
-          {run.checks.filter((c) => c.group === g).map((c) => <CheckCard key={c.id} c={c} />)}
+          {every.filter((c) => c.group === g).map((c) => "status" in c ? <CheckCard key={`${c.id}-${c.ranAt ?? 0}-${c.status}`} c={c} r={r} /> : <NeverRun key={c.id} c={c} r={r} />)}
         </section>
       ))}
     </div>
@@ -176,19 +184,25 @@ function Schedule() {
   );
 }
 
+/** The message after a run: about the one check that was run, or all of them. */
+const said = (r: Run, check: string | null | undefined, ok: string) => {
+  const c = check ? r.checks.find((x) => x.id === check) : null, bad = c ? c.status === "fail" : r.fails > 0;
+  return { title: c ? `${c.id} ${c.title}: ${STATUS[c.status].label.toLowerCase()}` : bad ? `${r.fails} check${r.fails === 1 ? "" : "s"} failed` : ok, description: c?.summary, variant: bad ? "destructive" as const : undefined };
+};
+
 function DailyTab() {
   const { toast } = useToast();
   const { data, isLoading } = useQuery<Latest>({ queryKey: ["/api/integrity/latest?kind=daily"] });
   const run = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/integrity/run", { kind: "daily" })).json(),
-    onSuccess: (r: Run) => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/integrity") || q.queryKey[0] === "/api/director/summary" }); toast({ title: r.fails ? `${r.fails} check${r.fails === 1 ? "" : "s"} failed` : "All checks passed", variant: r.fails ? "destructive" : undefined }); },
+    mutationFn: async (check: string | null) => (await apiRequest("POST", "/api/integrity/run", { kind: "daily", ...(check ? { check } : {}) })).json(),
+    onSuccess: (r: Run, check) => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/integrity") || q.queryKey[0] === "/api/director/summary" }); toast(said(r, check, "All checks passed")); },
     onError: (e: any) => toast({ title: "Couldn't run checks", description: e?.message, variant: "destructive" }),
   });
   if (isLoading) return <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full" />)}</div>;
   return (
     <div className="space-y-4">
-      <RunHeader run={data?.run ?? null} onRun={() => run.mutate()} running={run.isPending} runLabel="daily" />
-      {data?.run && <Groups run={data.run} />}
+      <RunHeader run={data?.run ?? null} onRun={() => run.mutate(null)} running={run.isPending} runLabel="daily" />
+      <Groups run={data?.run ?? null} known={data?.checks} r={{ run: (id) => run.mutate(id), busy: run.isPending ? run.variables ?? null : null, any: run.isPending }} />
     </div>
   );
 }
@@ -201,8 +215,8 @@ function TaxTab() {
   const { data, isLoading } = useQuery<Latest>({ queryKey: [`/api/integrity/latest?kind=tax&period=${month}`], enabled: !!month });
   const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; });
   const run = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/integrity/run", { kind: "tax", month })).json(),
-    onSuccess: (r: Run) => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/integrity") || q.queryKey[0] === "/api/director/summary" }); toast({ title: r.fails ? `Tax check: ${r.fails} failed` : `Tax check for ${monthLabel(month)} passed`, variant: r.fails ? "destructive" : undefined }); },
+    mutationFn: async (check: string | null) => (await apiRequest("POST", "/api/integrity/run", { kind: "tax", month, ...(check ? { check } : {}) })).json(),
+    onSuccess: (r: Run, check) => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/integrity") || q.queryKey[0] === "/api/director/summary" }); toast(said(r, check, `Tax check for ${monthLabel(month)} passed`)); },
     onError: (e: any) => toast({ title: "Couldn't run the tax check", description: e?.message, variant: "destructive" }),
   });
   const picker = (
@@ -216,8 +230,8 @@ function TaxTab() {
   );
   return (
     <div className="space-y-4">
-      <RunHeader run={data?.run ?? null} onRun={() => run.mutate()} running={run.isPending || !month} runLabel="tax" extra={picker} />
-      {isLoading ? <Skeleton className="h-40 w-full" /> : data?.run && (<><TaxSummary rows={data.run.taxSummary ?? []} /><Groups run={data.run} /></>)}
+      <RunHeader run={data?.run ?? null} onRun={() => run.mutate(null)} running={run.isPending || !month} runLabel="tax" extra={picker} />
+      {isLoading ? <Skeleton className="h-40 w-full" /> : data?.run && (<><TaxSummary rows={data.run.taxSummary ?? []} /><Groups run={data.run} r={{ run: (id) => run.mutate(id), busy: run.isPending ? run.variables ?? null : null, any: run.isPending }} /></>)}
     </div>
   );
 }
@@ -227,16 +241,18 @@ export default function Integrity() {
   const { data: user } = useCurrentUser();
   return (
   <div className="p-4 sm:p-6 space-y-5 w-full">
-      <PageHeader title="Integrity checks" description="Read-only checks that the money, bookings, stock, payroll and tax all agree. Nothing is changed — each problem links to the record to fix." />
+      <PageHeader title="Integrity checks" description="Checks that the money, bookings, stock, payroll and tax all agree. A difference in the accounts is posted to Integrity Suspense until you correct it." />
       <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="daily" data-testid="tab-integrity-daily">Daily checks</TabsTrigger>
           <TabsTrigger value="tax" data-testid="tab-integrity-tax">Monthly tax check</TabsTrigger>
+          <TabsTrigger value="suspense" data-testid="tab-integrity-suspense">Integrity Suspense</TabsTrigger>
         </TabsList>
         <TabsContent value="daily" className="pt-4"><DailyTab /></TabsContent>
         <TabsContent value="tax" className="pt-4"><TaxTab /></TabsContent>
+        <TabsContent value="suspense" className="pt-4"><IntegritySuspense /></TabsContent>
       </Tabs>
-      {user?.isAdmin && <Schedule />}
+      {user?.isAdmin && pageTab !== "suspense" && <Schedule />}
     </div>
   );
 }

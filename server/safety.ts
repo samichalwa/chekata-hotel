@@ -53,7 +53,7 @@ export function plainErrors(req: Request, res: Response, next: NextFunction) {
 
 const RECORD = /^\/api\/((?:[a-z][\w-]*\/)+)(\d+)(?:\/|$)/i;
 /** Saving one of these twice means money, stock or a request recorded twice. */
-const ONCE = /^\/api\/(water-sales|expenses|accommodation-bookings|facility-bookings|movie-seat-bookings|payroll\/runs|assets\/run-depreciation|finance\/journal-entries|inventory\/stock-adjustments|purchasing\/requisitions|internal-requisitions|temporary-labor-requisitions|leave-requests)$|\/(record-payment|payments|credit-note|deposits)$/;
+const ONCE = /^\/api\/(water-sales|expenses|accommodation-bookings|facility-bookings|movie-seat-bookings|payroll\/(?:runs|advances)|assets\/run-depreciation|finance\/journal-entries|inventory\/stock-adjustments|purchasing\/requisitions|internal-requisitions|temporary-labor-requisitions|leave-requests)$|\/(record-payment|payments|credit-note|deposits)$/;
 const AGAIN = 3000, WAIT = 30_000;
 
 /** One change at a time per record, and the same save sent twice counts once. */

@@ -2,6 +2,7 @@
 // monthly readings, monthly bills (balance brought forward), payments with receipts, statements.
 // Bills are invoices in the documents table (category "water_bill") so they email as PDFs, show in
 // Invoices & Receipts, carry the water tax from Settings, and receipts post via Receipts to Finance.
+import { holdPrices } from "./changes";
 import { deniedMessage } from "@shared/access-map";
 import { may } from "./access-store";
 import type { Express, Request } from "express";
@@ -1035,9 +1036,14 @@ export function registerWaterBillingRoutes(app: Express) {
   app.patch("/api/water-billing/tariffs/:id", W, async (req, res) => {
     try {
       const t = tariffSchema.parse(req.body); const err = validateTariff(t); if (err) return res.status(400).json({ error: err });
-      const [row] = await sql`UPDATE water_tariffs SET name = ${t.name}, bands_json = ${JSON.stringify(normalizeBands(t.bands))}, service_charge = ${t.serviceCharge},
-        minimum_charge = ${t.minimumCharge}, active = ${t.active}, notes = ${t.notes ?? null} WHERE id = ${Number(req.params.id)} RETURNING *` as any[];
+      const [cur] = await sql`SELECT * FROM water_tariffs WHERE id = ${Number(req.params.id)}` as any[];
+      if (!cur) return res.status(404).json({ error: "Tariff not found" });
+      // Changed prices wait for approval; the rest saves now.
+      const price: Record<string, any> = { bands: normalizeBands(t.bands), serviceCharge: t.serviceCharge, minimumCharge: t.minimumCharge }, send = await holdPrices(req, res, "tariff", cur.id, price);
+      const [row] = await sql`UPDATE water_tariffs SET name = ${t.name}, bands_json = ${price.bands ? JSON.stringify(price.bands) : cur.bands_json}, service_charge = ${price.serviceCharge ?? cur.service_charge},
+        minimum_charge = ${price.minimumCharge ?? cur.minimum_charge}, active = ${t.active}, notes = ${t.notes ?? null} WHERE id = ${Number(req.params.id)} RETURNING *` as any[];
       if (!row) return res.status(404).json({ error: "Tariff not found" });
+      await send();
       res.json(tariffRow(row));
     } catch (e) { fail(res, e); }
   });

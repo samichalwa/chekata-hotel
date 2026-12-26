@@ -13,6 +13,7 @@
 //
 // Either side may confirm a payment; whichever is first wins and the other is told (SHPMS answers 409).
 // Every payment reference is used once across the whole system (shpms_payments is in payment-refs SOURCES).
+import type { Issue } from "./suspense";
 import { deniedMessage } from "@shared/access-map";
 import { may } from "./access-store";
 import type { Express, Request, Response } from "express";
@@ -565,15 +566,15 @@ export async function pullSnapshot() {
 function hashOf(v: unknown) { return createHmac("sha256", "x").update(JSON.stringify(v ?? null)).digest("hex").slice(0, 16); }
 
 /** Integrity check B9 — compares SHPMS with The Chekata. Returns problem rows. */
-export async function linkProblems(): Promise<{ label: string; detail: string; link?: string }[] | null> {
+export async function linkProblems(): Promise<{ label: string; detail: string; link?: string; issue?: Issue }[] | null> {
   const cfg = await linkConfig();
   if (!cfg.enabled) return null;
-  const items: { label: string; detail: string; link?: string }[] = [];
+  const items: { label: string; detail: string; link?: string; issue?: Issue }[] = [];
   const failed = await sql`SELECT event_id, event_type, error, received_at FROM shpms_events WHERE status = 'failed' ORDER BY id DESC LIMIT 20` as any[];
   for (const f of failed) items.push({ label: `SHPMS update ${f.event_type}`, detail: `Not recorded: ${f.error}`, link: "/tenants/shpms-link" });
-  const bad = await sql`SELECT p.*, t.name FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id
+  const bad = await sql`SELECT p.*, t.name, b.gl_account_id AS gl FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN bank_accounts b ON b.id = p.bank_account_id
     WHERE p.status IN ('journal_failed', 'pending') AND p.created_at < ${Date.now() - 10 * 60_000} ORDER BY p.id DESC LIMIT 20` as any[];
-  for (const p of bad) items.push({ label: `Payment ${kes(n(p.amount))} · ${p.name ?? ""}`, detail: p.status === "pending" ? "Started but never completed — check SHPMS for a receipt." : `In SHPMS (receipt ${p.receipt_no ?? "?"}) but not posted to Finance: ${p.error}`, link: "/tenants/payments" });
+  for (const p of bad) items.push({ label: `Payment ${kes(n(p.amount))} · ${p.name ?? ""}`, detail: p.status === "pending" ? "Started but never completed — check SHPMS for a receipt." : `In SHPMS (receipt ${p.receipt_no ?? "?"}) but not posted to Finance: ${p.error}`, link: "/tenants/payments", issue: p.status !== "journal_failed" ? undefined : p.gl ? { key: `B9:${p.id}`, lines: [{ accountId: Number(p.gl), amount: r2(n(p.amount)) }] } : { key: `B9:${p.id}`, amount: n(p.amount), why: "the payment has no cash or bank account." } });
   const dup = await sql`SELECT s.shop_number, COUNT(*) AS k FROM tenancy_leases l JOIN shops s ON s.id = l.shop_id WHERE l.status = 'active'
     AND l.shop_id IN (SELECT shop_id FROM tenancy_leases WHERE shpms_lease_id IS NOT NULL AND status = 'active') GROUP BY s.shop_number HAVING COUNT(*) > 1` as any[];
   for (const d of dup) items.push({ label: `Shop ${d.shop_number}`, detail: "Has an SHPMS lease and another active lease here — end the old Chekata lease so rent isn't billed twice.", link: "/tenants" });

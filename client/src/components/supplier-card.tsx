@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { poLabel, typeText } from "@shared/orders";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -132,9 +133,9 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
     setProblem(missing);
     if (missing) setStep("supplier"); else save.mutate();
   };
-  const text = (k: keyof typeof f, label: string, extra: { hint?: string; className?: string; placeholder?: string; type?: string; inputMode?: "tel" | "email" | "numeric"; disabled?: boolean } = {}) => {
-    const { hint, className, ...rest } = extra;
-    return <Field className={className} label={label} hint={hint} id={`sup-${k}`}><Input id={`sup-${k}`} autoComplete="off" value={f[k]} onChange={(e) => set(k, e.target.value)} data-testid={`input-supplier-${k}`} {...rest} /></Field>;
+  const text = (k: keyof typeof f, label: string, extra: { req?: boolean; hint?: string; className?: string; placeholder?: string; type?: string; inputMode?: "tel" | "email" | "numeric"; disabled?: boolean } = {}) => {
+    const { req, hint, className, ...rest } = extra;
+    return <Field className={className} label={label} required={req} hint={hint} id={`sup-${k}`}><Input id={`sup-${k}`} autoComplete="off" value={f[k]} onChange={(e) => set(k, e.target.value)} data-testid={`input-supplier-${k}`} {...rest} /></Field>;
   };
   const pick = (k: keyof typeof f, label: string, list: { value: string; label: string }[], none?: string, hint?: string, className?: string) => (
     <Field className={className} label={label} hint={hint} id={`sup-${k}`}>
@@ -145,6 +146,7 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
     </Field>);
   const pairs = (l: readonly (readonly [string, string])[]) => l.map(([value, label]) => ({ value, label }));
   const account = (l: SupplierOptions["expense"], id: string, now: string | null | undefined) => [...(id && !l.some((a) => String(a.id) === id) ? [{ value: id, label: now ?? `Account ${id}` }] : []), ...l.map((a) => ({ value: String(a.id), label: `${a.code} · ${a.name}` }))];
+  const cat = o?.categories.find((x) => x.code === f.category), from = (l: SupplierOptions["expense"], id?: number | null) => { const a = id ? l.find((x) => x.id === id) : null; return a ? `From the category: ${a.code} · ${a.name}` : null; };
   const keep = (l: { value: string; label: string }[], now: string | null | undefined) => (now && !l.some((x) => x.value === now) ? [{ value: now, label: now }, ...l] : l);
   return (
     <form onSubmit={submit} className="min-w-0 space-y-3 px-4 pb-4 pt-2 sm:space-y-4 sm:px-6 sm:pb-5" noValidate>
@@ -154,8 +156,8 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
       </div>
       <div className="space-y-3 sm:min-h-[15rem] sm:space-y-4" role="tabpanel">
         {step === "supplier" && <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-4">
-          {text("name", "Legal business name", { className: "col-span-2 sm:col-span-4" })}
-          {text("code", "Supplier code", { className: "sm:col-span-2", placeholder: c ? undefined : "Numbered for you" })}
+          {text("name", "Legal business name", { req: true, className: "col-span-2 sm:col-span-4" })}
+          {text("code", "Supplier code", { req: !!c, className: "sm:col-span-2", placeholder: c ? undefined : "Numbered for you" })}
           {pick("status", "Status", pairs(SUPPLIER_STATUSES), undefined, undefined, "sm:col-span-2")}
           {pick("type", "Supplier type", pairs(SUPPLIER_TYPES), undefined, undefined, "sm:col-span-2")}
           {pick("category", "Category", keep(o.categories.filter((x) => x.active || x.code === f.category).map((x) => ({ value: x.code, label: x.label })), f.category), "Not set", undefined, "sm:col-span-2")}
@@ -171,12 +173,13 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
           <Field className="col-span-2" label="Notes (optional)" id="sup-notes"><Textarea id="sup-notes" rows={1} className="min-h-0 resize-none" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-supplier-notes" /></Field>
         </div>}
         {step === "bank" && <>
+          {c && <WaitingChanges type="supplier_payment_details" target={`supplier:${c.id}`} />}
           <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">{text("bankName", "Bank name")}{text("bankBranch", "Bank branch / sort code")}{text("bankAccountName", "Bank account name")}{text("bankAccountNumber", "Bank account number", { inputMode: "numeric" })}</div>
           <p className="text-xs text-muted-foreground">Accounting and the office are told whenever these change.</p>
         </>}
         {step === "accounts" && <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {pick("expenseAccountId", "Expense / purchase account", account(o.expense, f.expenseAccountId, c?.expenseAccount), "Chosen each time", "Filled in on direct orders, and on bills with no order. Stock uses the item's own account.")}
-          {pick("payableAccountId", "Accounts payable account", account(o.payable, f.payableAccountId, c?.payableAccount), o.payable.length ? `Usual: ${o.payable[0].code} · ${o.payable[0].name}` : "Not set")}
+          {pick("expenseAccountId", "Expense / purchase account", account(o.expense, f.expenseAccountId, c?.expenseAccount), from(o.expense, cat?.expenseId) ?? "Chosen each time", "Filled in on direct orders, and on bills with no order. Stock uses the item's own account.")}
+          {pick("payableAccountId", "Accounts payable account", account(o.payable, f.payableAccountId, c?.payableAccount), from(o.payable, cat?.payableId) ? from(o.payable, cat?.payableId)! : o.payable.length ? `Usual: ${o.payable[0].code} · ${o.payable[0].name}` : "Not set")}
           {pick("paymentTerms", "Payment terms", keep(PAYMENT_TERMS.map((x) => ({ value: x, label: x })), c?.paymentTerms), "Not set", "Sets the due date on bills.")}
           {text("leadDays", "Delivery lead time (days)", { type: "number", inputMode: "numeric" })}
         </div>}

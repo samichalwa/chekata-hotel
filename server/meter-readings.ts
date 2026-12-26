@@ -5,6 +5,7 @@
 //   • water → a metered water bill (same as Water Sales → Raise bills)
 //   • electricity → a separate tenant electricity invoice (rent_invoices.invoice_kind = 'electricity'),
 //     posted Dr tenant receivable, and to electricity income when the tenant pays, PDF emailed, optional SMS.
+import { holdPrices } from "./changes";
 import { deniedMessage } from "@shared/access-map";
 import { may } from "./access-store";
 import type { Express, Request } from "express";
@@ -333,7 +334,9 @@ export function registerMeterReadingRoutes(app: Express) {
       }
       if (b.electricitySms !== undefined) patch.electricitySms = b.electricitySms;
       if (b.electricityRate !== undefined) patch.electricityRate = b.electricityRate;
-      await storage.updateSettings(patch);
+      const send = await holdPrices(req, res, "electricity", 1, patch);
+      if (Object.keys(patch).length) await storage.updateSettings(patch);
+      await send();
       const c = await billingSettings();
       res.json({ electricityRate: c.electricityRate, delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
     } catch (e) { fail(res, e); }

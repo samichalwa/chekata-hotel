@@ -2,6 +2,7 @@
 // leases with a meter number or electricity rate). Both follow the same rules. Units only: no tariffs, charges or
 // balances are shown here; Tenants → Electricity readings uses the same sheet with amounts and invoicing. Saved readings
 // are billed by the system automatically once the review window (Settings below, admin only) has passed.
+import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -377,6 +378,7 @@ function BillingSettingsCard({ settings }: { settings: ReaderSettings }) {
   return (
     <Card className="p-4 space-y-4" data-testid="card-meter-billing-settings">
       <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">Automatic billing settings</h2><Badge variant="outline">Admin only</Badge></div>
+      <WaitingChanges type="price_change" target="electricity" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5"><Label htmlFor="mr-delay">Review window (hours)<Req /></Label><Input id="mr-delay" type="number" min="0" max="720" value={delay} onChange={(e) => setDelay(e.target.value)} data-testid="input-review-hours" />
           <p className="text-xs text-muted-foreground">Time after a reading is saved before it bills. 0 = bill at the next run (every 15 minutes).</p></div>

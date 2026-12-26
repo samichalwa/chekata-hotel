@@ -1127,6 +1127,8 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_suppliers_code ON suppliers (UPPER(code))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, supplier_id INTEGER NOT NULL, item_id INTEGER NOT NULL, sku TEXT, UNIQUE (supplier_id, item_id))`);
   for (const c of ["code", "type", "cost_centre"]) await ensureColumn("stores", c, "TEXT");
+  await ensureColumn("definition_list_items", "description", "TEXT");
+  for (const c of ["expense_account_id", "payable_account_id"]) await ensureColumn("definition_list_items", c, "INTEGER");
   await sql`UPDATE stores SET code = 'ST-' || LPAD(id::text, 3, '0') WHERE code IS NULL`;
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores (UPPER(code))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS inventory_item_codes (id SERIAL PRIMARY KEY, item_id INTEGER NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL)`);
@@ -1571,6 +1573,26 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   for (const c of ["asset_account_id", "disposal_account_id"]) await ensureColumn("asset_categories", c, "INTEGER");
   for (const [c, t] of [["disposal_kind", "TEXT"], ["disposal_gain", "REAL"], ["disposal_journal_id", "INTEGER"], ["payment_method", "TEXT"], ["payment_reference", "TEXT"]]) await ensureColumn("assets", c, t);
   await ensureColumn("water_customers", "closed_at", "BIGINT");
+  // Changes waiting for approval (server/changes.ts) and salary advances (server/advances.ts).
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS held_changes (
+    id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, module TEXT NOT NULL, status TEXT NOT NULL, rule_id INTEGER, target TEXT, title TEXT NOT NULL, lines_json TEXT NOT NULL,
+    amount DOUBLE PRECISION NOT NULL DEFAULT 0, payload_json TEXT NOT NULL, page TEXT NOT NULL, staff_id INTEGER, requested_by TEXT NOT NULL, requested_by_id INTEGER, created_at BIGINT NOT NULL,
+    reviewed_by TEXT, reviewed_at BIGINT, decided_by TEXT, decided_at BIGINT, reason TEXT)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_held_changes_target ON held_changes(target) WHERE status IN ('pending_review', 'pending_approval')`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS salary_advances (
+    id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, staff_id INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL, months INTEGER NOT NULL, first_month TEXT NOT NULL, reason TEXT, status TEXT NOT NULL, change_id INTEGER,
+    created_by TEXT NOT NULL, created_at BIGINT NOT NULL, approved_by TEXT, approved_at BIGINT, paid_on TEXT, paid_by TEXT, payment_method TEXT, payment_reference TEXT, bank_account_id INTEGER, payment_journal_id INTEGER, cancel_reason TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS salary_advance_recoveries (
+    id SERIAL PRIMARY KEY, advance_id INTEGER NOT NULL REFERENCES salary_advances(id), payroll_run_id INTEGER, amount DOUBLE PRECISION NOT NULL, paid_on TEXT, payment_method TEXT, payment_reference TEXT, void_reference TEXT,
+    bank_account_id INTEGER, journal_entry_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, reversed_at BIGINT, reversed_by TEXT)`);
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('held_change', 'CR', 1, 6) ON CONFLICT (sequence_key) DO NOTHING`;
+  for (const [c, t] of [["reviewed_by", "TEXT"], ["reviewed_at", "BIGINT"]]) await ensureColumn("payroll_runs", c, t);
+  await ensureColumn("payroll_lines", "advance_recovered", "REAL NOT NULL DEFAULT 0");
+  // Differences found by the integrity checks and parked in Integrity Suspense (server/suspense.ts).
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS integrity_suspense (
+    id SERIAL PRIMARY KEY, check_id TEXT NOT NULL, issue_key TEXT NOT NULL, title TEXT NOT NULL, issue TEXT NOT NULL, detail TEXT, link TEXT, amount DOUBLE PRECISION NOT NULL DEFAULT 0, side TEXT, account_id INTEGER, account_name TEXT,
+    status TEXT NOT NULL, why TEXT, journal_entry_id INTEGER, in_place INTEGER NOT NULL DEFAULT 0, found_at BIGINT NOT NULL, found_by TEXT NOT NULL, fixed_at BIGINT, cleared_journal_id INTEGER, cleared_note TEXT, cleared_by TEXT, cleared_at BIGINT)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_integrity_suspense_key ON integrity_suspense(issue_key) WHERE status IN ('not_posted', 'open', 'cleared')`);
   // Bar and restaurant sales take ingredients out of stock (server/fnb-stock.ts).
   await ensureColumn("orders", "stock_used_at", "BIGINT");
   await ensureColumn("settings", "bar_store_id", "INTEGER");
@@ -2121,6 +2143,8 @@ CREATE TABLE IF NOT EXISTS notifications (
       { code: "1600", name: "Accumulated Depreciation", type: "asset" },
       { code: "1500", name: "Fixed Assets at Cost", type: "asset" },
       { code: "6110", name: "Gain or Loss on Asset Disposal", type: "expense" },
+      { code: "1230", name: "Staff Advances", type: "asset" },
+      { code: "2990", name: "Integrity Suspense", type: "liability" },
     ];
     for (const acc of depreciationCoaDefaults) {
       await sql`INSERT INTO chart_of_accounts (code, name, type, active, is_system, created_at) VALUES (${acc.code}, ${acc.name}, ${acc.type}, 1, 1, ${Date.now()}) ON CONFLICT (code) DO NOTHING`;
@@ -3010,6 +3034,7 @@ export class DatabaseStorage implements IStorage {
     const ahlEmployerRate = rateMap["housing_levy_employer"];
 
     const lineInputs: (InsertPayrollLine & { payrollRunId: 0 })[] = [];
+    const { advancesDue } = await import("./advances"), recovered = new Map<number, { advanceId: number; amount: number }[]>();
     for (const s of activeStaff) {
       let gross = 0;
       let daysOrHours = 0;
@@ -3044,7 +3069,11 @@ export class DatabaseStorage implements IStorage {
       const housingLevyEmployerAmount = ahlEmployerRate ? round2(gross * (ahlEmployerRate.ratePercent / 100)) : 0;
       const taxablePay = Math.max(0, gross - nssfEmployeeAmount - shifAmount - housingLevyEmployeeAmount);
       const payeAmount = calcPaye(taxablePay);
-      const totalDeductions = round2(payeAmount + nssfEmployeeAmount + shifAmount + housingLevyEmployeeAmount);
+      const statutory = round2(payeAmount + nssfEmployeeAmount + shifAmount + housingLevyEmployeeAmount);
+      const advances = await advancesDue(s.id, periodMonth, gross, round2(gross - statutory), s.status !== "active" || (isDay(s.leavingDate) && s.leavingDate <= monthEnd));
+      const advanceRecovered = round2(advances.reduce((t, a) => t + a.amount, 0));
+      if (advances.length) recovered.set(s.id, advances);
+      const totalDeductions = round2(statutory + advanceRecovered);
       const netPay = round2(gross - totalDeductions);
 
       lineInputs.push({
@@ -3059,6 +3088,7 @@ export class DatabaseStorage implements IStorage {
         shifAmount,
         housingLevyEmployeeAmount,
         housingLevyEmployerAmount,
+        advanceRecovered,
         totalDeductions,
         netPay,
         bankName: s.bankName ?? null,
@@ -3082,6 +3112,7 @@ export class DatabaseStorage implements IStorage {
       } as InsertPayrollRun & { runNumber: string; status: string; totalGross: number; totalDeductions: number; totalNet: number; totalEmployerCost: number; createdAt: number }).returning();
       for (const line of lineInputs) {
         await tx.insert(payrollLines).values({ ...line, payrollRunId: run.id });
+        for (const a of recovered.get(line.staffId) ?? []) await tx.execute(dsql`INSERT INTO salary_advance_recoveries (advance_id, payroll_run_id, amount, created_by, created_at) VALUES (${a.advanceId}, ${run.id}, ${a.amount}, ${createdBy}, ${Date.now()})`);
       }
       return run;
     });
@@ -3108,7 +3139,8 @@ export class DatabaseStorage implements IStorage {
     const nssfEmployee = sum((l) => l.nssfEmployeeAmount);
     const shif = sum((l) => l.shifAmount);
     const ahlEmployee = sum((l) => l.housingLevyEmployeeAmount);
-    const net = sum((l) => l.netPay);
+    const net = sum((l) => l.netPay), advances = sum((l) => l.advanceRecovered);
+    const advancesId = advances > 0 ? await (await import("./advances")).advancesAccount() : 0;
 
     const debitLines = [
       { accountId: salariesExpense, debit: gross, credit: 0, description: `Payroll ${run.runNumber} — gross pay` },
@@ -3120,6 +3152,7 @@ export class DatabaseStorage implements IStorage {
       { accountId: nssfPayable, debit: 0, credit: round2ForJournal(nssfEmployee + nssfEmployer), description: `Payroll ${run.runNumber} — NSSF payable` },
       { accountId: shifPayable, debit: 0, credit: shif, description: `Payroll ${run.runNumber} — SHIF payable` },
       { accountId: ahlPayable, debit: 0, credit: round2ForJournal(ahlEmployee + ahlEmployer), description: `Payroll ${run.runNumber} — AHL payable` },
+      { accountId: advancesId, debit: 0, credit: advances, description: `Payroll ${run.runNumber}, salary advances recovered` },
       { accountId: netPayable, debit: 0, credit: net, description: `Payroll ${run.runNumber} — net pay payable` },
     ].filter((l) => l.credit > 0);
 

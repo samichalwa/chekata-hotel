@@ -1,3 +1,4 @@
+import { SalaryAdvances } from "@/components/salary-advances";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useState } from "react";
@@ -296,7 +297,8 @@ function NewPayRunDialog() {
   );
 }
 
-function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
+type RunRow = PayrollRun & { step?: "review" | "approve" | null; canDecide?: boolean; needsRule?: boolean };
+function PayRunDetailSheet({ run, onClose }: { run: RunRow; onClose: () => void }) {
   const { toast } = useToast();
   const { data: staff = [] } = useQuery<StaffMember[]>({ queryKey: ["/api/staff"] });
   const staffMap = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
@@ -332,6 +334,11 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
     onError: (err: Error) => toast({ title: "Could not approve pay run", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
+  const review = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/payroll/runs/${run.id}/review`, {}),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/payroll/runs"] }); toast({ title: "Pay run reviewed", description: "It now waits for the final approver." }); },
+    onError: (err: Error) => toast({ title: "Could not review pay run", description: extractErrorMessage(err.message), variant: "destructive" }),
+  });
   const cancel = useMutation({
     mutationFn: () => apiRequest("POST", `/api/payroll/runs/${run.id}/cancel`, { reason: cancelReason }),
     onSuccess: () => {
@@ -359,11 +366,12 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
                 <FileSpreadsheet className="h-4 w-4 mr-1" /> Bank advice
               </a>
             </Button>
-            {run.status === "draft" && (
+            {run.status === "draft" && run.canDecide && (
               <>
+                {run.step === "review" ? <Button size="sm" onClick={() => review.mutate()} disabled={review.isPending} data-testid="button-review-payrun"><CheckCircle2 className="h-4 w-4 mr-1" /> Mark reviewed</Button> :
                 <Button size="sm" onClick={() => approve.mutate()} disabled={approve.isPending} data-testid="button-approve-payrun">
                   <CheckCircle2 className="h-4 w-4 mr-1" /> {approve.isPending ? "Approving..." : "Approve & email payslips"}
-                </Button>
+                </Button>}
               </>
             )}
             {run.status !== "cancelled" && !run.paidOn && (
@@ -379,6 +387,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
           </div>
         </div>
 
+        {run.status === "draft" && !run.canDecide && <p className="rounded-md bg-muted px-3 py-2 text-sm" data-testid="text-run-waiting">{run.needsRule ? "No approval rule covers this pay run. Add one for Payroll in the Approval matrix." : run.step === "review" ? "Waiting for review." : "Waiting for approval."}</p>}
         {run.paidOn && <p className="text-sm" data-testid="text-run-paid">Paid on {run.paidOn} by {run.paidBy}{run.paymentReference ? `, ${run.paymentReference}` : ""}.</p>}
         {paying && <PaySalariesDialog run={run} onClose={() => setPaying(false)} />}
         {undoing && <ReverseDialog title="Undo this salary payment?" description={`${run.runNumber} goes back to unpaid and its Finance entry is cancelled.`} endpoint={`/api/payroll/runs/${run.id}/undo-payment`} invalidate={["/api/payroll/runs"]} done="Payment undone" confirm="Undo payment" onClose={() => setUndoing(false)} />}
@@ -403,6 +412,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
                   <TableHead className="text-right">NSSF</TableHead>
                   <TableHead className="text-right">SHIF</TableHead>
                   <TableHead className="text-right">Housing</TableHead>
+                  {lines.some((l) => l.advanceRecovered) && <TableHead className="text-right">Advance</TableHead>}
                   <TableHead className="text-right">Net pay</TableHead>
                   <TableHead>Payslip email</TableHead>
                   <TableHead className="text-right">PDF</TableHead>
@@ -417,6 +427,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
                     <TableCell className="text-right tabular-nums">{formatKES(l.nssfEmployeeAmount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.shifAmount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.housingLevyEmployeeAmount)}</TableCell>
+                    {lines.some((x) => x.advanceRecovered) && <TableCell className="text-right tabular-nums">{formatKES(l.advanceRecovered ?? 0)}</TableCell>}
                     <TableCell className="text-right tabular-nums font-medium">{formatKES(l.netPay)}</TableCell>
                     <TableCell>
                       {l.payslipEmailStatus ? (
@@ -513,9 +524,11 @@ export default function Payroll() {
       <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="runs" data-testid="tab-payroll-runs">Pay runs</TabsTrigger>
+          <TabsTrigger value="advances" data-testid="tab-payroll-advances">Salary advances</TabsTrigger>
           <TabsTrigger value="rates" data-testid="tab-payroll-rates">Statutory rates</TabsTrigger>
         </TabsList>
         <TabsContent value="runs" className="mt-4"><PayRunsTab /></TabsContent>
+        <TabsContent value="advances" className="mt-4"><SalaryAdvances /></TabsContent>
         <TabsContent value="rates" className="mt-4"><StatutoryRatesTab /></TabsContent>
       </Tabs>
     </div>

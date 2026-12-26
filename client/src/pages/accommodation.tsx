@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -801,6 +802,7 @@ export default function Accommodation() {
         </TabsContent>
 
         <TabsContent value="rooms" className="mt-4">
+          <WaitingChanges type="price_change" target="room" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Rooms</h2>

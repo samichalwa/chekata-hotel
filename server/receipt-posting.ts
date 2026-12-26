@@ -54,6 +54,7 @@ export async function postReceiptToFinance(storage: IStorage, doc: PostableDoc, 
   if (own[0] && !own[0].ok) return { status: "skipped", reason: "Already posted by the Tenants module" };
   const already = await sql`SELECT id FROM journal_entries WHERE source_module = 'receipts' AND source_id = ${doc.id} AND status = 'posted' LIMIT 1` as any[];
   if (already[0]) return { status: "skipped", reason: "Already posted", entryId: already[0].id };
+  if (await (await import("./suspense")).receiptCleared(doc.id)) return { status: "skipped", reason: "Already corrected through Integrity Suspense" };
   if (!r.method && !opts.bankAccountId) return { status: "failed", reason: "Payment method not recorded on the receipt" };
   const bankId = opts.bankAccountId || cfg.accounts[r.method];
   if (!bankId) return { status: "failed", reason: `No cash/bank account chosen for ${r.method} in Settings` };

@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Wifi, Save } from "lucide-react";
@@ -46,6 +47,7 @@ export function WifiSettingsCard() {
         <h2 className="text-sm font-semibold flex items-center gap-2"><Wifi className="h-4 w-4" /> Wi-Fi hotspot</h2>
         <p className="text-xs text-muted-foreground mt-1">Limits for the guest Wi-Fi login. When a patron's or staff member's time runs out they can sign in again. A voucher's data is the amount paid divided by the price per MB.</p>
       </div>
+      <WaitingChanges type="price_change" target="wifi" />
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         {field("wifiPricePerMb", "Voucher price per MB (KES)", { type: "number", min: "0.01", step: "0.01" })}
         {field("wifiVoucherDays", "Use voucher data within (days)", { type: "number", min: "1", step: "1" })}

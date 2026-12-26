@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -809,6 +810,7 @@ export default function MovieRoom() {
         </TabsContent>
 
         <TabsContent value="shows" className="mt-4">
+          <WaitingChanges type="price_change" target="movie" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Shows</h2>

@@ -1,3 +1,4 @@
+import { ChangeLines, refreshChanges, type Change } from "@/components/waiting-changes";
 import { useMemo, useState } from "react";
 import { qtyText, whyLess } from "@shared/available";
 import { loanDate } from "@shared/loans";
@@ -25,7 +26,7 @@ import type { Supplier, ChartOfAccount } from "@shared/schema";
 // the user holds that module, and the server still enforces the approval
 // matrix (who may review/approve) on every action.
 
-type Kind = "purchase_requisition" | "purchase_order" | "internal_requisition" | "temporary_labor_requisition" | "leave_request" | "payroll_run" | "payment_voucher" | "supplier_bill";
+type Kind = "purchase_requisition" | "purchase_order" | "internal_requisition" | "temporary_labor_requisition" | "leave_request" | "payroll_run" | "payment_voucher" | "supplier_bill" | "change";
 
 interface Item {
   key: string;
@@ -47,6 +48,7 @@ interface Item {
   pageLink: string;
   pr?: { id: number; prNumber: string; type: string };
   note?: string;
+  lines?: Change["lines"];
 }
 
 function extractErrorMessage(raw: string): string {
@@ -69,7 +71,7 @@ function stageOf(status: string | null | undefined): "review" | "approve" | null
   return null;
 }
 
-const CATEGORY_ORDER = ["Purchasing", "Internal Requisitions", "Temporary Labour", "Leave", "Payroll", "Supplier Bills", "Payment Vouchers"];
+const CATEGORY_ORDER = ["Purchasing", "Internal Requisitions", "Temporary Labour", "Leave", "Payroll", "Changes", "Supplier Bills", "Payment Vouchers"];
 
 function usePending() {
   const { data: user } = useCurrentUser();
@@ -94,6 +96,7 @@ function usePending() {
   const payroll = useQuery<any[]>({ queryKey: ["/api/payroll/runs"], enabled: can.payroll });
   const vouchers = useQuery<any[]>({ queryKey: ["/api/finance/payment-vouchers"], enabled: can.finance });
 
+  const changes = useQuery<Change[]>({ queryKey: ["/api/changes?scope=decide"], refetchOnMount: "always" });
   const bills = useQuery<{ rows: any[] }>({ queryKey: ["/api/finance/supplier-bills?view=held"], enabled: can.finance });
 
   const items = useMemo(() => {
@@ -152,13 +155,14 @@ function usePending() {
       });
     }
     for (const r of payroll.data ?? []) {
-      if ((r.status ?? "").toLowerCase() !== "draft") continue;
+      if ((r.status ?? "").toLowerCase() !== "draft" || !r.canDecide) continue;
+      const review = r.step === "review";
       out.push({
-        key: `payroll_run-${r.id}`, id: r.id, kind: "payroll_run", category: "Payroll", stageLabel: "Payroll run · Awaiting approval",
+        key: `payroll_run-${r.id}`, id: r.id, kind: "payroll_run", category: "Payroll", stageLabel: `Payroll run · Awaiting ${review ? "review" : "approval"}`,
         number: r.runNumber ?? `Run #${r.id}`, title: `Payroll ${r.periodMonth ?? ""}`.trim(),
         subtitle: `Gross ${formatKES(r.totalGross ?? 0)} · Deductions ${formatKES(r.totalDeductions ?? 0)} · Employer cost ${formatKES(r.totalEmployerCost ?? 0)}`,
         amount: r.totalNet, date: r.createdAt ?? null,
-        actionUrl: `/api/payroll/runs/${r.id}/approve`, actionLabel: "Approve & post",
+        actionUrl: `/api/payroll/runs/${r.id}/${review ? "review" : "approve"}`, actionLabel: review ? "Mark reviewed" : "Approve & post",
         rejectUrl: `/api/payroll/runs/${r.id}/cancel`, rejectLabel: "Cancel run", rejectNeedsReason: false,
         linesUrl: `/api/payroll/runs/${r.id}/lines`, pageLink: "/payroll",
       });
@@ -181,11 +185,18 @@ function usePending() {
     for (const r of bills.data?.rows ?? []) pushRA("supplier_bill", "Supplier Bills", "Supplier bill", "/api/finance/supplier-bills", "/finance-daily/bills", r, {
       number: r.number, title: r.supplier, subtitle: [`Invoice ${r.invoiceNumber}.`, ...r.reasons].join(" "), amount: r.total,
     });
+    for (const c of changes.data ?? []) {
+      const review = c.status === "pending_review";
+      out.push({
+        key: `change-${c.id}`, id: c.id, kind: "change", category: "Changes", stageLabel: `${c.typeLabel} · Awaiting ${review ? "review" : "approval"}`, number: c.number, title: c.title, subtitle: `by ${c.requestedBy}${c.reviewedBy ? ` · reviewed by ${c.reviewedBy}` : ""}`,
+        amount: c.type === "price_change" ? undefined : c.amount ?? undefined, date: c.createdAt, lines: c.lines, pageLink: c.page, actionUrl: `/api/changes/${c.id}/${review ? "review" : "approve"}`, actionLabel: review ? "Mark reviewed" : "Approve", rejectUrl: `/api/changes/${c.id}/reject`, rejectLabel: "Reject", rejectNeedsReason: true,
+      });
+    }
     out.sort((a, b) => toMs(b.date) - toMs(a.date));
     return out;
-  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data, bills.data]);
+  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data, bills.data, changes.data]);
 
-  const all = [pr, po, ir, tlr, leave, payroll, vouchers, bills];
+  const all = [pr, po, ir, tlr, leave, payroll, vouchers, bills, changes];
   const isLoading = all.some((q) => q.isLoading && q.fetchStatus !== "idle");
   const errorCount = all.filter((q) => q.isError).length;
   const isFetching = all.some((q) => q.isFetching);
@@ -194,6 +205,8 @@ function usePending() {
 }
 
 function invalidateAfterDecision() {
+  void refreshChanges();
+  queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(payroll\/advances|inventory\/stock|rooms|facilities|movie|water|settings|meter-reader|tenancy-leases|wifi|purchasing\/suppliers)/.test(String(q.queryKey[0])) });
   for (const k of ["/api/purchasing/requisitions", "/api/purchasing/orders", "/api/internal-requisitions", "/api/temporary-labor-requisitions", "/api/leave-requests", "/api/payroll/runs", "/api/finance/payment-vouchers"]) {
     queryClient.invalidateQueries({ queryKey: [k] });
   }
@@ -277,6 +290,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
         </div>
       </div>
 
+      {item.lines && <div className="mt-2"><ChangeLines lines={item.lines} /></div>}
       {expanded && item.linesUrl && <div className="mt-3"><LinesPreview item={item} glAccounts={glAccounts} can={can} /></div>}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -304,7 +318,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
             <DialogTitle>{item.actionLabel} {item.number}?</DialogTitle>
             <DialogDescription>{item.title}{typeof item.amount === "number" ? ` · ${formatKES(item.amount)}` : ""}</DialogDescription>
           </DialogHeader>
-          {(item.kind === "payroll_run" || item.kind === "supplier_bill" || (item.kind === "payment_voucher" && item.actionLabel === "Post payment")) && (
+          {((item.kind === "payroll_run" && item.actionLabel !== "Mark reviewed") || item.kind === "supplier_bill" || (item.kind === "payment_voucher" && item.actionLabel === "Post payment")) && (
             <p className="text-sm text-muted-foreground">This posts to the general ledger and can't be undone from here.</p>
           )}
           <DialogFooter>

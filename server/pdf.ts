@@ -412,6 +412,7 @@ export interface PayslipPdfPayload {
   nssfEmployeeAmount: number;
   shifAmount: number;
   housingLevyEmployeeAmount: number;
+  advanceRecovered?: number;
   totalDeductions: number;
   netPay: number;
   nssfEmployerAmount: number;
@@ -499,12 +500,13 @@ export function buildPayslipPdf(settings: Settings, p: PayslipPdfPayload): Promi
     row("Gross pay", p.grossPay, true);
 
     y += 8;
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(muted).text("Statutory deductions", 58, y + 4);
+    doc.font("Helvetica-Bold").fontSize(9).fillColor(muted).text("Deductions", 58, y + 4);
     y += 18;
     row("PAYE", p.payeAmount);
     row("NSSF (employee)", p.nssfEmployeeAmount);
     row("SHIF", p.shifAmount);
     row("Affordable Housing Levy (employee)", p.housingLevyEmployeeAmount);
+    if (p.advanceRecovered) row("Salary advance recovered", p.advanceRecovered);
     row("Total deductions", p.totalDeductions, true);
 
     y += 16;
