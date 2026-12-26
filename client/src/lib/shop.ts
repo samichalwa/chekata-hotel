@@ -7,7 +7,7 @@ export { errText };
 /** KES, with cents only when there are any. */
 export const kes = (x: number) => {
   const v = Math.round((x || 0) * 100) / 100, cents = Number.isInteger(v) ? 0 : 2;
-  return new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", minimumFractionDigits: cents, maximumFractionDigits: cents }).format(v);
+  return new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", currencyDisplay: "code", minimumFractionDigits: cents, maximumFractionDigits: cents }).format(v);
 };
 export const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 export const send = async (method: string, url: string, body?: unknown) => (await apiRequest(method, url, body)).json();

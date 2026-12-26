@@ -21,3 +21,5 @@ data.db-journal
 *.log
 .DS_Store
 .blob_cache.json
+dist-next/
+dist-previous/

@@ -256,14 +256,17 @@ async function ageing() {
 }
 /** Goods or services received on orders with no approved bill yet. */
 async function unbilled() {
-  const out: any[] = [];
-  for (const po of await sql`SELECT p.*, s.name AS supplier, (SELECT MAX(g.received_at) FROM goods_receipts g WHERE g.po_id = p.id) AS last_in, (SELECT STRING_AGG(b.bill_number, ', ' ORDER BY b.id) FROM supplier_bills b WHERE b.po_id = p.id AND b.status IN ('waiting_goods', 'pending_review', 'pending_approval')) AS held
-    FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('partially_received', 'received') ORDER BY p.id DESC` as any[]) {
-    const value = r2((await poLines(sql, po)).reduce((t, l) => t + l.receivedValue - l.cleared, 0));
-    if (value >= 0.01) out.push({ poId: po.id, poNumber: po.po_number, supplierId: po.supplier_id, supplier: po.supplier, value, lastReceived: n(po.last_in ?? po.approved_at ?? po.created_at), held: po.held });
-    if (out.length >= 200) break;
+  const out: any[] = [], TOGETHER = 8;
+  const orders = await sql`SELECT p.*, s.name AS supplier, (SELECT MAX(g.received_at) FROM goods_receipts g WHERE g.po_id = p.id) AS last_in, (SELECT STRING_AGG(b.bill_number, ', ' ORDER BY b.id) FROM supplier_bills b WHERE b.po_id = p.id AND b.status IN ('waiting_goods', 'pending_review', 'pending_approval')) AS held
+    FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('partially_received', 'received') ORDER BY p.id DESC` as any[];
+  for (let i = 0; i < orders.length && out.length < 200; i += TOGETHER) {
+    const some = orders.slice(i, i + TOGETHER), lines = await Promise.all(some.map((po) => poLines(sql, po)));
+    some.forEach((po, k) => {
+      const value = r2(lines[k].reduce((t, l) => t + l.receivedValue - l.cleared, 0));
+      if (value >= 0.01) out.push({ poId: po.id, poNumber: po.po_number, supplierId: po.supplier_id, supplier: po.supplier, value, lastReceived: n(po.last_in ?? po.approved_at ?? po.created_at), held: po.held });
+    });
   }
-  return out;
+  return out.slice(0, 200);
 }
 async function statement(supplierId: number, from: string, to: string) {
   const [s] = await sql`SELECT id, name, phone, email, payment_terms FROM suppliers WHERE id = ${supplierId}` as any[];

@@ -246,7 +246,7 @@ function NewPrDialog({ items, pr, trigger }: { items: InventoryItem[]; pr?: Purc
                 <Input type="number" className="px-2 sm:px-3" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-pr-line-unit-${idx}`} />
                 <Input type="number" className="px-2 sm:px-3" placeholder="Est. unit cost" value={line.estimatedUnitCost} onChange={(e) => updateLine(idx, { estimatedUnitCost: e.target.value })} data-testid={`input-pr-line-cost-${idx}`} />
-                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-pr-line-${idx}`}>
+                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-pr-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>

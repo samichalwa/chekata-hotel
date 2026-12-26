@@ -1,6 +1,10 @@
 import { pgTable, text, integer, real, serial, bigint, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import type * as z from "zod/mini";
+import type { ZodString } from "zod/v4";
+
+/** A record can't be saved with a blank name. */
+const aName = (s: ZodString) => s.trim().min(1, "Enter a name.");
 
 // ---------- Accommodation: Rooms ----------
 export const rooms = pgTable("rooms", {
@@ -12,7 +16,7 @@ export const rooms = pgTable("rooms", {
   notes: text("notes"),
 });
 
-export const insertRoomSchema = createInsertSchema(rooms).omit({ id: true });
+export const insertRoomSchema = createInsertSchema(rooms, { name: aName }).omit({ id: true });
 export type InsertRoom = z.infer<typeof insertRoomSchema>;
 export type Room = typeof rooms.$inferSelect;
 
@@ -89,7 +93,7 @@ export const facilities = pgTable("facilities", {
   notes: text("notes"),
 });
 
-export const insertFacilitySchema = createInsertSchema(facilities).omit({ id: true });
+export const insertFacilitySchema = createInsertSchema(facilities, { name: aName }).omit({ id: true });
 export type InsertFacility = z.infer<typeof insertFacilitySchema>;
 export type Facility = typeof facilities.$inferSelect;
 
@@ -140,7 +144,7 @@ export const movieShows = pgTable("movie_shows", {
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
 
-export const insertMovieShowSchema = createInsertSchema(movieShows).omit({ id: true });
+export const insertMovieShowSchema = createInsertSchema(movieShows, { name: aName }).omit({ id: true });
 export type InsertMovieShow = z.infer<typeof insertMovieShowSchema>;
 export type MovieShow = typeof movieShows.$inferSelect;
 
@@ -216,7 +220,7 @@ export const menuOptions = pgTable("menu_options", {
 export type MenuOption = typeof menuOptions.$inferSelect;
 export type MenuDish = MenuItem & { components: MenuComponent[]; groups: (MenuOptionGroup & { options: MenuOption[] })[] };
 
-export const insertMenuItemSchema = createInsertSchema(menuItems).omit({ id: true });
+export const insertMenuItemSchema = createInsertSchema(menuItems, { name: aName }).omit({ id: true });
 export type InsertMenuItem = z.infer<typeof insertMenuItemSchema>;
 export type MenuItem = typeof menuItems.$inferSelect;
 
@@ -316,7 +320,7 @@ export const tables = pgTable("tables", {
   payToken: text("pay_token"), // secret for the table's "scan to pay your bill" QR (#/pay/t/<token>); set by the server only
 });
 
-export const insertTableSchema = createInsertSchema(tables).omit({ id: true, payToken: true, wifiCode: true });
+export const insertTableSchema = createInsertSchema(tables, { name: aName }).omit({ id: true, payToken: true, wifiCode: true });
 export type InsertTableRow = z.infer<typeof insertTableSchema>;
 export type TableRow = typeof tables.$inferSelect;
 
@@ -396,7 +400,7 @@ export const staff = pgTable("staff", {
   temporaryLaborRequisitionLineId: integer("temporary_labor_requisition_line_id"),
 });
 
-export const insertStaffSchema = createInsertSchema(staff).omit({ id: true });
+export const insertStaffSchema = createInsertSchema(staff, { name: aName }).omit({ id: true });
 export type InsertStaff = z.infer<typeof insertStaffSchema>;
 export type Staff = typeof staff.$inferSelect;
 
@@ -431,7 +435,7 @@ export const leaveTypes = pgTable("leave_types", {
   genderRestriction: text("gender_restriction"), // null | male | female
   active: integer("active").notNull().default(1),
 });
-export const insertLeaveTypeSchema = createInsertSchema(leaveTypes).omit({ id: true });
+export const insertLeaveTypeSchema = createInsertSchema(leaveTypes, { name: aName }).omit({ id: true });
 export type InsertLeaveType = z.infer<typeof insertLeaveTypeSchema>;
 export type LeaveType = typeof leaveTypes.$inferSelect;
 
@@ -972,7 +976,7 @@ export const chartOfAccounts = pgTable("chart_of_accounts", {
   reportingLine: text("reporting_line"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertChartOfAccountSchema = createInsertSchema(chartOfAccounts).omit({ id: true });
+export const insertChartOfAccountSchema = createInsertSchema(chartOfAccounts, { name: aName }).omit({ id: true });
 export type InsertChartOfAccount = z.infer<typeof insertChartOfAccountSchema>;
 export type ChartOfAccount = typeof chartOfAccounts.$inferSelect;
 
@@ -988,7 +992,7 @@ export const accountingPeriods = pgTable("accounting_periods", {
   closedBy: text("closed_by"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertAccountingPeriodSchema = createInsertSchema(accountingPeriods).omit({ id: true });
+export const insertAccountingPeriodSchema = createInsertSchema(accountingPeriods, { name: aName }).omit({ id: true });
 export type InsertAccountingPeriod = z.infer<typeof insertAccountingPeriodSchema>;
 export type AccountingPeriod = typeof accountingPeriods.$inferSelect;
 
@@ -1038,7 +1042,7 @@ export const bankAccounts = pgTable("bank_accounts", {
   active: integer("active").notNull().default(1),
   notes: text("notes"),
 });
-export const insertBankAccountSchema = createInsertSchema(bankAccounts).omit({ id: true });
+export const insertBankAccountSchema = createInsertSchema(bankAccounts, { name: aName }).omit({ id: true });
 export type InsertBankAccount = z.infer<typeof insertBankAccountSchema>;
 export type BankAccount = typeof bankAccounts.$inferSelect;
 
@@ -1243,7 +1247,7 @@ export const taxes = pgTable("taxes", {
   appliesShop: integer("applies_shop").notNull().default(0),
 });
 
-export const insertTaxSchema = createInsertSchema(taxes).omit({ id: true });
+export const insertTaxSchema = createInsertSchema(taxes, { name: aName }).omit({ id: true });
 export type InsertTax = z.infer<typeof insertTaxSchema>;
 export type Tax = typeof taxes.$inferSelect;
 export type TaxCategory = "accommodation" | "facilities" | "bar" | "restaurant" | "tenancy" | "water" | "shop";
@@ -1264,7 +1268,7 @@ export const stores = pgTable("stores", {
   storekeeperUserId: integer("storekeeper_user_id"), // gets the picking slips
   active: integer("active").notNull().default(1),
 });
-export const insertStoreSchema = createInsertSchema(stores).omit({ id: true });
+export const insertStoreSchema = createInsertSchema(stores, { name: aName }).omit({ id: true });
 export type InsertStore = z.infer<typeof insertStoreSchema>;
 export type Store = typeof stores.$inferSelect;
 
@@ -1293,7 +1297,7 @@ export const inventoryItems = pgTable("inventory_items", {
   notes: text("notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertInventoryItemSchema = createInsertSchema(inventoryItems).omit({ id: true });
+export const insertInventoryItemSchema = createInsertSchema(inventoryItems, { name: aName }).omit({ id: true });
 export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
@@ -1345,7 +1349,7 @@ export const suppliers = pgTable("suppliers", {
   payableAccountId: integer("payable_account_id"),
   leadDays: integer("lead_days"),
 });
-export const insertSupplierSchema = createInsertSchema(suppliers).omit({ id: true });
+export const insertSupplierSchema = createInsertSchema(suppliers, { name: aName }).omit({ id: true });
 export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
 export type Supplier = typeof suppliers.$inferSelect;
 
@@ -1610,7 +1614,7 @@ export const tenants = pgTable("tenants", {
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   shpmsTenantId: integer("shpms_tenant_id"), // set when the tenant is managed in SHPMS (Seanes Homes)
 });
-export const insertTenantSchema = createInsertSchema(tenants).omit({ id: true });
+export const insertTenantSchema = createInsertSchema(tenants, { name: aName }).omit({ id: true });
 export type InsertTenant = z.infer<typeof insertTenantSchema>;
 export type Tenant = typeof tenants.$inferSelect;
 
@@ -1724,7 +1728,7 @@ export const recipes = pgTable("recipes", {
   notes: text("notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertRecipeSchema = createInsertSchema(recipes).omit({ id: true });
+export const insertRecipeSchema = createInsertSchema(recipes, { name: aName }).omit({ id: true });
 export type InsertRecipe = z.infer<typeof insertRecipeSchema>;
 export type Recipe = typeof recipes.$inferSelect;
 
@@ -1772,7 +1776,7 @@ export const assetCategories = pgTable("asset_categories", {
   accumulatedDepreciationAccountId: integer("accumulated_depreciation_account_id"), // Finance chart-of-accounts (asset/contra type)
   active: integer("active").notNull().default(1),
 });
-export const insertAssetCategorySchema = createInsertSchema(assetCategories).omit({ id: true });
+export const insertAssetCategorySchema = createInsertSchema(assetCategories, { name: aName }).omit({ id: true });
 export type InsertAssetCategory = z.infer<typeof insertAssetCategorySchema>;
 export type AssetCategory = typeof assetCategories.$inferSelect;
 
@@ -1801,7 +1805,7 @@ export const assets = pgTable("assets", {
   disposalNotes: text("disposal_notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertAssetSchema = createInsertSchema(assets).omit({ id: true, assetNumber: true, createdAt: true });
+export const insertAssetSchema = createInsertSchema(assets, { name: aName }).omit({ id: true, assetNumber: true, createdAt: true });
 export type InsertAsset = z.infer<typeof insertAssetSchema>;
 export type Asset = typeof assets.$inferSelect;
 

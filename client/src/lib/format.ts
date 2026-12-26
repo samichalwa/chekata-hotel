@@ -2,6 +2,7 @@ export function formatKES(amount: number): string {
   return new Intl.NumberFormat("en-KE", {
     style: "currency",
     currency: "KES",
+    currencyDisplay: "code",
     maximumFractionDigits: 0,
   }).format(amount || 0);
 }

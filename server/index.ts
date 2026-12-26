@@ -15,6 +15,8 @@ import { startIntegritySchedule } from "./integrity";
 import { startShopFileCleanup } from "./shop";
 import { startBookingHoldSchedule } from "./public-booking";
 import { startAutomationSchedule } from "./automations";
+import compression from "compression";
+import { oneAtATime, plainErrors, registerRecordNumbers } from "./safety";
 
 const app = express();
 const httpServer = createServer(app);
@@ -29,6 +31,7 @@ app.use((req, res, next) => {
   if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   next();
 });
+app.use(compression());
 app.use(sessionMiddleware);
 // Routes every downstream `storage`/`db`/`sql` call in this request to Live
 // or Test based on the signed-in user's session — see server/auth.ts and
@@ -82,9 +85,9 @@ app.use((req, res, next) => {
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (capturedJsonResponse) {
-        // Never write secrets (API keys, passwords, tokens) to the server log.
+        // Never write secrets (API keys, passwords, tokens) to the server log. Lists are only counted: writing them out is slow.
         const SECRET = /(api.?key|secret|password|token|passcode|pin)$/i;
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse, (k, v) => (k && SECRET.test(k) && typeof v === "string" && v ? "[redacted]" : v)).slice(0, 2000)}`;
+        logLine += ` :: ${Array.isArray(capturedJsonResponse) ? `${capturedJsonResponse.length} rows` : JSON.stringify(capturedJsonResponse, (k, v) => (k && SECRET.test(k) && typeof v === "string" && v ? "[redacted]" : k && Array.isArray(v) && v.length > 20 ? `${v.length} rows` : v)).slice(0, 2000)}`;
       }
 
       log(logLine);
@@ -94,9 +97,14 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use(plainErrors);
+app.use(oneAtATime());
+
 (async () => {
   await schemaReady;
+  registerRecordNumbers(app);
   await registerRoutes(httpServer, app);
+  app.use("/api", (_req, res) => { res.status(404).json({ error: "Not found." }); });
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
@@ -108,7 +116,7 @@ app.use((req, res, next) => {
       return next(err);
     }
 
-    return res.status(status).json({ message });
+    return res.status(status).json({ error: status >= 500 ? "Something went wrong. Please try again." : message });
   });
 
   // importantly only setup vite in development and after

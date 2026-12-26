@@ -110,7 +110,7 @@ function NewTlrDialog() {
                 <div className="grid grid-cols-[2fr_1fr_auto] gap-2 items-start">
                   <Input placeholder="Role (e.g. Waiter, Mason)" value={line.role} onChange={(e) => updateLine(idx, { role: e.target.value })} data-testid={`input-tlr-line-role-${idx}`} />
                   <Input type="number" min={1} placeholder="Headcount" value={line.headcount} onChange={(e) => updateLine(idx, { headcount: e.target.value })} data-testid={`input-tlr-line-headcount-${idx}`} />
-                  <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-tlr-line-${idx}`}>
+                  <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-tlr-line-${idx}`}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>

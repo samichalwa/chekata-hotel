@@ -135,6 +135,7 @@ export function registerWaterDepositRoutes(app: Express) {
       const patch: any = {};
       if (b.depositAccountId !== undefined) patch.waterDepositAccountId = b.depositAccountId;
       if (b.depositBankAccountId !== undefined) patch.waterDepositBankAccountId = b.depositBankAccountId;
+      if (!Object.keys(patch).length) throw new DepositError("Choose an account to change.");
       await storage.updateSettings(patch);
       res.json({ ok: true });
     } catch (e) { fail(res, e); }

@@ -17,7 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
 
 /** KES with cents only when there are any (vouchers can be bought for e.g. KES 25.50). */
-const kes = (x: number) => Number.isInteger(Math.round((x || 0) * 100) / 100) ? formatKES(x) : new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
+const kes = (x: number) => Number.isInteger(Math.round((x || 0) * 100) / 100) ? formatKES(x) : new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
 /** Time left in the largest sensible unit. */
 const leftText = (ms: number) => {
   const m = Math.max(0, Math.round(ms / 60000));

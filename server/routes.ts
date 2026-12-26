@@ -1847,6 +1847,7 @@ export async function registerRoutes(
     try {
       const from = typeof req.query.from === "string" && req.query.from ? req.query.from : undefined;
       const to = typeof req.query.to === "string" && req.query.to ? req.query.to : undefined;
+      if ([from, to].some((d) => d && Number.isNaN(Date.parse(d)))) return res.status(400).json({ error: "Check the dates." });
       const sheetParam = typeof req.query.sheet === "string" ? req.query.sheet : "all";
       const validSheets: (ReportSheetKey | "all")[] = ["all", "overview", "accommodation", "facilities", "bar-restaurant", "staff", "expenses", "maintenance", "taxes", "budgeting", "assets"];
       const sheet = (validSheets as string[]).includes(sheetParam) ? (sheetParam as ReportSheetKey | "all") : "all";

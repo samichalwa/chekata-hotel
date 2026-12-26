@@ -174,7 +174,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
                 </Select>
                 <Input type="number" placeholder="Qty" value={line.quantityRequested} onChange={(e) => updateLine(idx, { quantityRequested: e.target.value })} data-testid={`input-ir-line-qty-${idx}`} />
                 <Input placeholder="Notes (optional)" value={line.notes} onChange={(e) => updateLine(idx, { notes: e.target.value })} data-testid={`input-ir-line-notes-${idx}`} />
-                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} data-testid={`button-remove-ir-line-${idx}`}>
+                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-ir-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>

@@ -2107,6 +2107,11 @@ CREATE TABLE IF NOT EXISTS notifications (
 
   // ---- One-time: Finance split into "Finance setup & reports" and "Accounting" ----
   // Everyone who had Finance keeps what they could do: they also get Accounting. Runs once.
+  // Look-ups made on almost every screen.
+  for (const [t, c] of [["journal_entry_lines", "journal_entry_id"], ["journal_entry_lines", "account_id"], ["journal_entries", "source_module, source_id"], ["stock_ledger", "item_id, store_id"], ["purchase_requisition_lines", "requisition_id"],
+    ["internal_requisition_lines", "requisition_id"], ["temporary_labor_requisition_lines", "requisition_id"], ["loan_returns", "requisition_line_id"], ["order_items", "order_id"], ["orders", "customer_id"], ["documents", "category, source_id"],
+    ["accommodation_bookings", "room_id"], ["movie_seat_bookings", "show_id"], ["rent_invoices", "lease_id"], ["rent_invoice_payments", "invoice_id"], ["water_bills", "customer_id"], ["water_bill_payments", "customer_id"], ["online_payments", "target_ref"], ["payroll_lines", "payroll_run_id"]])
+    await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c.replace(", ", "_")} ON ${t} (${c})`);
   await sql`CREATE TABLE IF NOT EXISTS app_migrations (key TEXT PRIMARY KEY, run_at BIGINT NOT NULL)`;
   const done = await sql`SELECT 1 FROM app_migrations WHERE key = 'finance-daily-split'`;
   if (!done.length) {
@@ -4576,6 +4581,10 @@ export class DatabaseStorage implements IStorage {
       } as InsertRentInvoicePayment).returning();
       await tx.update(rentInvoices).set({ amountPaid: newAmountPaid, status: newStatus }).where(eq(rentInvoices.id, invoiceId));
       return created;
+    }).catch(async (e) => {
+      // No payment, no journal.
+      if (journalEntryId) await this.cancelJournalEntry(journalEntryId, data.recordedBy ?? "System", "The payment was not saved");
+      throw e;
     });
 
     return payment;

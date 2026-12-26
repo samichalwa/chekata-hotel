@@ -331,7 +331,7 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
                 <Input type="number" placeholder="Debit" value={line.debit} onChange={(e) => updateLine(idx, { debit: e.target.value, credit: e.target.value ? "" : line.credit })} data-testid={`input-je-debit-${idx}`} />
                 <Input type="number" placeholder="Credit" value={line.credit} onChange={(e) => updateLine(idx, { credit: e.target.value, debit: e.target.value ? "" : line.debit })} data-testid={`input-je-credit-${idx}`} />
                 <Input placeholder="Line description (optional)" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} data-testid={`input-je-line-desc-${idx}`} />
-                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 2} data-testid={`button-remove-je-line-${idx}`}>
+                <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 2} title="Remove line" data-testid={`button-remove-je-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
                 {ruleOf(line.accountId) && ruleOf(line.accountId)!.costCentreRule !== "none" && (

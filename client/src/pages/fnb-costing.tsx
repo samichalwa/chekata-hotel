@@ -147,7 +147,7 @@ function RecipeFormDialog({ recipe, trigger }: { recipe?: RecipeWithCost; trigge
                     <FormField control={form.control} name={`ingredients.${idx}.unit`} render={({ field }) => (
                       <FormItem><FormControl><Input placeholder="Unit (opt.)" title="Unit override (optional) — leave blank to use the item's default unit" {...field} value={field.value ?? ""} data-testid={`input-ingredient-unit-${idx}`} /></FormControl><FormMessage /></FormItem>
                     )} />
-                    <Button type="button" size="icon" variant="ghost" onClick={() => fields.length > 1 && remove(idx)} disabled={fields.length <= 1} data-testid={`button-remove-ingredient-${idx}`}>
+                    <Button type="button" size="icon" variant="ghost" onClick={() => fields.length > 1 && remove(idx)} disabled={fields.length <= 1} title="Remove line" data-testid={`button-remove-ingredient-${idx}`}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
