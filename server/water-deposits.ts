@@ -60,7 +60,7 @@ export async function recordWaterDeposit(input: any, by: string, base: string) {
       const bank = await storage.getBankAccount(bankId);
       if (!bank) throw new DepositError("That bank account no longer exists.");
       const period = await storage.findOpenPeriodForDate(paidOn);
-      if (period && period.status === "closed") throw new DepositError(`Accounting period "${period.name}" covering ${paidOn} is closed. Reopen it in Finance → Accounting periods, then record the deposit.`, 409);
+      if (period && period.status === "closed") throw new DepositError(`Accounting period "${period.name}" covering ${paidOn} is closed. Reopen it in Finance & Accounting → Accounting periods, then record the deposit.`, 409);
       if (reference && !input.sharedReference) {
         const k = normalizeRef(reference);
         if (isRealRef(k)) {

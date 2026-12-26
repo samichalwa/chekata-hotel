@@ -1,4 +1,4 @@
-// Finance → Receipts to post: receipts (money received) that are not yet in the ledger, with the reason
+// Finance & Accounting → Receipts to post: receipts (money received) that are not yet in the ledger, with the reason
 // each one is waiting, and a button to post them. The accounts they post to are chosen in Settings.
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";

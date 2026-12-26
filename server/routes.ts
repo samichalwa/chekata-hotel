@@ -2009,7 +2009,7 @@ export async function registerRoutes(
       res.json({ from, enabled: cfg.enabled, count: out.length, total: out.reduce((t, r) => t + r.amount, 0), items: out });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  // Post one receipt into the cash/bank account the user chooses (Finance → Receipts to post).
+  // Post one receipt into the cash/bank account the user chooses (Finance & Accounting → Receipts to post).
   app.post("/api/finance/receipt-posting/post-one", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
     try {
       const docId = Number(req.body?.docId), bankAccountId = Number(req.body?.bankAccountId);

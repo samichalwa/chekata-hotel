@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useFocusedRoute } from "@/lib/desk";
-import { useEffect, useState } from "react";
-import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical, Star } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { LayoutDashboard, CalendarCheck, CalendarRange, Globe, Plus, Minus, LogOut, CheckSquare, FlaskConical, Star, Search, X } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -23,7 +23,7 @@ import chekataLogo from "@/assets/chekata-logo.jpg";
 import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
 import type { SafeUser, Settings } from "@shared/schema";
 import { favoriteUrls } from "@shared/favorites";
-import { NAV_GROUPS, activeUrl, canOpen, favoritesOf } from "@/lib/menu";
+import { NAV_GROUPS, activeUrl, canOpen, favoritesOf, findPages, type NavItem } from "@/lib/menu";
 import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
 
 /** Stars a page or takes the star off. The menu changes at once and goes back if it couldn't be saved. */
@@ -103,6 +103,21 @@ export function AppSidebar() {
     setOpenGroup((g) => (g === label ? null : label));
   };
 
+  // Finds a page by its name among the ones this person can open.
+  const [find, setFind] = useState("");
+  const found = find.trim() ? findPages(groupedMenu.flatMap((g) => g.items), find) : null;
+  const pageRow = (item: NavItem) => (
+        <SidebarMenuItem key={item.url}>
+          <SidebarMenuButton size="sm" className="h-auto min-h-7 py-1 pr-8 text-[13px] leading-tight [&>span:last-child]:whitespace-normal" asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
+            <Link href={item.url} onClick={() => { setFind(""); closeMobileNav(); }}>
+              <item.icon />
+              <span>{item.title}</span>
+            </Link>
+          </SidebarMenuButton>
+          <StarButton title={item.title} on={star.starred(item.url)} onClick={() => star.toggle(item.url)} testId={`star-${item.url.slice(1).replace(/\//g, "-")}`} />
+        </SidebarMenuItem>
+  );
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -118,9 +133,22 @@ export function AppSidebar() {
             <span className="text-xs text-sidebar-foreground/60">Highway Hotel</span>
           </div>
         </div>
+        {groupedMenu.length > 0 && (
+          <div className="relative group-data-[collapsible=icon]:hidden">
+            <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-sidebar-foreground/60" />
+            <input value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setFind(""); }} placeholder="Search menu" aria-label="Search menu" data-testid="input-menu-search"
+              className="h-8 w-full rounded-md border border-sidebar-border bg-transparent pl-8 pr-8 text-[13px] text-sidebar-foreground placeholder:text-sidebar-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring" />
+            {find && <button type="button" onClick={() => setFind("")} aria-label="Clear menu search" className="absolute right-0 top-0 flex h-8 w-8 items-center justify-center text-sidebar-foreground/60 hover:text-sidebar-foreground"><X className="h-3.5 w-3.5" /></button>}
+          </div>
+        )}
       </SidebarHeader>
       <SidebarContent className="gap-0 group-data-[collapsible=icon]:overflow-y-auto group-data-[collapsible=icon]:[scrollbar-width:none]">
-        {groupedMenu.length > 0 && (
+        {found && (
+          <SidebarGroup className="p-0 px-2 py-0.5" data-testid="menu-found">
+            {found.length === 0 ? <p className="px-2 py-1 text-[13px] text-sidebar-foreground/70">No page with that name.</p> : <SidebarMenu className="gap-0">{found.map(pageRow)}</SidebarMenu>}
+          </SidebarGroup>
+        )}
+        {!found && groupedMenu.length > 0 && (
           <SidebarGroup className="p-0 px-2 py-0.5" data-testid="menu-favorites">
             <SidebarGroupLabel className="h-7 px-2 text-xs">Favorites</SidebarGroupLabel>
             {favorites.length === 0 && <p className="px-2 pb-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">Tap the star beside a page below to keep it here.</p>}
@@ -136,7 +164,7 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroup>
         )}
-        {(showDashboardShortcut || showApprovals || showAllBookings || showOnlineBookings || showDailyClose) && (
+        {!found && (showDashboardShortcut || showApprovals || showAllBookings || showOnlineBookings || showDailyClose) && (
           <SidebarGroup className="p-0 px-2 pt-1 pb-0.5">
             <SidebarGroupContent>
               <SidebarMenu>
@@ -204,7 +232,7 @@ export function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {groupedMenu.map((group, n) => {
+        {!found && groupedMenu.map((group, n) => {
           const isOpen = openGroup === group.label;
           return (
             <SidebarGroup key={group.label} className={`p-0 px-2 py-0.5 ${n === 0 || groupedMenu[n - 1].block !== group.block ? "mt-1 border-t border-sidebar-border pt-1.5" : ""}`}>
@@ -219,16 +247,11 @@ export function AppSidebar() {
                 <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
                   <SidebarGroupContent>
                     <SidebarMenu className="ml-4 w-auto gap-0 border-l border-sidebar-border pl-2">
-                      {group.items.map((item) => (
-                        <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton size="sm" className="pr-8 text-[13px]" asChild isActive={location === item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
-                            <Link href={item.url} onClick={closeMobileNav}>
-                              <item.icon />
-                              <span>{item.title}</span>
-                            </Link>
-                          </SidebarMenuButton>
-                          <StarButton title={item.title} on={star.starred(item.url)} onClick={() => star.toggle(item.url)} testId={`star-${item.url.slice(1).replace(/\//g, "-")}`} />
-                        </SidebarMenuItem>
+                      {group.items.map((item, k) => (
+                        <Fragment key={item.url}>
+                          {group.items[k - 1]?.sub !== item.sub && <li className="px-2 pb-0.5 pt-2 text-[11px] font-medium text-sidebar-foreground/70 first:pt-1">{item.sub}</li>}
+                          {pageRow(item)}
+                        </Fragment>
                       ))}
                     </SidebarMenu>
                   </SidebarGroupContent>

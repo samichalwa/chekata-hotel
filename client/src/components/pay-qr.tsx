@@ -88,7 +88,7 @@ export function PayQrCodesDialog() {
             <div className="space-y-2">
               <p className="text-sm font-medium">Tables</p>
               {isLoading ? <p className="text-sm text-muted-foreground">Loading tables…</p> : !active.length ? (
-                <p className="text-sm text-muted-foreground" data-testid="text-no-tables-for-qr">No tables yet. Add your tables under <Link href="/lists" className="text-primary underline-offset-2 hover:underline" onClick={() => setOpen(false)}>Lists → Tables</Link>, then come back here to print their QR cards.</p>
+                <p className="text-sm text-muted-foreground" data-testid="text-no-tables-for-qr">No tables yet. Add your tables under <Link href="/lists" className="text-primary underline-offset-2 hover:underline" onClick={() => setOpen(false)}>System Definitions → Tables list</Link>, then come back here to print their QR cards.</p>
               ) : (
                 <div className="divide-y divide-border rounded-md border border-border">
                   {active.map((t) => (

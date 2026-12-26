@@ -1440,12 +1440,12 @@ export function registerWaterBillingRoutes(app: Express) {
       for (const j of jes) {
         const e = await storage.getJournalEntry(Number(j.id));
         const period = e?.periodId ? await storage.getAccountingPeriod(e.periodId) : null;
-        if (period && period.status === "closed") return res.status(409).json({ error: `This payment is already in Finance, in the closed period "${period.name}". Reopen that period (Finance → Accounting periods) to reverse it.` });
+        if (period && period.status === "closed") return res.status(409).json({ error: `This payment is already in Finance, in the closed period "${period.name}". Reopen that period (Finance & Accounting → Accounting periods) to reverse it.` });
       }
       if (p.journal_entry_id) {
         const e = await storage.getJournalEntry(Number(p.journal_entry_id));
         const period = e?.periodId ? await storage.getAccountingPeriod(e.periodId) : null;
-        if (period && period.status === "closed") return res.status(409).json({ error: `This deposit use is already in Finance, in the closed period "${period.name}". Reopen that period (Finance → Accounting periods) to reverse it.` });
+        if (period && period.status === "closed") return res.status(409).json({ error: `This deposit use is already in Finance, in the closed period "${period.name}". Reopen that period (Finance & Accounting → Accounting periods) to reverse it.` });
       }
       const by = who(req);
       for (const j of jes) await storage.cancelJournalEntry(Number(j.id), by, `Water payment ${receiptNo} reversed: ${reason}`);
