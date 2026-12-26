@@ -1,3 +1,4 @@
+import { deniedReply } from "@shared/access-map";
 import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
 import { MODULE_LABELS } from "@shared/schema";
 import type { Request, Response, NextFunction } from "express";
@@ -299,13 +300,13 @@ export function requireCanEditBudget(req: Request, res: Response, next: NextFunc
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
   if (user.isAdmin || user.canEditBudget) return next();
-  return res.status(403).json({ error: "You can view budgets but not change them. The right needed is \"Can edit budgets\"." });
+  return res.status(403).json(deniedReply("FIN034"));
 }
 export function requireCanApproveBudget(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
   if (user.isAdmin || user.canApproveBudget) return next();
-  return res.status(403).json({ error: "You don't have access to this. The right needed is \"Can approve budgets\"." });
+  return res.status(403).json(deniedReply("FIN035"));
 }
 
 // Settings is restricted to the literal "admin" account only, per governance

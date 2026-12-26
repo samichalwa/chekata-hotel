@@ -99,7 +99,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
     <Card className="flex flex-col items-center gap-3 p-8 text-center" data-testid="card-no-budget">
       <Wallet className="h-8 w-8 text-muted-foreground" />
       <div><p className="font-medium">No budget yet</p><p className="mt-1 text-sm text-muted-foreground">A new budget starts with the planning model's figures. You can change every one of them.</p></div>
-      {canEdit ? <Button onClick={startNew} data-testid="button-first-budget"><Plus className="mr-1 h-4 w-4" />New budget</Button> : <p className="text-sm text-muted-foreground">The right needed to create one is "Can edit budgets".</p>}
+      {canEdit ? <Button onClick={startNew} data-testid="button-first-budget"><Plus className="mr-1 h-4 w-4" />New budget</Button> : <p className="text-sm text-muted-foreground">Creating one needs FINAN and FIN034.</p>}
     </Card>
   );
 
@@ -144,8 +144,8 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
         <TabsContent value="assumptions" className="mt-4 space-y-4">
           {none ? empty : budget && edit && plan && (
             <><YearCards budget={budget} />
-              {!draft && <p className="text-sm text-muted-foreground">This budget is locked. Choose Revise to change it in a new draft.</p>}
-              {draft && !canEdit && <p className="text-sm text-muted-foreground">You can view this draft. The right needed to change it is "Can edit budgets".</p>}
+              {!draft && <p className="text-sm text-muted-foreground">This budget is locked.{canEdit ? " Choose Revise to change it in a new draft." : ""}</p>}
+              {draft && !canEdit && <p className="text-sm text-muted-foreground">View only. Changes need FINAN and FIN034.</p>}
               <AssumptionCards value={edit.assumptions} budget={budget} editable={!!open} onChange={(assumptions) => change({ assumptions })} /></>
           )}
         </TabsContent>
@@ -314,7 +314,7 @@ function LinksDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () => vo
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
-        <DialogHeader><DialogTitle>Account links</DialogTitle><DialogDescription>The budget line each account is compared with.{canEdit ? "" : " The right needed to change them is \"Can edit budgets\"."}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Account links</DialogTitle><DialogDescription>The budget line each account is compared with.{canEdit ? "" : " View only. Changes need FINAN and FIN034."}</DialogDescription></DialogHeader>
         {error && <p className="text-sm text-destructive">{errText(error)}</p>}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {(["income", "expense"] as const).map((t) => (
