@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BedDouble, Building2, CalendarRange, ChartLine, Receipt, Store, Users, UtensilsCrossed, Waves, Plus, Trash2, type LucideIcon } from "lucide-react";
-import { COST_CODES, type Assumptions, type Budget } from "@shared/budget-model";
+import { periodOf, periodSum, type Assumptions, type Budget, type DriverSection, COST_CODES } from "@shared/budget-model";
 import { monthName, MonthBox, NumberBox, NumberField } from "@/components/budget-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,22 +15,24 @@ const newId = (p: string, rows: { id: string }[]) => { let i = rows.length + 1; 
 const count = (v: number, one: string, many = `${one}s`) => `${v.toLocaleString("en-KE")} ${v === 1 ? one : many}`;
 const COST_NAME = { utilities: "Utilities", maintenance: "Maintenance", marketing: "Marketing", insurance: "Insurance and licences", admin: "Administration" };
 
-export function AssumptionCards({ value: a, budget, editable, onChange }: { value: Assumptions; budget: Budget; editable: boolean; onChange: (a: Assumptions) => void }) {
+export function AssumptionCards({ value: a, budget, at, editable, onChange }: { value: Assumptions; budget: Budget; at: number; editable: boolean; onChange: (a: Assumptions) => void }) {
   const [open, setOpen] = useState<Section | null>(null);
-  const people = a.staff.reduce((s, p) => s + p.count, 0), pay = a.staff.reduce((s, p) => s + p.count * p.salary, 0), rented = a.shops.filter((s) => s.start && s.rent), counted = a.streams.filter((s) => s.start && s.price && s.volume);
-  const before = budget.people[0], occupancy = a.occupancy.map((o) => (o.from === o.to ? `${o.from}%` : `${o.from}–${o.to}%`)).join(", ");
+  const lines = (codes: (c: string) => boolean) => periodSum(budget.months.map((_, i) => budget.lines.reduce((t, l) => t + (codes(l.code) ? l.amounts[i] : 0), 0)), at), m = monthName(budget.months[at]);
+  const later = (p: { ytd: number; year: number }) => `YTD ${formatKES(p.ytd)}, full year ${formatKES(p.year)}`;
+  const pay = lines((c) => c === "payroll"), food = lines((c) => ["restaurant", "bar", "movie", "conference"].includes(c)), rent = lines((c) => c === "shop_rent"), other = lines((c) => c.startsWith("s_")), costs = lines((c) => (COST_CODES as readonly string[]).includes(c));
+  const occ = budget.drivers.find((d) => d.key === "occupancy")!, o = periodOf(occ, at), pc = (v: number) => `${Math.round(v * 10) / 10}%`;
   const cards: { key: Section; title: string; icon: LucideIcon; main: string; more: string }[] = [
     { key: "dates", title: "Dates", icon: CalendarRange, main: `Hotel opens ${monthName(a.openingMonth)}`, more: `Budget starts ${monthName(a.startMonth)}` },
-    { key: "staff", title: "Staffing", icon: Users, main: `${count(people, "person", "people")}, ${formatKES(pay)} a month`, more: before ? `${count(before, "person", "people")} in post in ${monthName(a.startMonth)}` : "Everyone starts at opening or later" },
-    { key: "rooms", title: "Rooms and occupancy", icon: BedDouble, main: `${count(a.rooms.reduce((s, r) => s + r.count, 0), "room")}, ${a.rooms.map((r) => r.rate.toLocaleString("en-KE")).join(" and ")} a night`, more: `Occupancy by year: ${occupancy}` },
-    { key: "food", title: "Restaurant, bar and events", icon: UtensilsCrossed, main: `Meal ${formatKES(a.restaurant.spend)}, bar ${formatKES(a.bar.spend)}`, more: `${count(a.conference.events, "conference")} a month, movie ticket ${formatKES(a.movie.price)}` },
-    { key: "shops", title: "Shop rent", icon: Store, main: `${rented.length} of ${count(a.shops.length, "shop")} earning rent`, more: `${formatKES(rented.reduce((s, x) => s + x.rent, 0))} a month once started` },
-    { key: "streams", title: "Other income", icon: Waves, main: `${counted.length} of ${a.streams.length} counted`, more: "Counted when price, units and start month are set" },
-    { key: "costs", title: "Running costs", icon: Receipt, main: `${formatKES(COST_CODES.reduce((s, c) => s + a.costs[c].annual[0], 0))} in year 1`, more: `Booking commission ${a.commission.rate}% on ${a.commission.share}% of rooms` },
+    { key: "staff", title: "Staffing", icon: Users, main: `${count(budget.people[at], "person", "people")}, ${formatKES(pay.month)} in ${m}`, more: later(pay) },
+    { key: "rooms", title: "Rooms and occupancy", icon: BedDouble, main: occ.closed[at] ? `Not open in ${m}` : `${pc(o.month)} occupied in ${m}`, more: `YTD ${pc(o.ytd)}, full year ${pc(o.year)}` },
+    { key: "food", title: "Restaurant, bar and events", icon: UtensilsCrossed, main: `${formatKES(food.month)} in ${m}`, more: later(food) },
+    { key: "shops", title: "Shop rent", icon: Store, main: `${formatKES(rent.month)} in ${m}`, more: later(rent) },
+    { key: "streams", title: "Other income", icon: Waves, main: `${formatKES(other.month)} in ${m}`, more: later(other) },
+    { key: "costs", title: "Running costs", icon: Receipt, main: `${formatKES(costs.month)} in ${m}`, more: later(costs) },
     { key: "season", title: "Busy and quiet months", icon: ChartLine, main: `Busiest: ${longMonth(a.season.indexOf(Math.max(...a.season)))}`, more: `Quietest: ${longMonth(a.season.indexOf(Math.min(...a.season)))}` },
     { key: "assets", title: "Buildings, equipment and loan", icon: Building2, main: `Loan ${formatKES(a.loan.amount)}`, more: `${a.loan.rate}% a year over ${count(a.loan.years, "year")}` },
   ];
-  const now = cards.find((c) => c.key === open);
+  const now = cards.find((c) => c.key === open), own = budget.drivers.reduce((t, d) => t + (d.section === (open as DriverSection) ? d.byHand.filter(Boolean).length : 0), 0);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -44,7 +46,7 @@ export function AssumptionCards({ value: a, budget, editable, onChange }: { valu
       </div>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-4xl">
-          <DialogHeader><DialogTitle className="px-5 sm:px-0">{now?.title}</DialogTitle><DialogDescription>{open && HELP[open]}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="px-5 sm:px-0">{now?.title}</DialogTitle><DialogDescription>{open && HELP[open]}{own > 0 && ` ${count(own, "monthly value")} set in the table ${own === 1 ? "stays" : "stay"} as entered.`}</DialogDescription></DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1"><fieldset disabled={!editable} className="min-w-0">{open && <Fields section={open} a={a} set={(part) => onChange({ ...a, ...part })} editable={editable} />}</fieldset></div>
           <DialogFooter><Button onClick={() => setOpen(null)} data-testid="button-assumption-done">{editable ? "Done" : "Close"}</Button></DialogFooter>
         </DialogContent>
@@ -72,7 +74,8 @@ const Heads = ({ grid, names }: { grid: string; names: string[] }) => <div class
 
 function Fields({ section, a, set, editable }: { section: Section; a: Assumptions; set: (p: Partial<Assumptions>) => void; editable: boolean }) {
   const row = <K extends "rooms" | "staff" | "shops" | "streams" | "assets">(k: K, i: number, part: Partial<Assumptions[K][number]>) => set({ [k]: a[k].map((x, j) => (j === i ? { ...x, ...part } : x)) } as any);
-  const drop = (k: "rooms" | "staff" | "shops" | "streams" | "assets", i: number) => set({ [k]: a[k].filter((_, j) => j !== i) } as any);
+  // A removed row takes its monthly values with it, so a new row can't pick them up.
+  const drop = (k: "rooms" | "staff" | "shops" | "streams" | "assets", i: number) => set({ [k]: a[k].filter((_, j) => j !== i), ...(a.monthly ? { monthly: Object.fromEntries(Object.entries(a.monthly).filter(([key]) => !key.startsWith(`${k}.${a[k][i].id}.`))) } : {}) } as any);
   const add = (k: "rooms" | "staff" | "shops" | "streams" | "assets", x: object, p: string) => set({ [k]: [...a[k], { id: newId(p, a[k]), ...x }] } as any);
   const Add = ({ k, x, p, children }: { k: "rooms" | "staff" | "shops" | "streams" | "assets"; x: object; p: string; children: string }) => (editable ? <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => add(k, x, p)} data-testid={`button-add-${k}`}><Plus className="mr-1 h-4 w-4" />{children}</Button> : null);
   const bin = (k: "rooms" | "staff" | "shops" | "streams" | "assets", i: number, name: string) => (editable ? <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${name}`} onClick={() => drop(k, i)} data-testid={`button-remove-${k}-${i}`}><Trash2 className="h-4 w-4" /></Button> : <span />);

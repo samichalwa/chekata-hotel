@@ -1,6 +1,6 @@
-/** Proves the budget gives the planning model's yearly figures when it starts in the opening month. Run: npx tsx script/check-budget.ts */
+/** Proves the budget gives the planning model's yearly figures when it starts and opens in July 2027, the month the model used. Run: npx tsx script/check-budget.ts */
 import { calculateBudget, startingAssumptions, assumptionsSchema } from "../shared/budget-model";
-const a = { ...startingAssumptions(), startMonth: "2027-07" }; assumptionsSchema.parse(a);
+const a = { ...startingAssumptions(), startMonth: "2027-07", openingMonth: "2027-07" }; assumptionsSchema.parse(a);
 const b = calculateBudget(a), year = (v: number[], y: number) => v.slice(y * 12, y * 12 + 12).reduce((s, x) => s + x, 0);
 const WANT: Record<string, number[]> = {
   rooms: [4773398.81, 5822420.17, 6349861.5], day_use: [339713.51, 423448.74, 508138.49], restaurant: [2817599.75, 3029638.66, 3138764.45], bar: [658800, 657000, 657000], movie: [280800, 283500, 283500], conference: [864000, 864000, 864000],
