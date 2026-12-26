@@ -53,7 +53,7 @@ export function ItemFormDialog({ itemId, categories, units, trigger }: Lists & {
           <DialogTitle className={`${TITLE} truncate leading-snug`}>{itemId ? `Edit item${card ? `: ${card.name}` : ""}` : "New inventory item"}</DialogTitle>
           <DialogDescription className="sr-only">Item details, stock levels, prices, identifiers, locations and GL mapping</DialogDescription>
         </DialogHeader>
-        <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={itemId ? undefined : "History opens once the item is saved."} />
+        <RecordButtons screens={RECORDS} onOpen={setRecord} hide={(k) => !!card && ((k === "orders" && !card.purchaseOrders.rows) || (k === "sales" && !card.sales.rows) || (k === "internal" && !card.internal.rows))} waiting={itemId ? undefined : "History opens once the item is saved."} />
         {itemId && <ItemCardDialog itemId={record ? itemId : null} start={record} onClose={() => setRecord(null)} categories={categories} units={units} canEdit={false} />}
         {ready ? <ItemForm card={itemId ? card : undefined} stores={stores} categories={categories} units={units} done={(id) => { setOpen(false); if (!itemId) setSaved(id); }} />
           : <p className="px-6 py-8 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : "Loading…"}</p>}

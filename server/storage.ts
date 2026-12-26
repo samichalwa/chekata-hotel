@@ -1459,6 +1459,10 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("settings", "wifi_portal_url", "TEXT");
   await ensureColumn("tables", "wifi_code", "TEXT");
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_tables_wifi_code ON tables (wifi_code)`);
+  // Requests where the permission codes would decide differently from today's rights (server/access-compare.ts).
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS access_differences (
+    id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, method TEXT NOT NULL, address TEXT NOT NULL, today INTEGER NOT NULL, codes INTEGER NOT NULL, needs TEXT NOT NULL,
+    times INTEGER NOT NULL DEFAULT 1, first_at BIGINT NOT NULL, last_at BIGINT NOT NULL, UNIQUE (user_id, method, address, today, codes))`);
   // Automations: guest messages, housekeeping, stock reordering, planned maintenance, expiry reminders.
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_log (

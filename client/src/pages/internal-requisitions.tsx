@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Plus, Trash2, ClipboardCheck, Send, CheckCircle2, Ban, PackageMinus, Undo2, Lock, CalendarClock } from "lucide-react";
+import { Plus, Trash2, ClipboardCheck, Send, CheckCircle2, Ban, PackageMinus, Undo2, CalendarClock } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -491,9 +491,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                               onConfirm={(reason) => cancelIr.mutate({ id: ir.id, reason })}
                               trigger={<Button size="icon" variant="ghost" title="Cancel" data-testid={`button-cancel-ir-${ir.id}`}><Ban className="h-4 w-4" /></Button>}
                             />
-                          ) : (
-                            <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-cancel-ir-${ir.id}`}><Lock className="h-4 w-4" /></Button>
-                          )
+                          ) : null
                         )}
                       </div>
                     </TableCell>

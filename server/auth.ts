@@ -178,7 +178,7 @@ function rightNeeded(req: Request, keys: ModuleKey[]) {
 
 // Requires the signed-in user to have access to a given module (admins always pass).
 export function requireModule(...moduleKeys: ModuleKey[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  const check = (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
     if (user.isAdmin) return next();
@@ -188,6 +188,7 @@ export function requireModule(...moduleKeys: ModuleKey[]) {
     if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
     return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
   };
+  return Object.assign(check, { modules: moduleKeys });
 }
 
 // Requires the signed-in user to be an administrator.
@@ -214,7 +215,7 @@ export function requireCanEditMovieBookings(req: Request, res: Response, next: N
 // than one page — e.g. Bar & Restaurant needs to read Tables to populate a
 // dropdown, even for a user who wasn't separately granted the Lists module.
 export function requireAnyModule(moduleKeys: ModuleKey[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  const check = (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
     if (user.isAdmin) return next();
@@ -224,6 +225,7 @@ export function requireAnyModule(moduleKeys: ModuleKey[]) {
     if (functionsAllow(perms, { method: req.method, path: req.baseUrl + req.path, query: req.query as any, body: req.body })) return next();
     return res.status(403).json({ error: rightNeeded(req, moduleKeys) });
   };
+  return Object.assign(check, { modules: moduleKeys });
 }
 
 // Requires the signed-in user to be an administrator OR to hold the dedicated
@@ -305,7 +307,7 @@ export function requireAdminUsername(req: Request, res: Response, next: NextFunc
 // allowed by default (module-level access already gated the route).
 // Only a row with can_write = 0 explicitly blocks the write.
 export function requireTablePermission(tableKey: string) {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  const check = async (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
     if (user.isAdmin) return next();
@@ -316,6 +318,7 @@ export function requireTablePermission(tableKey: string) {
     }
     return next();
   };
+  return Object.assign(check, { tableKey });
 }
 
 // Table Permissions for the newer modules, matched by address so each write route is covered in one place.

@@ -74,7 +74,7 @@ export function AppSidebar() {
   // "All bookings" is likewise a shortcut view (rooms + events + movie seats), not a module.
   const showAllBookings = (["accommodation", "facilities", "movie-room"] as const).some((m) => canAccess(user, m));
   // "Online bookings & payments" is a shortcut view (public-page M-Pesa verification), not a module.
-  const showOnlineBookings = canAccess(user, "movie-room") || canAccess(user, "bar-restaurant") || canAccess(user, "accommodation");
+  const showOnlineBookings = canAccess(user, "movie-room") || canAccess(user, "bar-restaurant") || canAccess(user, "accommodation") || canAccess(user, "shop");
   // "Daily close report" is a shortcut view (same gate as the Today briefing it
   // comes from), not a module — figures inside are filtered per module access.
   const showDailyClose = canAccess(user, "dashboard");

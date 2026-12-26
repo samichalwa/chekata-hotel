@@ -1,7 +1,7 @@
 import { usePageTab } from "@/lib/page-tab";
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ShoppingCart, Truck, FileText, PackageCheck, Ban, CheckCircle2, Send, Lock } from "lucide-react";
+import { Plus, Pencil, Trash2, ShoppingCart, Truck, FileText, PackageCheck, Ban, CheckCircle2, Send } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -113,9 +113,7 @@ function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
                             <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => deleteSupplier.mutate(s.id)}>Delete</AlertDialogAction></AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                      ) : (
-                        <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-delete-supplier-${s.id}`}><Lock className="h-4 w-4" /></Button>
-                      )}
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -507,9 +505,7 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                               onConfirm={(reason) => cancelPr.mutate({ id: pr.id, reason })}
                               trigger={<Button size="icon" variant="ghost" title="Cancel" data-testid={`button-cancel-pr-${pr.id}`}><Ban className="h-4 w-4" /></Button>}
                             />
-                          ) : (
-                            <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-cancel-pr-${pr.id}`}><Lock className="h-4 w-4" /></Button>
-                          )
+                          ) : null
                         )}
                       </div>
                     </TableCell>
@@ -715,7 +711,7 @@ function CancelOrder({ po, canAdjust }: { po: Order; canAdjust: boolean }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: part ? "Balance cancelled" : "Purchase order cancelled" }); },
     onError: (err: Error) => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Couldn't cancel", description: extractErrorMessage(err.message), variant: "destructive" }); },
   });
-  if (!canAdjust) return <Button size="sm" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-cancel-po-${po.id}`}><Lock className="h-3.5 w-3.5 mr-1" /> {label}</Button>;
+  if (!canAdjust) return null;
   return (
     <ReasonDialog title={part ? `Cancel the balance of ${po.poNumber}?` : `Cancel ${po.poNumber}?`} label="Reason for cancellation" confirmLabel="Confirm cancellation"
       note={part ? `Not coming: ${po.outstanding}. What was received is kept and still has to be paid for.` : "Nothing has been received, so stock and accounts don't change."}

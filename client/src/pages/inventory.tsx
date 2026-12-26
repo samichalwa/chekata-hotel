@@ -5,7 +5,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, Package, Warehouse, ClipboardList, ArrowUpDown, Lock } from "lucide-react";
+import { Plus, Pencil, Trash2, Package, Warehouse, ClipboardList, ArrowUpDown } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -105,9 +105,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                      ) : (
-                        <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-delete-store-${s.id}`}><Lock className="h-4 w-4" /></Button>
-                      )}
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -201,9 +199,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                      ) : (
-                        <Button size="icon" variant="ghost" disabled title="Requires the 'adjust inventory' right" data-testid={`button-delete-item-${it.id}`}><Lock className="h-4 w-4" /></Button>
-                      )}
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -432,11 +428,7 @@ function StockAdjustmentTab({ canAdjust }: { canAdjust: boolean }) {
       </p>
       {canAdjust ? (
         <StockAdjustmentDialog items={items} stores={stores} />
-      ) : (
-        <Button size="sm" disabled title="Requires the 'adjust inventory' right" data-testid="button-new-adjustment">
-          <Lock className="h-4 w-4 mr-1" /> New adjustment
-        </Button>
-      )}
+      ) : null}
     </Card>
   );
 }

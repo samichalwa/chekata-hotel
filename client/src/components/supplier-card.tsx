@@ -58,14 +58,13 @@ export function SupplierCardDialog({ supplierId, start, onClose, canEdit }: { su
     <CardDialog key={`${supplierId ?? 0}-${start ?? ""}`} start={start} open={!!supplierId} onClose={onClose} testId="dialog-supplier-card" name={c?.name ?? "Supplier card"} sub={c ? [c.code, supplierType(c.type) === "Both" ? "Inventory and service" : supplierType(c.type), category].filter(Boolean).join(" · ") : ""}
       waiting={c ? undefined : isError ? errorText((error as Error).message) : "Loading…"} badges={c && <StatusBadge status={c.status} />} screens={screens}
       face={c && <>
-        <div className="flex items-end justify-between gap-4">
+        {m && <div className="flex items-end justify-between gap-4">
           <div className="min-w-0" data-testid="card-balance"><div className="text-xs text-muted-foreground">Balance due</div>
-            {m ? <><div className="truncate text-2xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className={`text-xs tabular-nums ${m.overdue > 0 ? "font-medium text-destructive" : "text-muted-foreground"}`}>{m.overdue > 0 ? `${money(m.overdue)} overdue` : m.credit > 0 ? `Credit to come off ${money(m.credit)}` : "Nothing overdue"}</div></>
-              : <div className="flex items-start gap-1.5 pt-1 text-xs text-muted-foreground"><Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />{c.money.needs}</div>}</div>
-          {m && <div className="shrink-0 text-right" data-testid="card-spend"><div className="text-xs text-muted-foreground">Spend this year</div><div className="text-lg font-semibold tabular-nums sm:text-xl">{money(m.year)}</div><div className="text-xs tabular-nums text-muted-foreground">Total {money(m.total)}</div></div>}
-        </div>
+            <div className="truncate text-2xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className={`text-xs tabular-nums ${m.overdue > 0 ? "font-medium text-destructive" : "text-muted-foreground"}`}>{m.overdue > 0 ? `${money(m.overdue)} overdue` : m.credit > 0 ? `Credit to come off ${money(m.credit)}` : "Nothing overdue"}</div></div>
+          <div className="shrink-0 text-right" data-testid="card-spend"><div className="text-xs text-muted-foreground">Spend this year</div><div className="text-lg font-semibold tabular-nums sm:text-xl">{money(m.year)}</div><div className="text-xs tabular-nums text-muted-foreground">Total {money(m.total)}</div></div>
+        </div>}
         {c.status !== "active" && <p className="rounded-md bg-destructive/10 px-3 py-1.5 text-xs text-destructive" data-testid="text-supplier-blocked">{supplierStatus(c.status)}: no new orders. Bills already owed can still be paid.</p>}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border/70 pt-3 sm:grid-cols-3 sm:gap-y-3">
+        <dl className={`grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 sm:gap-y-3 ${m ? "border-t border-border/70 pt-3" : ""}`}>
           <Fact id="contact" label="Primary contact">{c.contact ?? "—"}</Fact>
           <Fact id="phone" label="Mobile / WhatsApp">{c.phone ? <a className="hover:underline" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a> : "—"}</Fact>
           <Fact id="email" label="Email">{c.email ? <a className="hover:underline" title={c.email} href={`mailto:${c.email}`}>{c.email}</a> : "—"}</Fact>
@@ -89,7 +88,7 @@ export function SupplierFormDialog({ supplierId, trigger }: { supplierId?: numbe
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className={`${SHEET} sm:max-w-2xl`} data-testid="dialog-supplier-form">
         <DialogHeader className={HEAD}><DialogTitle className={`${TITLE} truncate leading-snug`}>{supplierId ? `Edit supplier${card ? `: ${card.name}` : ""}` : "New supplier"}</DialogTitle><DialogDescription className="sr-only">Supplier details, contact, bank, accounts and linked items</DialogDescription></DialogHeader>
-        <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={supplierId ? undefined : "These open once the supplier is saved."} />
+        <RecordButtons screens={RECORDS} onOpen={setRecord} hide={(k) => !!card && ((k === "orders" && !card.orders.rows) || (k === "bills" && !card.bills.rows))} waiting={supplierId ? undefined : "These open once the supplier is saved."} />
         {supplierId && <SupplierCardDialog supplierId={record ? supplierId : null} start={record} onClose={() => setRecord(null)} canEdit={false} />}
         {options && (!supplierId || card) ? <SupplierForm card={supplierId ? card : undefined} o={options} done={(id) => { setOpen(false); if (!supplierId) setSaved(id); }} />
           : <p className="px-6 py-8 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : oError ? errorText((oError as Error).message) : "Loading…"}</p>}
@@ -150,7 +149,7 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
   return (
     <form onSubmit={submit} className="min-w-0 space-y-3 px-4 pb-4 pt-2 sm:space-y-4 sm:px-6 sm:pb-5" noValidate>
       <div className="-mx-1 flex justify-between border-b border-border sm:mx-0 sm:justify-start sm:gap-6" role="tablist" aria-label="Parts of the supplier">
-        {STEPS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={step === k} onClick={() => setStep(k)} data-testid={`button-form-${k}`}
+        {STEPS.filter(([k]) => k !== "bank" || !bankLocked).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={step === k} onClick={() => setStep(k)} data-testid={`button-form-${k}`}
           className={`-mb-px whitespace-nowrap border-b-2 px-1 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[13px] ${step === k ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{phone && k === "accounts" ? "Accounts" : phone && k === "items" ? "Items" : l}</button>)}
       </div>
       <div className="space-y-3 sm:min-h-[15rem] sm:space-y-4" role="tabpanel">
@@ -171,10 +170,10 @@ function SupplierForm({ card: c, o, done }: { card?: SupplierCard; o: SupplierOp
           <Field className="col-span-2" label="Physical / street address" id="sup-address"><Textarea id="sup-address" rows={2} className="min-h-0 resize-none" value={f.address} onChange={(e) => set("address", e.target.value)} data-testid="input-supplier-address" /></Field>
           <Field className="col-span-2" label="Notes (optional)" id="sup-notes"><Textarea id="sup-notes" rows={1} className="min-h-0 resize-none" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="input-supplier-notes" /></Field>
         </div>}
-        {step === "bank" && (bankLocked ? <div className="py-10 text-center text-sm text-muted-foreground"><Lock className="mx-auto mb-3 h-5 w-5" />You can't see or change bank details. {c!.bank.needs}</div> : <>
+        {step === "bank" && <>
           <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">{text("bankName", "Bank name")}{text("bankBranch", "Bank branch / sort code")}{text("bankAccountName", "Bank account name")}{text("bankAccountNumber", "Bank account number", { inputMode: "numeric" })}</div>
           <p className="text-xs text-muted-foreground">Accounting and the office are told whenever these change.</p>
-        </>)}
+        </>}
         {step === "accounts" && <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
           {pick("expenseAccountId", "Expense / purchase account", account(o.expense, f.expenseAccountId, c?.expenseAccount), "Chosen each time", "Filled in on direct orders, and on bills with no order. Stock uses the item's own account.")}
           {pick("payableAccountId", "Accounts payable account", account(o.payable, f.payableAccountId, c?.payableAccount), o.payable.length ? `Usual: ${o.payable[0].code} · ${o.payable[0].name}` : "Not set")}

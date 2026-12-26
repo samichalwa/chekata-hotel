@@ -43,6 +43,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { sql, storage } from "./storage";
+import { registerAccessCompare } from "./access-compare";
 import {
   insertRoomSchema, insertAccommodationBookingSchema,
   insertFacilitySchema, insertFacilityBookingSchema,
@@ -360,6 +361,7 @@ export async function registerRoutes(
 
   // ---------- Everything below requires a signed-in, active user ----------
   app.use("/api", requireAuth);
+  registerAccessCompare(app);
   registerStoreAccess(app);
   app.use("/api", tableWriteGuard);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.

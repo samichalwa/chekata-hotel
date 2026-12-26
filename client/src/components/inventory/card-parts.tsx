@@ -115,8 +115,8 @@ export function CardDialog({ start = null, open, onClose, name, sub, badges, fac
   const screen = screens.find((s) => s.key === at);
   const close = () => { setAt(start); onClose(); };
   const back = () => (start ? close() : setAt(null));
-  const main = screens.filter((s) => s.main), more = screens.filter((s) => !s.main);
-  const count = (s: Screen) => (s.locked ? <Lock className="h-3.5 w-3.5" aria-label="No access" /> : s.count);
+  // What someone has no right to see isn't offered at all.
+  const shown = screens.filter((s) => !s.locked), main = shown.filter((s) => s.main), more = shown.filter((s) => !s.main);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className={`${SHEET} ${(screen && !screen.small) || (start && !screen) ? "sm:max-w-5xl" : "sm:max-w-2xl"}`} data-testid={testId} tabIndex={-1} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
@@ -136,15 +136,15 @@ export function CardDialog({ start = null, open, onClose, name, sub, badges, fac
         ) : (
           <div className="min-w-0 space-y-3 px-4 py-3.5 sm:space-y-5 sm:px-6 sm:py-5">
             {face}
-            <div className={`grid gap-2 sm:gap-3 ${main.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+            {main.length > 0 && <div className={`grid gap-2 sm:gap-3 ${main.length === 1 ? "grid-cols-1" : main.length === 2 ? "grid-cols-2" : main.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
               {main.map((s) => (
                 <button key={s.key} type="button" onClick={() => setAt(s.key)} data-testid={`button-open-${s.key}`}
                   className={`group min-w-0 rounded-lg bg-primary/[0.07] p-2.5 text-left transition-colors hover:bg-primary/[0.14] sm:p-3.5 ${FOCUS}`}>
-                  <span className="flex items-center justify-between gap-2"><s.icon className="h-[18px] w-[18px] text-primary" /><span className="text-base font-semibold leading-none tabular-nums sm:text-lg">{count(s)}</span></span>
+                  <span className="flex items-center justify-between gap-2"><s.icon className="h-[18px] w-[18px] text-primary" /><span className="text-base font-semibold leading-none tabular-nums sm:text-lg">{s.count}</span></span>
                   <span className="mt-2 block text-[13px] font-medium leading-tight sm:mt-3">{s.label}</span>
                 </button>
               ))}
-            </div>
+            </div>}
             {more.length > 0 && (
               <div className="grid grid-cols-2 gap-x-4 border-t border-border/70 pt-1 sm:grid-cols-3 sm:gap-x-6 sm:pt-2">
                 {more.map((s) => (
@@ -152,7 +152,7 @@ export function CardDialog({ start = null, open, onClose, name, sub, badges, fac
                     className={`group flex min-w-0 items-center gap-2 rounded-md py-1.5 text-left text-[13px] transition-colors hover:text-primary sm:py-2 ${FOCUS}`}>
                     <s.icon className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-primary" />
                     <span className="min-w-0 flex-1 leading-tight">{s.label}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{count(s)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{s.count}</span>
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
                   </button>
                 ))}
@@ -166,10 +166,12 @@ export function CardDialog({ start = null, open, onClose, name, sub, badges, fac
 }
 
 /** The records buttons on an edit form, so history is one click away from either the card or the form. */
-export function RecordButtons({ screens, onOpen, waiting }: { /** Shown instead of opening records, while there is nothing saved yet. */ waiting?: string; screens: readonly (readonly [key: string, label: string, icon: LucideIcon])[]; onOpen: (key: string) => void }) {
+export function RecordButtons({ screens: all, onOpen, waiting, hide }: { /** Left out: what this person has no right to see. */ hide?: (key: string) => boolean; /** Shown instead of opening records, while there is nothing saved yet. */ waiting?: string; screens: readonly (readonly [key: string, label: string, icon: LucideIcon])[]; onOpen: (key: string) => void }) {
+  const screens = all.filter(([k]) => !hide?.(k));
+  if (!screens.length) return null;
   return (
     <div className="bg-primary/[0.07] px-4 py-2 sm:px-6">
-    <div className={`grid gap-2 ${screens.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="Records">
+    <div className={`grid gap-2 ${screens.length === 1 ? "grid-cols-1" : screens.length === 2 ? "grid-cols-2" : screens.length % 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="Records">
       {screens.map(([key, label, Icon]) => (
         <button key={key} type="button" disabled={!!waiting} onClick={() => onOpen(key)} data-testid={`button-record-${key}`}
           className={`flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md bg-card px-2 py-1.5 text-[13px] font-medium leading-tight shadow-sm transition-colors enabled:hover:text-primary disabled:cursor-not-allowed disabled:text-muted-foreground disabled:shadow-none ${FOCUS}`}>

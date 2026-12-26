@@ -840,9 +840,7 @@ export default function MovieRoom() {
                         <TableCell><Badge variant={showStatusVariant[s.status] ?? "secondary"}>{titleCase(s.status)}</Badge></TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
-                            {s.status === "completed" && !currentUser?.isAdmin ? (
-                              <Button size="icon" variant="ghost" disabled title="Only an administrator can edit a completed show" data-testid={`button-edit-show-${s.id}`}><Pencil className="h-4 w-4" /></Button>
-                            ) : (
+                            {s.status === "completed" && !currentUser?.isAdmin ? null : (
                               <ShowFormDialog show={s} trigger={
                                 <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-show-${s.id}`}><Pencil className="h-4 w-4" /></Button>
                               } />

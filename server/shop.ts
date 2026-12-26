@@ -1,6 +1,7 @@
 // Hotel Shop core: settings, products, orders, selling, payments, print files.
 // Stock lives in Inventory (inventory_items, stock_ledger); buying lives in Purchasing.
 // Routes: shop-public.ts (customers), shop-routes.ts (staff). Reports: shop-report.ts.
+import type { ModuleKey } from "@shared/schema";
 import type { NextFunction, Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -39,12 +40,12 @@ export const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => a
 const perms = (req: Request) => parsePermissions((req as any).user?.permissions ?? "[]") as string[];
 export const holds = (req: Request, id: string) => !!(req as any).user?.isAdmin || perms(req).includes("shop") || perms(req).includes(`shop:${id}`);
 /** Admin, the whole Hotel Shop right, or a function that covers this address. A refusal names the right needed. */
-export const need = (id: string) => (req: Request, res: Response, next: NextFunction) => {
+export const need = (id: string) => Object.assign((req: Request, res: Response, next: NextFunction) => {
   const u = (req as any).user;
   if (!u) return res.status(401).json({ error: "Not signed in" });
   if (u.isAdmin || perms(req).includes("shop") || functionsAllow(perms(req), { method: req.method, path: req.path, query: req.query as any, body: req.body })) return next();
   res.status(403).json({ error: `You don't have access to this. The right needed is "${functionTitle(`shop:${id}`)}" (Hotel Shop).` });
-};
+}, { modules: ["shop"] as ModuleKey[] });
 
 // ---------- settings ----------
 // Every reader takes the connection to use. Inside a transaction that must be the transaction's own,

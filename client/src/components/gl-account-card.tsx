@@ -67,14 +67,13 @@ export function GlAccountCardDialog({ accountId, start, onClose, canEdit }: { ac
     <CardDialog key={`${accountId ?? 0}-${start ?? ""}`} start={start} open={!!accountId} onClose={onClose} testId="dialog-gl-card" name={c ? `${c.code} · ${c.name}` : "GL account card"} sub={c ? c.description || [typeName(c.type), c.category].filter(Boolean).join(" · ") : ""}
       waiting={c ? undefined : isError ? errorText((error as Error).message) : "Loading…"} badges={c && <GlStatusBadge status={c.status} />} screens={screens}
       face={c && <>
-        <div className="flex items-end justify-between gap-4">
+        {m && <div className="flex items-end justify-between gap-4">
           <div className="min-w-0" data-testid="card-balance"><div className="text-xs text-muted-foreground">Balance</div>
-            {m ? <><div className="text-xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className="text-xs text-muted-foreground">{c.kind === "posting" && !c.under.length ? "All posted entries to date" : "Includes the accounts it adds up"}</div></>
-              : <div className="flex items-start gap-1.5 pt-1 text-xs text-muted-foreground"><Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />{c.money.needs}</div>}</div>
-          {m && <div className="shrink-0 text-right" data-testid="card-net"><div className="text-xs text-muted-foreground">Net change this month</div><div className="text-base font-semibold tabular-nums sm:text-xl">{money(m.month)}</div><div className="text-xs tabular-nums text-muted-foreground">This year {money(m.year)}</div></div>}
-        </div>
+            <div className="text-xl font-semibold leading-tight tabular-nums sm:text-3xl">{money(m.balance)}</div><div className="text-xs text-muted-foreground">{c.kind === "posting" && !c.under.length ? "All posted entries to date" : "Includes the accounts it adds up"}</div></div>
+          <div className="shrink-0 text-right" data-testid="card-net"><div className="text-xs text-muted-foreground">Net change this month</div><div className="text-base font-semibold tabular-nums sm:text-xl">{money(m.month)}</div><div className="text-xs tabular-nums text-muted-foreground">This year {money(m.year)}</div></div>
+        </div>}
         {c.status === "blocked" && <p className="rounded-md bg-destructive/10 px-3 py-1.5 text-xs text-destructive">Blocked: nothing can be posted to this account.</p>}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border/70 pt-3 sm:grid-cols-3 sm:gap-y-3">
+        <dl className={`grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 sm:gap-y-3 ${m ? "border-t border-border/70 pt-3" : ""}`}>
           <Fact id="type" label="Type">{typeName(c.type)}</Fact><Fact id="statement" label="Income / Balance">{glStatement(c.type)}</Fact><Fact id="kind" label="Account type">{glLabel(GL_KINDS, c.kind)}</Fact>
           <Fact id="normal" label="Normal balance">{glLabel(GL_NORMALS, c.normal)}</Fact><Fact id="direct" label="Direct posting">{yes(c.directPosting)}</Fact><Fact id="parent" label="Parent account">{c.parent ?? "None"}</Fact>
         </dl>
@@ -94,7 +93,7 @@ export function GlAccountFormDialog({ accountId, trigger }: { accountId?: number
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className={`${SHEET} sm:max-w-2xl`} data-testid="dialog-gl-form">
         <DialogHeader className={HEAD}><DialogTitle className={`${TITLE} truncate leading-snug`}>{accountId ? `Edit account${card ? `: ${card.code} ${card.name}` : ""}` : "New account"}</DialogTitle><DialogDescription className="sr-only">Account details, posting rules, classification, VAT, cost centre and reporting</DialogDescription></DialogHeader>
-        <RecordButtons screens={RECORDS} onOpen={setRecord} waiting={accountId ? undefined : "These open once the account is saved."} />
+        <RecordButtons screens={RECORDS} onOpen={setRecord} hide={(k) => !!card && k !== "uses" && !("balance" in card.money)} waiting={accountId ? undefined : "These open once the account is saved."} />
         {accountId && <GlAccountCardDialog accountId={record ? accountId : null} start={record} onClose={() => setRecord(null)} canEdit={false} />}
         {all && o && (!accountId || card) ? <GlForm card={accountId ? card : undefined} all={all} centres={o.costCentres} done={(id) => { setOpen(false); if (!accountId) setSaved(id); }} />
           : <p className="px-6 py-8 text-sm text-muted-foreground">{isError ? errorText((error as Error).message) : "Loading…"}</p>}

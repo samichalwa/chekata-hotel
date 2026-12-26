@@ -4,7 +4,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Wrench, AlertTriangle, CheckCircle2, Lock, Filter, MessageCircle, Trash2, Link2, Pencil } from "lucide-react";
+import { Plus, Wrench, AlertTriangle, CheckCircle2, Filter, MessageCircle, Trash2, Link2, Pencil } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -381,16 +381,14 @@ export default function Maintenance() {
                               <MessageCircle className="h-4 w-4" />
                             </Button>
                           )}
-                          {advance && (
+                          {advance && !closingBlocked && (
                             <Button
                               size="sm"
-                              variant={closingBlocked ? "ghost" : "outline"}
-                              disabled={closingBlocked || updateIssue.isPending}
-                              title={closingBlocked ? "Only an admin or a user with close rights can close this issue" : undefined}
+                              variant="outline"
+                              disabled={updateIssue.isPending}
                               onClick={() => updateIssue.mutate({ id: issue.id, data: { status: advance } })}
                               data-testid={`button-advance-issue-${issue.id}`}
                             >
-                              {closingBlocked ? <Lock className="h-3.5 w-3.5 mr-1" /> : null}
                               Mark {titleCase(advance)}
                             </Button>
                           )}
