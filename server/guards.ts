@@ -41,7 +41,7 @@ const DELETES: Record<string, Uses> = {
   "room booking": { what: "This booking", instead: "Cancel it instead.", checks: [["accommodation_bookings", "id = $1 AND (amount_paid > 0 OR pos_charges > 0 OR status IN ('checked_in', 'checked_out'))", "payments, charges or a stay"]] },
   "facility booking": { what: "This booking", instead: "Cancel it instead.", checks: [["facility_bookings", "id = $1 AND amount_paid > 0", "a payment"]] },
   "seat booking": { what: "This booking", instead: "Cancel it instead.", checks: [["movie_seat_bookings", "id = $1 AND amount_paid > 0", "a payment"]] },
-  staff: { what: "This staff member", instead: "Set the status to inactive instead.", checks: [["payroll_lines", "staff_id = $1", "payslips"], ["attendance_records", "staff_id = $1", "attendance records"], ["leave_requests", "staff_id = $1", "leave requests"]] },
+  staff: { what: "This staff member", instead: "Set the status to inactive instead.", checks: [["payroll_lines", "staff_id = $1", "payslips"], ["attendance_records", "staff_id = $1", "attendance records"], ["leave_requests", "staff_id = $1", "leave requests"], ["salary_advances", "staff_id = $1", "salary advances"]] },
   "bank account": { what: "This account", instead: "Keep it, so past records stay correct.", checks: [
     ["journal_entry_lines", "account_id = (SELECT gl_account_id FROM bank_accounts WHERE id = $1)", "Finance entries"], ["bank_reconciliations", "bank_account_id = $1", "reconciliations"], ["payment_vouchers", "bank_account_id = $1", "payment vouchers"], ["shpms_link", "bank_account_id = $1", "the SHPMS link"]] },
   period: { what: "This period", instead: "Close it instead.", checks: [["journal_entries", "period_id = $1", "Finance entries"]] },
@@ -75,6 +75,8 @@ const OWNERS: Record<string, string> = {
   "credit-notes": "This entry came from a credit note. Post a correcting entry instead.",
   "asset-disposal": "This entry came from an asset sold or written off. Put the asset back under Assets instead.",
   "payroll-payment": "This entry came from paying salaries. Undo the payment under Payroll instead.",
+  "salary-advance": "This entry came from a salary advance. Undo it under Payroll, Salary advances instead.",
+  integrity: "This entry was posted by the integrity checks. Clear or reverse it under Integrity checks, Integrity Suspense instead.",
   "water-deposits": "This entry came from a water deposit. Correct the deposit under Water instead.",
 };
 /** Why a Finance entry can't be cancelled on its own, or null. */

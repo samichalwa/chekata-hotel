@@ -1,20 +1,22 @@
-// Integrity checks. Read-only: nothing here ever changes data, it only reports.
+// Integrity checks. They never change the record that is wrong. Money that Finance doesn't agree with is posted to
+// Integrity Suspense for someone to correct (server/suspense.ts); everything else is only reported.
 //  • Daily checks (money & Finance, payments & bookings, stock & payroll): button + nightly.
 //  • Tax check (monthly, per calendar month): button + automatic run for the previous month.
 // Every run is stored in integrity_runs so the last result shows on the page and in alerts.
 import { sql, storage } from "./storage";
 import { runWithEnvironment } from "./db-context";
-import { parseReceiptPosting } from "@shared/receipt-posting";
+import { normalizeMethod, parseReceiptPosting } from "@shared/receipt-posting";
 import { receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
 import { normalizeRef, isRealRef } from "./payment-refs";
 import { computeInclusiveTaxBreakdown } from "./tax";
 import { DOC_CATEGORY_TO_TAX_CATEGORY } from "./documents";
 import type { Tax } from "@shared/schema";
 import { linkProblems } from "./shpms";
+import { park, tellPosted, type Issue, type Posted } from "./suspense";
 
 export type CheckStatus = "pass" | "warn" | "fail";
-export interface CheckItem { label: string; detail: string; link?: string }
-export interface CheckResult { id: string; group: string; title: string; description: string; status: CheckStatus; summary: string; count: number; items: CheckItem[] }
+export interface CheckItem { label: string; detail: string; link?: string; issue?: Issue }
+export interface CheckResult { id: string; group: string; title: string; description: string; status: CheckStatus; summary: string; count: number; items: CheckItem[]; ranAt?: number; ranBy?: string }
 export interface IntegrityRun { id?: number; kind: "daily" | "tax"; period: string; ranAt: number; ranBy: string; fails: number; warns: number; checks: CheckResult[]; taxSummary?: TaxSummaryRow[] }
 export interface TaxSummaryRow { taxName: string; ratePercent: number; stream: string; gross: number; base: number; tax: number; creditGross: number; creditTax: number; netTax: number; documents: number }
 
@@ -29,7 +31,14 @@ const parse = (j: unknown): any => { try { return JSON.parse(String(j || "{}"));
 const LINK: Record<string, string> = { accommodation: "/accommodation", facility: "/facilities", movie: "/movie-room", bar: "/bar-restaurant", restaurant: "/bar-restaurant", tenancy: "/tenants", water: "/water-sales", water_bill: "/water-sales", wifi: "/wifi", shop: "/shop/sales", guest_deposit: "/online-bookings" };
 const STREAM: Record<string, string> = { accommodation: "Accommodation", facility: "Conference & facilities", movie: "Movie room", bar: "Bar", restaurant: "Restaurant", tenancy: "Shop rent & electricity", water: "Water sales", water_bill: "Metered water bills", wifi: "Wi-Fi hotspot vouchers", shop: "Hotel shop", guest_deposit: "Guest deposits held" };
 
-function result(group: string, id: string, title: string, description: string, items: CheckItem[], level: "warn" | "fail", okText: string, badText: (k: number) => string): CheckResult {
+/** Who is running the checks now, and what they posted. Runs go one at a time. */
+let runner = "System", posted: Posted[] = [], line: Promise<unknown> = Promise.resolve();
+function alone<T>(by: string, fn: () => Promise<T>): Promise<T> {
+  const run = async () => { runner = by; posted = []; const out = await fn(); void tellPosted(posted, by); return out; };
+  const mine = line.then(run, run); line = mine.catch(() => {}); return mine;
+}
+async function result(group: string, id: string, title: string, description: string, found: CheckItem[], level: "warn" | "fail", okText: string, badText: (k: number) => string): Promise<CheckResult> {
+  const items = await park(id, title, found, runner, posted);
   return { id, group, title, description, status: items.length ? level : "pass", count: items.length, summary: items.length ? badText(items.length) : okText, items: items.slice(0, MAX_ITEMS) };
 }
 async function guarded(group: string, id: string, title: string, fn: () => Promise<CheckResult>): Promise<CheckResult> {
@@ -49,18 +58,21 @@ async function checkReceiptsPosted(): Promise<CheckResult> {
   const fromMs = Date.parse(`${cfg.startDate || "2000-01-01"}T00:00:00+03:00`);
   const docs = await sql`SELECT d.id, d.doc_type, d.category, d.recipient_name, d.amount, d.payload_json, d.created_at FROM documents d
     WHERE d.doc_type IN ('receipt','invoice') AND d.created_at >= ${fromMs} AND ${ORIGINAL_DOC("d")} AND ${NOT_SELF_POSTED("d")} ORDER BY d.created_at` as any[];
-  const jes = await sql`SELECT je.source_id, je.entry_number, COALESCE(SUM(l.debit),0) AS dr FROM journal_entries je JOIN journal_entry_lines l ON l.journal_entry_id = je.id
+  const banks = new Map((await sql`SELECT id, gl_account_id FROM bank_accounts` as any[]).map((b) => [Number(b.id), Number(b.gl_account_id)]));
+  const jes = await sql`SELECT je.source_id, je.entry_number, COALESCE(SUM(l.debit::float8),0) AS dr, (ARRAY_AGG(l.account_id ORDER BY l.debit DESC))[1] AS bank FROM journal_entries je JOIN journal_entry_lines l ON l.journal_entry_id = je.id
     WHERE je.source_module = 'receipts' AND je.status = 'posted' GROUP BY je.id, je.source_id, je.entry_number` as any[];
-  const bySrc = new Map<number, { no: string; dr: number }[]>();
-  for (const j of jes) { const k = Number(j.source_id); bySrc.set(k, [...(bySrc.get(k) ?? []), { no: j.entry_number, dr: n(j.dr) }]); }
+  const bySrc = new Map<number, { no: string; dr: number; bank: number }[]>();
+  for (const j of jes) { const k = Number(j.source_id); bySrc.set(k, [...(bySrc.get(k) ?? []), { no: j.entry_number, dr: n(j.dr), bank: Number(j.bank) }]); }
   const items: CheckItem[] = [];
   for (const d of docs) {
-    const amt = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json }).amount;
+    const { amount: amt, method } = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json });
     if (!(amt > 0)) continue;
+    // A receipt just issued may still be posting, so it is reported but not yet put in suspense.
+    const settled = Number(d.created_at) < Date.now() - 10 * 60_000, bank = banks.get(Number(cfg.accounts[method]));
     const j = bySrc.get(Number(d.id)) ?? [];
     const label = `${d.doc_type === "receipt" ? "Receipt" : "Invoice"} #${d.id} · ${d.recipient_name ?? ""} · ${nairobiDate(Number(d.created_at))}`;
-    if (j.length === 0) items.push({ label, detail: `${kes(amt)} received but not posted to Finance.`, link: "/settings" });
-    else if (Math.abs(j[0].dr - amt) > 0.5) items.push({ label, detail: `Receipt ${kes(amt)} but journal ${j[0].no} is ${kes(j[0].dr)}.`, link: "/finance-daily" });
+    if (j.length === 0) items.push({ label, detail: `${kes(amt)} received but not posted to Finance.`, link: "/settings", issue: !settled ? undefined : { key: `A1:${d.id}:${amt.toFixed(2)}`, amount: amt, ...(bank ? { lines: [{ accountId: bank, amount: amt }] } : { why: method ? `no cash or bank account is chosen for ${method} in Settings, Receipts to Finance.` : "the receipt doesn't say how it was paid." }) } });
+    else if (Math.abs(j[0].dr - amt) > 0.5) items.push({ label, detail: `Receipt ${kes(amt)} but journal ${j[0].no} is ${kes(j[0].dr)}.`, link: "/finance-daily", issue: { key: `A1:${d.id}:${(amt - j[0].dr).toFixed(2)}`, lines: [{ accountId: j[0].bank, amount: r2(amt - j[0].dr) }] } });
   }
   return result(A, "A1", title, desc, items, "fail", `All receipts since ${cfg.startDate || "the start"} are posted.`, (k) => `${k} receipt${k === 1 ? "" : "s"} missing or wrong in Finance.`);
 }
@@ -71,11 +83,16 @@ async function checkReceiptJournalsTieBack(): Promise<CheckResult> {
     WHERE je.source_module = 'receipts' AND je.status = 'posted' ORDER BY je.id` as any[];
   const items: CheckItem[] = [];
   const seen = new Map<number, string>();
+  const money = new Map<number, { accountId: number; amount: number }[]>();
+  for (const l of await sql`SELECT l.journal_entry_id AS j, l.account_id, l.debit::float8 AS debit FROM journal_entry_lines l JOIN journal_entries je ON je.id = l.journal_entry_id WHERE je.source_module = 'receipts' AND je.status = 'posted' AND l.debit > 0` as any[])
+    money.set(Number(l.j), [...(money.get(Number(l.j)) ?? []), { accountId: Number(l.account_id), amount: -r2(n(l.debit)) }]);
   for (const r of rows) {
-    if (!r.doc_id) { items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Posted for receipt #${r.source_id}, which no longer exists. Cancel the journal.`, link: "/finance-daily" }); continue; }
-    if (r.original === false) items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Posted for document #${r.source_id}, a resent copy — the same money is already counted on the original. Cancel this journal.`, link: "/finance-daily" });
+    // The money side of the extra journal comes out of the bank; what it was credited to is for the correction.
+    const issue: Issue = { key: `A2:${r.id}`, lines: money.get(Number(r.id)) ?? [] };
+    if (!r.doc_id) { items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Posted for receipt #${r.source_id}, which no longer exists. Cancel the journal.`, link: "/finance-daily", issue }); continue; }
+    if (r.original === false) items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Posted for document #${r.source_id}, a resent copy — the same money is already counted on the original. Cancel this journal.`, link: "/finance-daily", issue });
     const prev = seen.get(Number(r.source_id));
-    if (prev) items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Second posting for receipt #${r.source_id} (first was ${prev}). Cancel one.`, link: "/finance-daily" });
+    if (prev) items.push({ label: `Journal ${r.entry_number} · ${r.entry_date}`, detail: `Second posting for receipt #${r.source_id} (first was ${prev}). Cancel one.`, link: "/finance-daily", issue });
     else seen.set(Number(r.source_id), r.entry_number);
   }
   return result(A, "A2", "Finance receipt journals tie back to a receipt, once", "No receipt journal without its receipt, none for a resent copy, and none posted twice.", items, "fail", "Every receipt journal matches one receipt.", (k) => `${k} receipt journal${k === 1 ? "" : "s"} to correct.`);
@@ -93,7 +110,7 @@ async function checkJournalsBalance(): Promise<CheckResult> {
   for (const r of rows) {
     const label = `Journal ${r.entry_number} · ${r.entry_date}`;
     if (Number(r.lines) < 2) items.push({ label, detail: `Has ${r.lines} line(s); a journal needs at least two.`, link: "/finance-daily" });
-    else if (Math.abs(n(r.dr) - n(r.cr)) > 0.01) items.push({ label, detail: `Debits ${kes(n(r.dr))} ≠ credits ${kes(n(r.cr))}.`, link: "/finance-daily" });
+    else if (Math.abs(n(r.dr) - n(r.cr)) > 0.01) items.push({ label, detail: `Debits ${kes(n(r.dr))} ≠ credits ${kes(n(r.cr))}.`, link: "/finance-daily", issue: { key: `A3:${r.id}:${(n(r.dr) - n(r.cr)).toFixed(2)}`, journal: { id: Number(r.id), amount: n(r.dr) - n(r.cr) } } });
     if (Number(r.bad_accounts) > 0) items.push({ label, detail: `${r.bad_accounts} line(s) point to an account that no longer exists.`, link: "/finance-daily" });
     const p = periods.find((x) => x.status === "closed" && x.start_date <= r.entry_date && x.end_date >= r.entry_date);
     if (p && p.closed_at && (createdAt.get(Number(r.id)) ?? 0) > Number(p.closed_at)) items.push({ label, detail: `Posted after period "${p.name}" was closed.`, link: "/finance-daily" });
@@ -109,13 +126,18 @@ async function checkCollectionsVsLedger(): Promise<CheckResult> {
   const items: CheckItem[] = [];
   const start = cfg.startDate && cfg.startDate > nairobiDate(Date.now() - 7 * 86400_000) ? cfg.startDate : nairobiDate(Date.now() - 7 * 86400_000);
   const fromMs = Date.parse(`${start}T00:00:00+03:00`);
-  const docs = await sql`SELECT d.doc_type, d.amount, d.payload_json, d.created_at FROM documents d
+  const docs = await sql`SELECT d.id, d.doc_type, d.amount, d.payload_json, d.created_at FROM documents d
     WHERE d.doc_type IN ('receipt','invoice') AND d.created_at >= ${fromMs} AND ${ORIGINAL_DOC("d")} AND ${NOT_SELF_POSTED("d")}` as any[];
+  // What the suspense entries already put right is taken out of the comparison.
+  const held = await sql`SELECT check_id, issue_key, amount, side FROM integrity_suspense WHERE check_id IN ('A1', 'A2') AND status IN ('open', 'cleared') AND fixed_at IS NULL` as any[];
+  const signed = (x: any) => (x.side === "credit" ? -1 : 1) * n(x.amount), offDoc = new Map<number, number>();
+  for (const x of held) if (x.check_id === "A1") offDoc.set(Number(x.issue_key.split(":")[1]), signed(x));
+  const extra = held.filter((x) => x.check_id === "A2").map((x) => Number(x.issue_key.split(":")[1])).filter(Boolean);
   const recv = new Map<string, number>();
-  for (const d of docs) { const a = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json }).amount; const k = moneyDay({ createdAt: Number(d.created_at), payloadJson: d.payload_json }); if (a > 0 && k >= start) { recv.set(k, (recv.get(k) ?? 0) + a); } }
+  for (const d of docs) { const a = receivedOn({ docType: d.doc_type, amount: n(d.amount), payloadJson: d.payload_json }).amount - (offDoc.get(Number(d.id)) ?? 0); const k = moneyDay({ createdAt: Number(d.created_at), payloadJson: d.payload_json }); if (a > 0 && k >= start) { recv.set(k, (recv.get(k) ?? 0) + a); } }
   const led = await sql`SELECT je.entry_date, SUM(l.debit) AS dr FROM journal_entries je JOIN journal_entry_lines l ON l.journal_entry_id = je.id
     JOIN bank_accounts b ON b.gl_account_id = l.account_id
-    WHERE je.source_module = 'receipts' AND je.status = 'posted' AND je.entry_date >= ${start} GROUP BY je.entry_date` as any[];
+    WHERE je.source_module = 'receipts' AND je.status = 'posted' AND je.entry_date >= ${start} AND ${extra.length ? sql`je.id NOT IN ${sql(extra)}` : sql`TRUE`} GROUP BY je.entry_date` as any[];
   const ledger = new Map(led.map((x) => [String(x.entry_date), n(x.dr)]));
   const days = new Set(Array.from(recv.keys()).concat(Array.from(ledger.keys())));
   for (const day of Array.from(days).sort()) {
@@ -138,6 +160,7 @@ async function checkDuplicateRefs(): Promise<CheckResult> {
     ["payment_vouchers", "Payment voucher", "id", null], ["rent_invoice_payments", "Rent payment", "id", null],
     ["wifi_vouchers", "Wi-Fi voucher", "id", null], ["water_sales", "Water sale", "id", null], ["water_bill_payments", "Metered water payment", "id", null], ["table_reservations", "Table reservation", "reservation_ref", "reservation_ref"],
     ["credit_refunds", "Credit note refund", "id", null], ["payroll_runs", "Salaries paid", "id", null], ["assets", "Asset sale", "id", null],
+    ["salary_advances", "Salary advance", "id", null], ["salary_advance_recoveries", "Salary advance paid back", "id", null],
   ];
   for (const [table, label, key, refCol] of T) {
     const rows = await sql.unsafe(`SELECT ${key} AS k${refCol ? `, ${refCol} AS bref` : ""}, payment_reference FROM ${table} WHERE COALESCE(payment_reference,'') <> ''`) as any[];
@@ -162,19 +185,25 @@ async function checkBookingBalances(): Promise<CheckResult> {
   // A refund after a credit note lowers what the booking shows as paid; the receipt keeps the amount received.
   const back = new Map((await sql`SELECT category, source_id, SUM(r.amount)::float8 AS amount FROM credit_refunds r
     WHERE r.document_id > COALESCE((SELECT MAX(d.id) FROM documents d WHERE d.category = r.category AND d.source_id = r.source_id AND d.doc_type IN ('receipt','invoice') AND ${ORIGINAL_DOC("d")}), 0) GROUP BY 1, 2` as any[]).map((r) => [`${r.category}:${r.source_id}`, n(r.amount)]));
-  const rooms = await sql`SELECT id, guest_name, total_amount, amount_paid, credited_amount, status FROM accommodation_bookings WHERE status <> 'cancelled'` as any[];
-  const events = await sql`SELECT id, client_name AS guest_name, total_amount, amount_paid, credited_amount, status FROM facility_bookings WHERE status <> 'cancelled'` as any[];
-  const seats = await sql`SELECT booking_ref, MIN(id) AS id, MIN(guest_name) AS guest_name, SUM(ticket_price) AS total_amount, SUM(amount_paid) AS amount_paid, SUM(credited_amount) AS credited_amount
+  const rooms = await sql`SELECT id, guest_name, total_amount, amount_paid, credited_amount, status, payment_method, created_at FROM accommodation_bookings WHERE status <> 'cancelled'` as any[];
+  const events = await sql`SELECT id, client_name AS guest_name, total_amount, amount_paid, credited_amount, status, payment_method, created_at FROM facility_bookings WHERE status <> 'cancelled'` as any[];
+  const seats = await sql`SELECT booking_ref, MIN(id) AS id, MIN(guest_name) AS guest_name, SUM(ticket_price) AS total_amount, SUM(amount_paid) AS amount_paid, SUM(credited_amount) AS credited_amount, MIN(payment_method) AS payment_method, MIN(created_at) AS created_at
     FROM movie_seat_bookings WHERE status <> 'cancelled' GROUP BY booking_ref` as any[];
+  const cfg = parseReceiptPosting((await storage.getSettings() as any).receiptPosting), startMs = Date.parse(`${cfg.startDate || "2000-01-01"}T00:00:00+03:00`);
+  const banks = new Map((await sql`SELECT id, gl_account_id FROM bank_accounts` as any[]).map((b) => [Number(b.id), Number(b.gl_account_id)]));
   const scan = (rows: any[], cat: string, what: string) => {
     for (const r of rows) {
+      // The bank follows how the booking says it was paid. A minus means the receipt shows more than the booking.
+      const gap = (diff: number): Issue => { const method = normalizeMethod(r.payment_method), bank = banks.get(Number(cfg.accounts[method])), key = `B6:${cat}:${r.id}:${diff.toFixed(2)}`;
+        const why = !cfg.enabled ? "Receipts to Finance is switched off in Settings." : Number(r.created_at) < startMs ? `the booking is from before Finance started on ${cfg.startDate}.` : !method ? "the booking doesn't say how it was paid." : !bank ? `no cash or bank account is chosen for ${method} in Settings, Receipts to Finance.` : undefined;
+        return why ? { key, why, amount: diff } : { key, lines: [{ accountId: bank!, amount: r2(diff) }] }; };
       const total = n(r.total_amount) - n(r.credited_amount), paid = n(r.amount_paid);
       const label = `${what} ${r.booking_ref ?? `#${r.id}`} · ${r.guest_name}`;
       if (paid < -0.01) items.push({ label, detail: `Amount paid is negative (${kes(paid)}).`, link: LINK[cat] });
       else if (paid > total + 0.5) items.push({ label, detail: `Paid ${kes(paid)} is more than the total ${kes(total)} — overpaid by ${kes(paid - total)}.`, link: LINK[cat] });
       const key = `${cat}:${r.id}`, docPaid = lastDoc.has(key) ? lastDoc.get(key)! - (back.get(key) ?? 0) : undefined;
-      if (paid > 0.5 && docPaid === undefined) items.push({ label, detail: `${kes(paid)} recorded as paid but no invoice or receipt was issued.`, link: LINK[cat] });
-      else if (docPaid !== undefined && Math.abs(docPaid - paid) > 0.5) items.push({ label, detail: `Booking shows ${kes(paid)} paid; its latest invoice/receipt shows ${kes(docPaid)}.`, link: LINK[cat] });
+      if (paid > 0.5 && docPaid === undefined) items.push({ label, detail: `${kes(paid)} recorded as paid but no invoice or receipt was issued.`, link: LINK[cat], issue: gap(paid) });
+      else if (docPaid !== undefined && Math.abs(docPaid - paid) > 0.5) items.push({ label, detail: `Booking shows ${kes(paid)} paid; its latest invoice/receipt shows ${kes(docPaid)}.`, link: LINK[cat], issue: gap(paid - docPaid) });
     }
   };
   scan(rooms, "accommodation", "Room booking"); scan(events, "facility", "Event"); scan(seats, "movie", "Movie booking");
@@ -238,31 +267,32 @@ async function checkPayroll(): Promise<CheckResult> {
   const items: CheckItem[] = [];
   const runs = await sql`SELECT * FROM payroll_runs WHERE status <> 'cancelled' ORDER BY id` as any[];
   const lines = await sql`SELECT l.*, s.name AS full_name FROM payroll_lines l LEFT JOIN staff s ON s.id = l.staff_id` as any[];
+  const code = new Map((await sql`SELECT code, id FROM chart_of_accounts WHERE code IN ('5000', '5010', '5020')` as any[]).map((a) => [String(a.code), Number(a.id)]));
   for (const run of runs) {
     const ls = lines.filter((l) => Number(l.payroll_run_id) === Number(run.id));
     const label = `Payroll ${run.run_number} (${run.period_month})`;
     for (const l of ls) {
-      const ded = n(l.paye_amount) + n(l.nssf_employee_amount) + n(l.shif_amount) + n(l.housing_levy_employee_amount);
-      if (Math.abs(n(l.total_deductions) - ded) > 1) items.push({ label, detail: `${l.full_name ?? `Staff ${l.staff_id}`}: deductions ${kes(n(l.total_deductions))} ≠ PAYE+NSSF+SHIF+AHL ${kes(ded)}.`, link: "/payroll" });
+      const ded = n(l.paye_amount) + n(l.nssf_employee_amount) + n(l.shif_amount) + n(l.housing_levy_employee_amount) + n(l.advance_recovered);
+      if (Math.abs(n(l.total_deductions) - ded) > 1) items.push({ label, detail: `${l.full_name ?? `Staff ${l.staff_id}`}: deductions ${kes(n(l.total_deductions))} ≠ PAYE, NSSF, SHIF, housing levy and advances ${kes(ded)}.`, link: "/payroll" });
       if (Math.abs(n(l.gross_pay) - n(l.total_deductions) - n(l.net_pay)) > 1) items.push({ label, detail: `${l.full_name ?? `Staff ${l.staff_id}`}: gross ${kes(n(l.gross_pay))} − deductions ${kes(n(l.total_deductions))} ≠ net ${kes(n(l.net_pay))}.`, link: "/payroll" });
       if (n(l.net_pay) < -0.01) items.push({ label, detail: `${l.full_name ?? `Staff ${l.staff_id}`}: negative net pay.`, link: "/payroll" });
     }
     const sum = (k: string) => ls.reduce((t, l) => t + n(l[k]), 0);
     if (Math.abs(sum("gross_pay") - n(run.total_gross)) > 1 || Math.abs(sum("net_pay") - n(run.total_net)) > 1) items.push({ label, detail: `Run totals (gross ${kes(n(run.total_gross))}, net ${kes(n(run.total_net))}) don't equal its lines (gross ${kes(sum("gross_pay"))}, net ${kes(sum("net_pay"))}).`, link: "/payroll" });
     if (run.status === "approved") {
-      if (!run.journal_entry_id) { items.push({ label, detail: "Approved but no payroll journal was posted.", link: "/payroll" }); continue; }
+      const cost: Issue = { key: `D13:${run.id}`, lines: [["5000", "gross_pay"], ["5010", "nssf_employer_amount"], ["5020", "housing_levy_employer_amount"]].map(([c, k]) => ({ accountId: code.get(c)!, amount: r2(sum(k)) })) };
+      if (!run.journal_entry_id) { items.push({ label, detail: "Approved but no payroll journal was posted.", link: "/payroll", issue: cost }); continue; }
       const je = (await sql`SELECT je.status, COALESCE(SUM(l.debit),0) AS dr, COALESCE(SUM(l.credit),0) AS cr FROM journal_entries je LEFT JOIN journal_entry_lines l ON l.journal_entry_id = je.id WHERE je.id = ${run.journal_entry_id} GROUP BY je.id` as any[])[0];
       const employer = sum("nssf_employer_amount") + sum("housing_levy_employer_amount");
-      if (!je) items.push({ label, detail: "Its payroll journal no longer exists.", link: "/finance-daily" });
-      else if (je.status !== "posted") items.push({ label, detail: "Its payroll journal has been cancelled while the run is still approved.", link: "/finance-daily" });
-      else if (Math.abs(n(je.dr) - (sum("gross_pay") + employer)) > 1) items.push({ label, detail: `Journal debits ${kes(n(je.dr))} ≠ gross + employer costs ${kes(sum("gross_pay") + employer)}.`, link: "/finance-daily" });
+      if (!je) items.push({ label, detail: "Its payroll journal no longer exists.", link: "/finance-daily", issue: cost });
+      else if (je.status !== "posted") items.push({ label, detail: "Its payroll journal has been cancelled while the run is still approved.", link: "/finance-daily", issue: cost });
+      else if (Math.abs(n(je.dr) - (sum("gross_pay") + employer)) > 1) items.push({ label, detail: `Journal debits ${kes(n(je.dr))} ≠ gross + employer costs ${kes(sum("gross_pay") + employer)}.`, link: "/finance-daily", issue: { key: `D13:${run.id}:${(sum("gross_pay") + employer - n(je.dr)).toFixed(2)}`, lines: [{ accountId: code.get("5000")!, amount: r2(sum("gross_pay") + employer - n(je.dr)) }] } });
     }
   }
   return result(D, "D13", "Payroll adds up and matches its journal", "On every line gross − deductions = net; run totals equal the lines; each approved run has a matching posted journal.", items, "fail", `${runs.length} payroll run${runs.length === 1 ? "" : "s"} checked.`, (k) => `${k} payroll problem${k === 1 ? "" : "s"}.`);
 }
 
-export async function runDailyChecks(ranBy: string): Promise<IntegrityRun> {
-  const defs: [string, string, string, () => Promise<CheckResult>][] = [
+const DAILY: [string, string, string, () => Promise<CheckResult>][] = [
     [A, "A1", "Receipts posted to Finance", checkReceiptsPosted],
     [A, "A2", "Receipt journals tie back", checkReceiptJournalsTieBack],
     [A, "A3", "Journals balance", checkJournalsBalance],
@@ -275,9 +305,23 @@ export async function runDailyChecks(ranBy: string): Promise<IntegrityRun> {
     [D, "D12", "Stock", checkStock],
     [D, "D13", "Payroll", checkPayroll],
   ];
-  const checks: CheckResult[] = [];
-  for (const [g, id, t, fn] of defs) checks.push(await guarded(g, id, t, fn));
-  return save({ kind: "daily", period: nairobiToday(), ranAt: Date.now(), ranBy, checks, fails: checks.filter((c) => c.status === "fail").length, warns: checks.filter((c) => c.status === "warn").length });
+/** Every daily check by name, so one that has never run can still be run on its own. */
+export const DAILY_CHECKS = DAILY.map(([group, id, title]) => ({ group, id, title }));
+const TAX_CHECKS = ["T1", "T2", "T3", "T4", "T5"];
+export const isCheck = (kind: "daily" | "tax", id: string) => (kind === "tax" ? TAX_CHECKS.includes(id) : DAILY.some((d) => d[1] === id));
+/** A check run on its own takes its place among the latest results of the others. */
+async function finish(kind: "daily" | "tax", period: string, ranBy: string, fresh: CheckResult[], only: string | undefined, order: string[], taxSummary?: TaxSummaryRow[]) {
+  const now = Date.now(), done = fresh.filter((c) => !only || c.id === only).map((c) => ({ ...c, ranAt: now, ranBy }));
+  const last = only ? await latestRun(kind, kind === "tax" ? period : undefined) : null;
+  const checks = [...(last?.checks ?? []).filter((c) => c.id !== only).map((c) => ({ ...c, ranAt: c.ranAt ?? last!.ranAt, ranBy: c.ranBy ?? last!.ranBy })), ...done].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  return save({ kind, period, ranAt: now, ranBy, checks, ...(taxSummary ? { taxSummary } : {}), fails: checks.filter((c) => c.status === "fail").length, warns: checks.filter((c) => c.status === "warn").length });
+}
+export function runDailyChecks(ranBy: string, only?: string): Promise<IntegrityRun> {
+  return alone(ranBy, async () => {
+    const checks: CheckResult[] = [];
+    for (const [g, id, t, fn] of DAILY) if (!only || id === only) checks.push(await guarded(g, id, t, fn));
+    return finish("daily", nairobiToday(), ranBy, checks, only, DAILY.map((d) => d[1]));
+  });
 }
 
 // ======================= Monthly tax check =======================
@@ -286,7 +330,7 @@ export function previousMonth(): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
-export async function runTaxCheck(month: string, ranBy: string): Promise<IntegrityRun> {
+export async function runTaxCheck(month: string, ranBy: string, only?: string): Promise<IntegrityRun> {
   const G = "Tax";
   const start = Date.parse(`${month}-01T00:00:00+03:00`);
   const [y, m] = month.split("-").map(Number);
@@ -365,14 +409,14 @@ export async function runTaxCheck(month: string, ranBy: string): Promise<Integri
   const taxSummary = Array.from(summary.values()).map((r) => ({ ...r, gross: r2(r.gross), base: r2(r.base), tax: r2(r.tax), creditGross: r2(r.creditGross), creditTax: r2(r.creditTax), netTax: r2(r.tax - r.creditTax) }))
     .sort((a, b) => a.taxName.localeCompare(b.taxName) || a.stream.localeCompare(b.stream));
   const sales = firstSale.size;
-  const checks = [
+  const checks = await Promise.all([
     result(G, "T1", "Tax arithmetic on every sale is correct", "Base + tax = total, and each tax line = base × its rate.", arith, "fail", `${sales} sale document${sales === 1 ? "" : "s"} checked.`, (k) => `${k} calculation error${k === 1 ? "" : "s"}.`),
     result(G, "T2", "Every sale has its tax recorded", "Each invoice/receipt stores the tax it was issued with. Older documents without one are counted at today's rates.", missing, "warn", "Every sale has a stored tax breakdown.", (k) => `${k} older document${k === 1 ? "" : "s"} without a stored breakdown.`),
     result(G, "T3", "Rates charged match Settings", "The taxes on each document are the ones Settings → Taxes applies to that stream today (including tax-free sales on a taxed stream).", rates, "warn", "All documents use the current rates.", (k) => `${k} document${k === 1 ? "" : "s"} at a different rate (fine if rates changed during the month).`),
     result(G, "T4", "Credit notes are valid and reverse their tax", "Each credit note links to an existing invoice/receipt and never exceeds it.", credits, "fail", "All credit notes are valid.", (k) => `${k} credit note problem${k === 1 ? "" : "s"}.`),
     result(G, "T5", "Invoices agree with the bookings they bill", "Booking totals changed after invoicing mean the declared tax may be wrong.", mismatch, "warn", "Every invoice still matches its booking.", (k) => `${k} booking${k === 1 ? "" : "s"} changed after invoicing.`),
-  ];
-  return save({ kind: "tax", period: month, ranAt: Date.now(), ranBy, checks, taxSummary, fails: checks.filter((c) => c.status === "fail").length, warns: checks.filter((c) => c.status === "warn").length });
+  ]);
+  return finish("tax", month, ranBy, checks, only, TAX_CHECKS, taxSummary);
 }
 
 // ======================= Storage & schedule =======================

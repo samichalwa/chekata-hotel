@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { ReverseDialog } from "@/components/reverse-dialog";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
@@ -484,6 +485,7 @@ export default function WaterSales() {
         </TabsContent>
 
         <TabsContent value="pricing" className="space-y-4 mt-4">
+          <WaitingChanges type="price_change" target="water,bucket" />
           <BulkRateCard />
           <div className="flex justify-end">
             <BucketPriceFormDialog trigger={<Button size="sm" data-testid="button-new-bucket-price"><Plus className="h-4 w-4 mr-1" /> Add bucket size</Button>} />

@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 // Metered water customers: monthly meter readings → monthly bills (m³), payments, statements.
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -763,6 +764,7 @@ function TariffsTab() {
   const bandText = (t: Tariff) => { let from = 0; return t.bands.map((b) => { const s = b.upTo === null ? (from === 0 ? `KES ${b.rate}/m³` : `above ${from} m³: KES ${b.rate}`) : `${from}–${b.upTo} m³: KES ${b.rate}`; from = b.upTo ?? from; return s; }).join(" · "); };
   return (
     <div className="space-y-4">
+      <WaitingChanges type="price_change" target="tariff" />
       <Card className="p-4 flex flex-wrap items-end gap-4">
         <div className="text-sm font-medium w-full sm:w-auto">Billing settings</div>
         <p className="text-sm text-muted-foreground" data-testid="text-water-due-rule">Bills are due on the 1st of the month after the reading month.</p>

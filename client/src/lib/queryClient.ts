@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { toast } from "@/hooks/use-toast";
 
 const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
 
@@ -37,6 +38,11 @@ export async function apiRequest(
   });
 
   await throwIfResNotOk(res);
+  // Part of the save (a price, or a supplier's bank details) is waiting for approval. Said after the page's own "saved" message.
+  if (res.headers.get("X-Held-Change")) setTimeout(() => {
+    void queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/changes") });
+    toast(url.includes("/suppliers") ? { title: "Bank details sent for approval", description: "The current details stay until they are approved." } : { title: "Price sent for approval", description: "The current price stays until it is approved." });
+  }, 300);
   return res;
 }
 

@@ -4,7 +4,7 @@ import {
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-} from "lucide-react";
+  HandCoins, Scale } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -100,6 +100,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Staff and leave", title: "Leave balances", url: "/leave/balances", icon: CalendarRange },
     { sub: "Staff and leave", title: "Temporary labour", url: "/temporary-labor-requisitions", icon: UserCog },
     { sub: "Payroll", title: "Payroll", url: "/payroll", icon: Landmark },
+    { sub: "Payroll", title: "Salary advances", url: "/payroll/advances", icon: HandCoins },
   ] },
   { label: "Maintenance & Assets", block: "Support services", icon: Wrench, items: [
     { sub: "Maintenance", title: "Job cards", url: "/maintenance", icon: Wrench, page: "Maintenance" },
@@ -148,8 +149,9 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Users and roles", title: "Permission matrix", url: "/access/matrix", icon: Table2 },
     { sub: "Users and roles", title: "User access", url: "/access/people", icon: KeyRound },
     { sub: "Users and roles", title: "Access log", url: "/access/log", icon: History },
-    { sub: "Controls", title: "Approval matrix", url: "/system-admin", icon: ShieldCheck, page: "System Administration" },
+    { sub: "Controls", title: "Approval matrix", url: "/system-admin", icon: ShieldCheck },
     { sub: "Controls", title: "Integrity checks", url: "/integrity", icon: ListChecks },
+    { sub: "Controls", title: "Integrity Suspense", url: "/integrity/suspense", icon: Scale },
     { sub: "Controls", title: "Message log", url: "/message-log", icon: MessagesSquare },
     { sub: "Set-up", title: "Automations", url: "/automations", icon: Workflow },
     { sub: "Set-up", title: "Settings", url: "/settings", icon: SettingsIcon },

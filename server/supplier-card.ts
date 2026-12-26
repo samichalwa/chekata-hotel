@@ -1,6 +1,8 @@
 // Suppliers: code, status, tax and bank details, default accounts, linked items, and a card with orders, bills and what is owed.
+import { categoryAccounts } from "./list-accounts";
+import { prepareChange } from "./changes";
 import { listCredits } from "./credits";
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
 import { MODULE_LABELS } from "@shared/schema";
 import { billable, billStatus, supplierPayable } from "@shared/bills";
 import { CARD_ROWS } from "@shared/item-card";
@@ -24,7 +26,7 @@ const moneyRight = () => needs("FIN013");
 const open = <T extends Record<string, any>>(s: T | undefined) => { if (!s) return s; const o: any = { ...s }; for (const [k] of BANK) delete o[k]; return o as T; };
 
 /** Creates (id 0) or changes a supplier. Only what is sent changes. */
-async function saveSupplier(req: Request, id: number) {
+async function saveSupplier(req: Request, res: Response, id: number) {
   const b = (req.body ?? {}) as Record<string, any>, row: Record<string, any> = {};
   const [cur] = id ? await sql`SELECT * FROM suppliers WHERE id = ${id}` as any[] : [];
   if (id && !cur) throw new ShopError("Supplier not found", 404);
@@ -64,7 +66,11 @@ async function saveSupplier(req: Request, id: number) {
 
   const sent = BANK.filter(([k]) => b[k] !== undefined), changed = sent.filter(([k, c]) => (str(b[k], 120) || null) !== (cur?.[c] ?? null));
   if (changed.length && !mayMoney(req)) throw new ShopError(moneyRight().needs, 403);
-  for (const [k, c] of changed) row[c] = str(b[k], 120) || null;
+  // On an existing supplier the new details wait for approval, and payments keep using the old ones.
+  const to = Object.fromEntries(changed.map(([k]) => [k, str(b[k], 120) || null])), from = Object.fromEntries(changed.map(([k, c]) => [k, cur?.[c] ?? null]));
+  const send = id && changed.length ? await prepareChange(req, { type: "supplier_payment_details", amount: 0, target: `supplier:${id}`, title: `Payment details of ${row.name ?? cur.name}`, page: "/purchasing/suppliers", payload: { supplierId: id, from, to },
+    lines: changed.map(([k, , l]) => ({ label: l[0].toUpperCase() + l.slice(1), from: from[k] ?? "none", to: to[k] ?? "none" })) }) : null;
+  if (!id) for (const [k, c] of changed) row[c] = to[k];
 
   let items: { itemId: number; sku: string | null }[] | null = null;
   if (Array.isArray(b.items)) {
@@ -90,8 +96,7 @@ async function saveSupplier(req: Request, id: number) {
     return sid;
   }) as number;
   const s = await storage.getSupplier(saved);
-  // A changed account number is the usual way a payment goes astray, so everyone who pays suppliers is told.
-  if (changed.length && id) void officeAlert("finance-daily", { category: "bill", title: `Bank details changed: ${s!.name}`, body: `${who(req)} changed the ${changed.map(([, , l]) => l).join(", ")}. Confirm with the supplier by phone before the next payment.`, linkPath: "/finance-daily/bills", page: "/finance-daily/bills" }, { base: baseUrl() });
+  if (send) res.setHeader("X-Held-Change", (await send()).number);
   return open(s);
 }
 
@@ -129,17 +134,18 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
 
 export function registerSupplierRoutes(app: Express) {
   const S = "/api/purchasing/suppliers", can = requireModule("purchasing"), idOf = (req: Request) => Number(req.params.id) || -1;
-  app.get(S, can, wrap(async (_req, res) => { res.json((await storage.listSuppliers()).map(open)); }));
+  // Orders start with the supplier's own accounts, or its category's.
+  app.get(S, can, wrap(async (_req, res) => { const by = await categoryAccounts(); res.json((await storage.listSuppliers()).map(open).map((s: any) => ({ ...s, expenseAccountId: s.expenseAccountId ?? by.get(s.category)?.expense ?? null, payableAccountId: s.payableAccountId ?? by.get(s.category)?.payable ?? null }))); }));
   app.get(`${S}/options`, can, wrap(async (_req, res) => {
     const [accounts, s, categories, items] = await Promise.all([storage.listChartOfAccounts(), billSettings(),
-      sql`SELECT i.code, i.label, i.active FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id WHERE l.list_key = 'supplier_category' ORDER BY i.sort_order, i.label`,
+      sql`SELECT i.code, i.label, i.active, i.expense_account_id AS "expenseId", i.payable_account_id AS "payableId" FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id WHERE l.list_key = 'supplier_category' ORDER BY i.sort_order, i.label`,
       sql`SELECT id, code, name FROM inventory_items WHERE active = 1 ORDER BY name`]);
     const slim = (a: any) => ({ id: a.id, code: a.code, name: a.name }), byCode = (a: any, b: any) => a.code.localeCompare(b.code);
     res.json({ categories, expense: accounts.filter((a) => billable(a, s.accounts)).sort(byCode).map(slim), payable: accounts.filter(supplierPayable).sort(byCode).map(slim), items });
   }));
   app.get(`${S}/:id/card`, can, wrap(async (req, res) => { res.json(await supplierCard(req, idOf(req))); }));
-  app.post(S, can, wrap(async (req, res) => { res.status(201).json(await saveSupplier(req, 0)); }));
-  app.patch(`${S}/:id`, can, wrap(async (req, res) => { res.json(await saveSupplier(req, idOf(req))); }));
+  app.post(S, can, wrap(async (req, res) => { res.status(201).json(await saveSupplier(req, res, 0)); }));
+  app.patch(`${S}/:id`, can, wrap(async (req, res) => { res.json(await saveSupplier(req, res, idOf(req))); }));
   app.delete(`${S}/:id`, can, wrap(async (req, res) => {
     const id = idOf(req), s = await storage.getSupplier(id);
     if (!s) throw new ShopError("Supplier not found", 404);

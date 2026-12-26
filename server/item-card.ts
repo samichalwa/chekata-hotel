@@ -16,7 +16,7 @@ import { canUseStore, storeRefusal } from "./store-access";
 
 const userOf = (req: Request) => (req as any).user;
 /** Could this user open the page these records come from? */
-export const mayRead = (req: Request, _module: "inventory" | "purchasing" | "internal-requisitions" | "shop" | "finance-daily" | "finance", path: string) =>
+export const mayRead = (req: Request, _module: "inventory" | "payroll" | "purchasing" | "internal-requisitions" | "shop" | "finance-daily" | "finance", path: string) =>
   holdsCodes(heldBy(userOf(req)), codesNeeded({ method: "GET", path }));
 
 export const needs = (code: string) => ({ needs: deniedMessage(code) });

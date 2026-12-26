@@ -214,7 +214,7 @@ async function saveBill(req: Request, id: number | null) {
       if (poId && !po) throw new ShopError("Purchase order not found.", 404);
       if (po && !["approved", "partially_received", "received"].includes(po.status)) throw new ShopError(`${po.po_number} is ${poPlain(po.status)}. Only an approved order can be billed.`, 409);
       const supplierId = po ? po.supplier_id : Number(raw.supplierId) || 0;
-      const [sup] = await tx`SELECT name, status, payable_account_id FROM suppliers WHERE id = ${supplierId}` as any[];
+      const [sup] = await tx`SELECT s.name, s.status, COALESCE(s.payable_account_id, c.payable_account_id) AS payable_account_id FROM suppliers s LEFT JOIN (SELECT i.code, i.payable_account_id FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id AND l.list_key = 'supplier_category') c ON c.code = s.category WHERE s.id = ${supplierId}` as any[];
       if (!sup) throw new ShopError("Choose the supplier.");
       // Goods already ordered can still be billed. A new bill with no order needs an active supplier.
       if (!po && sup.status !== "active" && old?.supplier_id !== supplierId) throw new ShopError(`${sup.name} is ${supplierStatus(sup.status).toLowerCase()}. A bill with no order needs an active supplier.`, 409);
@@ -316,7 +316,7 @@ export function registerBillRoutes(app: Express) {
   }));
   app.get(`${B}/options`, can, wrap(async (_req, res) => {
     const [suppliers, accounts, orders, settings] = await Promise.all([
-      sql`SELECT id, name, payment_terms AS "paymentTerms", expense_account_id AS "expenseAccountId" FROM suppliers WHERE active = 1 ORDER BY LOWER(name)`,
+      sql`SELECT s.id, s.name, s.payment_terms AS "paymentTerms", COALESCE(s.expense_account_id, c.expense_account_id) AS "expenseAccountId" FROM suppliers s LEFT JOIN (SELECT i.code, i.expense_account_id FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id AND l.list_key = 'supplier_category') c ON c.code = s.category WHERE s.active = 1 ORDER BY LOWER(s.name)`,
       sql`SELECT id, code, name, type, active, blocked, kind, control, direct_posting, is_system AS "isSystem" FROM chart_of_accounts WHERE active = 1 AND type IN ('expense', 'asset') ORDER BY type DESC, code`,
       sql`SELECT p.id, p.po_number AS number, p.supplier_id AS "supplierId", s.name AS supplier, p.status, p.type, p.total_amount AS total FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.status IN ('approved', 'partially_received', 'received')
         AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = p.id AND (CASE WHEN p.cancelled_at IS NULL THEN l.quantity ELSE l.quantity_received END) > 0.0001 + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status IN ('pending_review', 'pending_approval', 'approved')), 0)) ORDER BY p.id DESC LIMIT 200`,

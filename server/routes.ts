@@ -33,6 +33,10 @@ import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
 import { fnbStockAfterSave, registerFnbStockRoutes } from "./fnb-stock";
 import { registerExpenseRoutes } from "./expenses";
 import { creditAndSettle, registerSettlementRoutes } from "./settlements";
+import { holdPrices, holdSettingPrices, mustHaveRule, prepareChange, registerChangeRoutes, tellDeciders } from "./changes";
+import { registerAdvanceRoutes } from "./advances";
+import { registerSuspenseRoutes } from "./suspense";
+import { actor, may as mayDecideRule, mustDecide } from "./payables";
 import { registerReversalRoutes, approverInUse } from "./reversals";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -40,7 +44,9 @@ import { registerWaterDepositRoutes } from "./water-deposits";
 import { registerShpmsPublicRoutes, registerShpmsRoutes, shpmsWriteGuard } from "./shpms";
 import { registerMeterReadingRoutes, saveElectricityReadings } from "./meter-readings";
 import { postReceiptToFinance, receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
-import { runDailyChecks, runTaxCheck, latestRun, runHistory, previousMonth, integrityWorkbook } from "./integrity";
+import { ShopError, who, wrap } from "./shop";
+import { ACCOUNT_LISTS, listAccounts, prepareListAccounts } from "./list-accounts";
+import { DAILY_CHECKS, isCheck, runDailyChecks, runTaxCheck, latestRun, runHistory, previousMonth, integrityWorkbook } from "./integrity";
 import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefMessage, findReferenceUse } from "./payment-refs";
 import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
 import { registerPublicBookingRoutes, registerOnlineBookingStaffRoutes, hasPendingBillPayment } from "./public-booking";
@@ -109,7 +115,7 @@ import { firstName } from "@shared/names";
 const STAFF_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@thechekata\.com$/i;
 
 function handleZodError(res: any, err: any) {
-  res.status(400).json({ error: err?.message ?? "Invalid request" });
+  res.status(err?.status ?? 400).json({ error: err?.message ?? "Invalid request" });
 }
 
 /** Part-month pay uses the hire and leaving dates, so they must make sense. */
@@ -578,8 +584,10 @@ export async function registerRoutes(
   app.patch("/api/rooms/:id", requireModule("accommodation"), async (req, res) => {
     try {
       const data = insertRoomSchema.partial().parse(req.body);
-      const updated = await storage.updateRoom(Number(req.params.id), data);
+      const send = await holdPrices(req, res, "room", Number(req.params.id), data);
+      const updated = Object.keys(data).length ? await storage.updateRoom(Number(req.params.id), data) : await storage.getRoom(Number(req.params.id));
       if (!updated) return res.status(404).json({ error: "Room not found" });
+      await send();
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -819,8 +827,10 @@ export async function registerRoutes(
   app.patch("/api/facilities/:id", requireModule("facilities"), async (req, res) => {
     try {
       const data = insertFacilitySchema.partial().parse(req.body);
-      const updated = await storage.updateFacility(Number(req.params.id), data);
+      const send = await holdPrices(req, res, "facility", Number(req.params.id), data);
+      const updated = Object.keys(data).length ? await storage.updateFacility(Number(req.params.id), data) : await storage.getFacility(Number(req.params.id));
       if (!updated) return res.status(404).json({ error: "Facility not found" });
+      await send();
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -985,8 +995,10 @@ export async function registerRoutes(
         return res.status(403).json({ error: "Only an administrator can edit a completed show." });
       }
       const data = insertMovieShowSchema.partial().parse(req.body);
-      const updated = await storage.updateMovieShow(id, data);
+      const send = await holdPrices(req, res, "movie", id, data);
+      const updated = Object.keys(data).length ? await storage.updateMovieShow(id, data) : before;
       if (!updated) return res.status(404).json({ error: "Show not found" });
+      await send();
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -1716,7 +1728,10 @@ export async function registerRoutes(
       if (outside(data.loginLockMinutes, 1, 1440)) return res.status(400).json({ error: "Waiting time must be a whole number from 1 to 1440 minutes." });
       if (outside(data.onlineHoldHours, 0, 720)) return res.status(400).json({ error: "Booking hold must be a whole number from 0 to 720 hours." });
       if (outside(data.onlineMaxUnpaid, 0, 50)) return res.status(400).json({ error: "Unpaid bookings per phone number must be a whole number from 0 to 50." });
-      res.json(await storage.updateSettings(data));
+      const send = await holdSettingPrices(req, res, data);
+      const saved = Object.keys(data).length ? await storage.updateSettings(data) : await storage.getSettings();
+      await send();
+      res.json(saved);
     } catch (err) { handleZodError(res, err); }
   });
   // Any isAdmin user (deliberately NOT requireAdminUsername — see Phase 6
@@ -2003,12 +2018,12 @@ export async function registerRoutes(
   });
 
   // ---------- Bank Accounts ----------
-  // ---- Integrity checks (read-only reports; see server/integrity.ts) ----
+  // ---- Integrity checks (see server/integrity.ts; differences in money go to server/suspense.ts) ----
   app.get("/api/integrity/latest", requireModule("integrity"), async (req, res) => {
     try {
       const kind = req.query.kind === "tax" ? "tax" : "daily";
       const period = typeof req.query.period === "string" && req.query.period ? req.query.period : undefined;
-      res.json({ run: await latestRun(kind, period), history: await runHistory(kind), previousMonth: previousMonth() });
+      res.json({ run: await latestRun(kind, period), history: await runHistory(kind), previousMonth: previousMonth(), checks: kind === "daily" ? DAILY_CHECKS : [] });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.get("/api/integrity/runs/:id", requireModule("integrity"), async (req, res) => {
@@ -2019,12 +2034,14 @@ export async function registerRoutes(
   app.post("/api/integrity/run", requireModule("integrity"), async (req, res) => {
     try {
       const by = (req as any).user?.fullName ?? (req as any).user?.username ?? "staff";
+      const only = req.body?.check ? String(req.body.check) : undefined;
+      if (only && !isCheck(req.body?.kind === "tax" ? "tax" : "daily", only)) return res.status(400).json({ error: "Choose a check from the list." });
       if (req.body?.kind === "tax") {
         const month = String(req.body?.month ?? "");
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: "Choose a month (YYYY-MM)." });
-        return res.json(await runTaxCheck(month, by));
+        return res.json(await runTaxCheck(month, by, only));
       }
-      res.json(await runDailyChecks(by));
+      res.json(await runDailyChecks(by, only));
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.get("/api/integrity/runs/:id/excel", requireModule("integrity"), async (req, res) => {
@@ -2257,20 +2274,31 @@ export async function registerRoutes(
     if (!list) return res.status(404).json({ error: "Definition list not found" });
     res.json(await storage.listDefinitionListItems(list.id));
   });
+  app.get("/api/admin/definitions/:listKey/items/accounts", requireModule("system-admin"), wrap(async (req, res) => {
+    if (!ACCOUNT_LISTS.includes(String(req.params.listKey))) throw new ShopError("This list has no accounts.", 404);
+    res.json(await listAccounts(String(req.params.listKey)));
+  }));
   app.post("/api/admin/definitions/:listKey/items", requireModule("system-admin"), async (req, res) => {
     try {
       const list = await storage.getDefinitionListByKey(String(req.params.listKey));
       if (!list) return res.status(404).json({ error: "Definition list not found" });
       const data = insertDefinitionListItemSchema.omit({ listId: true }).parse(req.body);
-      res.status(201).json(await storage.createDefinitionListItem({ ...data, listId: list.id }));
+      if ((await storage.listDefinitionListItems(list.id)).some((i) => i.code.toLowerCase() === data.code.trim().toLowerCase())) return res.status(409).json({ error: `Code ${data.code} is already in this list.` });
+      const link = await prepareListAccounts(list.listKey, null, req.body, who(req)), made = await storage.createDefinitionListItem({ ...data, listId: list.id });
+      await link(made.code);
+      res.status(201).json(made);
     } catch (err) { handleZodError(res, err); }
   });
   app.patch("/api/admin/definitions/items/:id", requireModule("system-admin"), async (req, res) => {
     try {
       if (!(await inList(req))) return res.status(404).json({ error: "Definition item not found" });
-      const data = insertDefinitionListItemSchema.partial().parse(req.body);
+      const data = insertDefinitionListItemSchema.omit({ listId: true, code: true }).partial().parse(req.body);
+      const [cur] = await sql`SELECT i.code, l.list_key FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id WHERE i.id = ${Number(req.params.id)}` as any[];
+      if (!cur) return res.status(404).json({ error: "Definition item not found" });
+      const link = await prepareListAccounts(cur.list_key, cur.code, req.body, who(req));
       const updated = await storage.updateDefinitionListItem(Number(req.params.id), data);
       if (!updated) return res.status(404).json({ error: "Definition item not found" });
+      await link(cur.code);
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -2346,9 +2374,17 @@ export async function registerRoutes(
       if (!itemId || !storeId || (direction !== "in" && direction !== "out") || !quantity || quantity <= 0) {
         return res.status(400).json({ error: "itemId, storeId, direction (in/out), and a positive quantity are required" });
       }
-      const entry = await storage.createStockAdjustment({ itemId, storeId, direction, quantity, notes, createdBy: user.fullName ?? user.username });
-      res.status(201).json(entry);
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to record stock adjustment" }); }
+      const item = (await storage.listInventoryItems()).find((i) => i.id === Number(itemId)), store = (await storage.listStores()).find((x) => x.id === Number(storeId));
+      if (!item || !store) return res.status(400).json({ error: "Choose the item and the store." });
+      const [{ b }] = await sql`SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END), 0)::float8 AS b FROM stock_ledger WHERE item_id = ${item.id} AND store_id = ${store.id}` as any[];
+      if (direction === "out" && quantity > Number(b) + 0.0001) return res.status(400).json({ error: `Cannot adjust out ${quantity}. Only ${b} in stock.` });
+      const value = Math.round(quantity * (Number(item.lastUnitCost) || 0) * 100) / 100, unit = item.unitOfMeasure;
+      if (value && !item.glAssetAccountId) return res.status(400).json({ error: `${item.name} has no stock account. Choose one under GL mapping on its item card.` });
+      const send = await prepareChange(req, { type: "stock_adjustment", amount: value, target: `stock:${item.id}:${store.id}`, title: `${item.name}, ${quantity} ${unit} ${direction} at ${store.name}`, page: "/inventory/adjustment",
+        payload: { itemId: item.id, storeId: store.id, direction, quantity: Number(quantity), notes: notes ?? "" },
+        lines: [{ label: "In stock", from: `${b} ${unit}`, to: `${Math.round((Number(b) + (direction === "in" ? 1 : -1) * quantity) * 10000) / 10000} ${unit}` }, { label: "Value", to: `KES ${value.toLocaleString("en-KE")}` }, ...(notes ? [{ label: "Reason", to: notes }] : [])] });
+      res.status(201).json({ ...(await send()), value });
+    } catch (err: any) { res.status(err?.status ?? 400).json({ error: err?.message ?? "Failed to record stock adjustment" }); }
   });
 
   // ---------- Purchasing: Suppliers (master data) ----------
@@ -2872,8 +2908,10 @@ export async function registerRoutes(
         const other = (await storage.listTenancyLeases()).find((l) => l.id !== lease.id && l.shopId === (data.shopId ?? lease.shopId) && l.status === "active");
         if (other) return res.status(409).json({ error: "This shop already has an active lease. End it first." });
       }
-      const updated = await storage.updateTenancyLease(Number(req.params.id), data);
+      const send = await holdPrices(req, res, "lease", Number(req.params.id), data);
+      const updated = Object.keys(data).length ? await storage.updateTenancyLease(Number(req.params.id), data) : lease;
       if (!updated) return res.status(404).json({ error: "Lease not found" });
+      await send();
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -3321,8 +3359,16 @@ export async function registerRoutes(
     res.json({ payePersonalRelief: updated.payePersonalRelief });
   });
 
-  app.get("/api/payroll/runs", requireModule("payroll"), async (_req, res) => {
-    res.json(await storage.listPayrollRuns());
+  // Each draft says which step it is at under the Approval Matrix, and whether this person can take it.
+  const runStep = async (req: Request, run: { totalGross: number; status: string; createdBy: string; reviewedBy?: string | null }) => {
+    if (run.status !== "draft") return { step: null, canDecide: false, needsRule: false };
+    const rule = await storage.resolveApprovalRuleByAmount("payroll", run.totalGross), u = actor(req);
+    const step = rule && !run.reviewedBy && (rule.reviewerUserId != null || !!rule.reviewerPosition?.trim()) ? "review" : "approve";
+    const own = u.isAdmin ? false : await storage.assertNotOwnRequest(u, run.createdBy).then(() => false, () => true);
+    return { step, needsRule: !rule, canDecide: !!rule && !own && await mayDecideRule(rule.id, step === "review" ? "pending_review" : "pending_approval", u) };
+  };
+  app.get("/api/payroll/runs", requireModule("payroll"), async (req, res) => {
+    res.json(await Promise.all((await storage.listPayrollRuns()).map(async (r) => ({ ...r, ...(await runStep(req, r)) }))));
   });
   app.post("/api/payroll/runs", requireModule("payroll"), async (req, res) => {
     try {
@@ -3330,6 +3376,8 @@ export async function registerRoutes(
       if (!periodMonth || !periodStart || !periodEnd) return res.status(400).json({ error: "periodMonth, periodStart and periodEnd are required." });
       const createdBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
       const run = await storage.createPayrollRun(periodMonth, periodStart, periodEnd, createdBy);
+      const rule = await storage.resolveApprovalRuleByAmount("payroll", run.totalGross), review = rule && (rule.reviewerUserId != null || rule.reviewerPosition?.trim());
+      void tellDeciders(rule, review ? "review" : "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, prepared by ${createdBy}.`);
       res.status(201).json(run);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to create payroll run" }); }
   });
@@ -3344,14 +3392,32 @@ export async function registerRoutes(
   app.post("/api/payroll/runs/:id/approve", requireModule("payroll"), async (req, res) => {
     try {
       const approvedBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
-      const run = await storage.approvePayrollRun(Number(req.params.id), approvedBy);
+      const draft = await storage.getPayrollRun(Number(req.params.id));
+      if (!draft) return res.status(404).json({ error: "Payroll run not found" });
+      const rule = await mustHaveRule("payroll", draft.totalGross);
+      if (draft.status === "draft" && !(draft as any).reviewedBy && (rule.reviewerUserId != null || rule.reviewerPosition?.trim())) return res.status(409).json({ error: "This pay run must be reviewed first." });
+      await mustDecide(rule.id, "pending_approval", actor(req), "approve this pay run", draft.createdBy);
+      const run = await storage.approvePayrollRun(draft.id, approvedBy);
       void officeAlert("payroll", { category: "payment", title: `Salaries to pay: ${run.runNumber}`, body: `${run.periodMonth} was approved by ${approvedBy}. Pay the staff, then record it with Pay salaries.`, linkPath: "/payroll" });
       const settings = await storage.getSettings();
       // Fire-and-forget-ish: we await it so the response reflects real send status, but a slow
       // email provider never blocks the ledger posting above, which has already committed.
       const payslipEmailSummary = await emailPayslipsForRun(storage, settings, run);
       res.json({ ...run, payslipEmailSummary });
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to approve payroll run" }); }
+    } catch (err: any) { res.status(err?.status ?? 400).json({ error: err?.message ?? "Failed to approve payroll run" }); }
+  });
+  app.post("/api/payroll/runs/:id/review", requireModule("payroll"), async (req, res) => {
+    try {
+      const run = await storage.getPayrollRun(Number(req.params.id)), by = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
+      if (!run) return res.status(404).json({ error: "Payroll run not found" });
+      if (run.status !== "draft" || (run as any).reviewedBy) return res.status(409).json({ error: "This pay run is not waiting for review." });
+      const rule = await mustHaveRule("payroll", run.totalGross);
+      if (rule.reviewerUserId == null && !rule.reviewerPosition?.trim()) return res.status(409).json({ error: "This pay run needs no review. It can be approved." });
+      await mustDecide(rule.id, "pending_review", actor(req), "review this pay run", run.createdBy);
+      await sql`UPDATE payroll_runs SET reviewed_by = ${by}, reviewed_at = ${Date.now()} WHERE id = ${run.id} AND status = 'draft'`;
+      void tellDeciders(rule, "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, reviewed by ${by}.`);
+      res.json(await storage.getPayrollRun(run.id));
+    } catch (err: any) { res.status(err?.status ?? 400).json({ error: err?.message ?? "Failed to review payroll run" }); }
   });
   app.post("/api/payroll/runs/:id/cancel", requireModule("payroll"), async (req, res) => {
     try {
@@ -3397,6 +3463,7 @@ export async function registerRoutes(
         nssfEmployeeAmount: line.nssfEmployeeAmount,
         shifAmount: line.shifAmount,
         housingLevyEmployeeAmount: line.housingLevyEmployeeAmount,
+        advanceRecovered: line.advanceRecovered,
         totalDeductions: line.totalDeductions,
         netPay: line.netPay,
         nssfEmployerAmount: line.nssfEmployerAmount,
@@ -3564,8 +3631,8 @@ export async function registerRoutes(
     try {
       const schema = z.object({ waterRatePerLitre: z.coerce.number().min(0, "Rate can't be negative") });
       const { waterRatePerLitre } = schema.parse(req.body);
-      await storage.updateSettings({ waterRatePerLitre });
-      res.json({ waterRatePerLitre });
+      await (await holdPrices(req, res, "water", 1, { waterRatePerLitre }))();
+      res.json({ waterRatePerLitre: (await storage.getSettings()).waterRatePerLitre });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -3581,8 +3648,10 @@ export async function registerRoutes(
   app.patch("/api/water-sales/bucket-prices/:id", requireModule("water-sales"), async (req, res) => {
     try {
       const data = insertWaterBucketPriceSchema.partial().parse(req.body);
-      const updated = await storage.updateWaterBucketPrice(Number(req.params.id), data);
+      const id = Number(req.params.id), send = await holdPrices(req, res, "bucket", id, data);
+      const updated = Object.keys(data).length ? await storage.updateWaterBucketPrice(id, data) : (await storage.listWaterBucketPrices()).find((b) => b.id === id);
       if (!updated) return res.status(404).json({ error: "Bucket price not found" });
+      await send();
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
@@ -3675,6 +3744,9 @@ export async function registerRoutes(
   registerExpenseRoutes(app);
   registerReversalRoutes(app);
   registerSettlementRoutes(app);
+  registerChangeRoutes(app);
+  registerAdvanceRoutes(app);
+  registerSuspenseRoutes(app);
   registerMenuRoutes(app);
   registerWaterDepositRoutes(app);
   registerMeterReadingRoutes(app);

@@ -137,6 +137,7 @@ const REGISTER: Entry[] = [
   ["HRM009", "STAFF", "Leave balances", "/leave/balances", [["HRM010", "Change leave balances"]]],
   ["HRM011", "STAFF", "Temporary labour", "/temporary-labor-requisitions", [["HRM012", "Create, submit or cancel a labour request"], ["HRM013", "Review, approve or reject a labour request"]]],
   ["HRM014", "PAYRL", "Payroll", "/payroll", [["HRM015", "Create or cancel a pay run"], ["HRM016", "Approve a pay run"], ["HRM017", "Change statutory rates"], ["HRM018", "Pay salaries"]]],
+  ["HRM019", "PAYRL", "Salary advances", "/payroll/advances", [["HRM020", "Request a salary advance"], ["HRM021", "Pay, recover or undo a salary advance"]]],
   ["MNT001", "MAINT", "Job cards", "/maintenance", [["MNT002", "Report a fault"], ["MNT003", "Update a job card"], ["MNT004", "Close a job card"], ["MNT005", "Delete a job card"]]],
   ["MNT006", "MAINT", "Planned maintenance", "/maintenance/planned", [["MNT007", "Add, change or delete a plan"]]],
   ["MNT008", "MAINT", "Permits & expiry", "/expiry", [["MNT009", "Add, change or delete a permit"]]],
@@ -183,6 +184,7 @@ const REGISTER: Entry[] = [
   ["SYS016", "SYSAD", "Automations", "/automations", [["SYS017", "Change automations"]]],
   ["SYS018", "SYSAD", "Settings", "/settings", [["SYS019", "Change settings"], ["SYS020", "Send the daily report"]]],
   ["SYS021", "SYSAD", "Test and Live", "/system-admin/environment", [["SYS022", "Copy Live to Test"]]],
+  ["SYS023", "SYSAD", "Integrity Suspense", "/integrity/suspense", [["SYS024", "Correct or reverse suspense entries"]]],
 ];
 
 export type ScreenCode = { code: string; area: AreaCode; name: string; url: string | null };

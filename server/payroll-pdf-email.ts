@@ -52,6 +52,7 @@ export async function emailPayslipForLine(
       nssfEmployeeAmount: line.nssfEmployeeAmount,
       shifAmount: line.shifAmount,
       housingLevyEmployeeAmount: line.housingLevyEmployeeAmount,
+      advanceRecovered: line.advanceRecovered,
       totalDeductions: line.totalDeductions,
       netPay: line.netPay,
       nssfEmployerAmount: line.nssfEmployerAmount,

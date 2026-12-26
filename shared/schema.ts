@@ -524,6 +524,8 @@ export const payrollRuns = pgTable("payroll_runs", {
   createdBy: text("created_by").notNull(),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   // Net pay leaving the bank, recorded with Pay salaries.
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: bigint("reviewed_at", { mode: "number" }),
   paidOn: text("paid_on"),
   paidBy: text("paid_by"),
   paidMethod: text("paid_method"),
@@ -548,6 +550,7 @@ export const payrollLines = pgTable("payroll_lines", {
   shifAmount: real("shif_amount").notNull().default(0),
   housingLevyEmployeeAmount: real("housing_levy_employee_amount").notNull().default(0),
   housingLevyEmployerAmount: real("housing_levy_employer_amount").notNull().default(0),
+  advanceRecovered: real("advance_recovered").notNull().default(0),
   totalDeductions: real("total_deductions").notNull().default(0),
   netPay: real("net_pay").notNull().default(0),
   bankName: text("bank_name"),
@@ -828,7 +831,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
 ];
 
 // Document types the Approval Matrix can route. Grows in later phases
-export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition"] as const;
+export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition", "payroll", "salary_advance", "stock_adjustment", "price_change", "supplier_payment_details"] as const;
 export type ApprovalDocumentType = typeof APPROVAL_DOCUMENT_TYPES[number];
 export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   payment_voucher: "Payment Voucher",
@@ -838,6 +841,11 @@ export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string>
   internal_requisition: "Internal Requisition",
   leave_request: "Leave Request",
   temporary_labor_requisition: "Temporary Labor Requisition",
+  payroll: "Payroll",
+  salary_advance: "Salary Advance",
+  stock_adjustment: "Stock Adjustment",
+  price_change: "Service Price Change",
+  supplier_payment_details: "Supplier Payment Details",
 };
 // Document types that route by KES amount band (minAmount/maxAmount on the
 // rule). internal_requisition is the one exception — it has no monetary
@@ -1100,6 +1108,9 @@ export const definitionListItems = pgTable("definition_list_items", {
   listId: integer("list_id").notNull(),
   code: text("code").notNull(), // stable value stored in records/uploads, e.g. "present", "night"
   label: text("label").notNull(), // display label, e.g. "Present", "Night Shift"
+  description: text("description"),
+  expenseAccountId: integer("expense_account_id"), // supplier categories: used when the supplier has no account of its own
+  payableAccountId: integer("payable_account_id"),
   sortOrder: integer("sort_order").notNull().default(0),
   active: integer("active").notNull().default(1),
 });

@@ -11,6 +11,7 @@ export const SIGNED_IN = new Set(`
 GET rooms|GET definitions/:listKey/items|GET documents/latest/:category/:sourceId|GET shop/store-access
 GET director/summary|GET director/daily-report/pdf|GET director/daily-report/data
 GET notifications|POST access/request|POST notifications/read|POST notifications/delete|DELETE notifications/read|DELETE notifications/:id
+GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
 /** Settings stay with the account named "admin", on top of the code. */
@@ -114,6 +115,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST temporary-labor-requisitions": "HRM012", "PATCH temporary-labor-requisitions/:id": "HRM012", "POST temporary-labor-requisitions/:id/submit": "HRM012", "POST temporary-labor-requisitions/:id/cancel": "HRM012",
   "POST temporary-labor-requisitions/:id/review": "HRM013", "POST temporary-labor-requisitions/:id/approve": "HRM013", "POST temporary-labor-requisitions/:id/reject": "HRM013",
   "POST payroll/runs": "HRM015", "POST payroll/runs/:id/cancel": "HRM015", "POST payroll/runs/:id/approve": "HRM016", "POST payroll/runs/:id/pay": "HRM018", "POST payroll/runs/:id/undo-payment": "HRM018",
+  "POST payroll/runs/:id/review": "HRM016", "POST payroll/advances": "HRM020", "POST payroll/advances/:id/pay": "HRM021", "POST payroll/advances/:id/repay": "HRM021", "POST payroll/advances/:id/undo": "HRM021",
   "PATCH payroll/statutory-rates/:id": "HRM017", "POST payroll/paye-bands": "HRM017", "PATCH payroll/paye-bands/:id": "HRM017", "DELETE payroll/paye-bands/:id": "HRM017", "PATCH payroll/personal-relief": "HRM017",
   // Maintenance and assets
   "POST maintenance-issues": "MNT002", "PATCH maintenance-issues/:id": by("status", "MNT003", { closed: "MNT004" }), "DELETE maintenance-issues/:id": "MNT005",
@@ -127,7 +129,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST admin/definitions": "DEF008", "PATCH admin/definitions/:id": "DEF008", "DELETE admin/definitions/:id": "DEF008", "POST admin/definitions/:listKey/items": "DEF008", "PATCH admin/definitions/items/:id": "DEF008", "DELETE admin/definitions/items/:id": "DEF008",
   "POST users": "SYS002", "PATCH users/:id": "SYS002", "DELETE users/:id": "SYS003",
   "POST admin/approval-matrix": "SYS012", "PATCH admin/approval-matrix/:id": "SYS012", "DELETE admin/approval-matrix/:id": "SYS012",
-  "POST integrity/run": "SYS014", "PUT automations": "SYS017", "POST settings/copy-live-to-test": "SYS022", "POST director/daily-report/send": "SYS020",
+  "POST integrity/run": "SYS014", "POST integrity/suspense/:id/clear": "SYS024", "POST integrity/suspense/:id/reverse": "SYS024", "PUT automations": "SYS017", "POST settings/copy-live-to-test": "SYS022", "POST director/daily-report/send": "SYS020",
   "PUT settings": "SYS019", "POST settings/test-email": "SYS019", "POST settings/test-sms": "SYS019",
   "PUT finance/supplier-bills/settings": "SYS019", "PATCH meter-reader/settings": "SYS019", "POST meter-reader/run-auto-billing": "SYS019", "PATCH water-billing/deposit-accounts": "SYS019",
 };
@@ -143,13 +145,14 @@ const READS: Record<string, string> = {
   "access/log": "SYS010",
   "admin/definitions": "SYS011|DEF007",
   "admin/definitions/:listKey/items": "SYS011|DEF007",
+  "admin/definitions/:listKey/items/accounts": "SYS011|DEF007",
   "admin/people": "SYS011",
   "asset-categories": "RPT009|AST001",
   "assets": "RPT009|AST001",
   "assets/:id": "AST001",
   "assets/:id/book-value": "AST001",
   "assets/:id/depreciation-schedule": "AST001",
-  "money-accounts": "ACC007|EVT005|EVT011|FNB006|WAT004|WAT010|HRM018|AST004",
+  "money-accounts": "ACC007|EVT005|EVT011|FNB006|WAT004|WAT010|HRM018|HRM021|AST004",
   "assets/:id/maintenance": "AST001|MNT001+MNT006",
   "assets/gl-accounts": "AST001",
   "assets/maintenance-counts": "AST001|MNT001+MNT006",
@@ -228,6 +231,10 @@ const READS: Record<string, string> = {
   "integrity/latest": "SYS013",
   "integrity/runs/:id": "SYS013",
   "integrity/runs/:id/excel": "SYS013",
+  "integrity/suspense": "SYS023",
+  "integrity/suspense/accounts": "SYS024",
+  "integrity/suspense/excel": "SYS023",
+  "integrity/suspense/:id/journals": "SYS024",
   "internal-requisitions": "REQ007|REQ001",
   "internal-requisitions/available": "REQ001",
   "internal-requisitions/:id/lines": "REQ001",
@@ -269,6 +276,8 @@ const READS: Record<string, string> = {
   "online-payments/pending-count": "GEN004",
   "orders": "FNB001|RPT004|RPT001",
   "orders/:orderId/items": "FNB001",
+  "payroll/advances": "HRM019",
+  "payroll/advances/staff": "HRM020",
   "payroll/lines/:id/payslip-pdf": "HRM014",
   "payroll/paye-bands": "HRM014",
   "payroll/personal-relief": "HRM014",

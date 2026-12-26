@@ -6,8 +6,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, ShieldCheck, ListChecks, ChevronDown, ChevronRight, FlaskConical, Loader2 } from "lucide-react";
-import { PageHeader, StatCard } from "@/components/stat-card";
+import { Plus, Pencil, Trash2, ChevronDown, ChevronRight, FlaskConical, Loader2 } from "lucide-react";
+import { PageHeader } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -63,8 +62,8 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
       const categoryRouted = CATEGORY_ROUTED_DOC_TYPES.includes(values.documentType);
       const payload = {
         ...values,
-        minAmount: categoryRouted ? 0 : values.minAmount,
-        maxAmount: categoryRouted ? null : (values.maxAmount === "" ? null : Number(values.maxAmount)),
+        minAmount: categoryRouted || values.documentType === "supplier_payment_details" ? 0 : values.minAmount,
+        maxAmount: categoryRouted || values.documentType === "supplier_payment_details" ? null : (values.maxAmount === "" ? null : Number(values.maxAmount)),
         itemCategory: categoryRouted ? ((values.itemCategory ?? "").trim() === "" ? null : values.itemCategory!.trim()) : null,
         reviewerUserId: values.reviewerUserId === "" ? null : Number(values.reviewerUserId),
       };
@@ -113,7 +112,7 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
                   <FormMessage />
                 </FormItem>
               )} />
-            ) : (
+            ) : docType === "supplier_payment_details" ? null : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField control={form.control} name="minAmount" render={({ field }) => (
                   <FormItem><FormLabel>{isDayBanded ? "Min days" : "Min amount (KES)"}</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-rule-min" /></FormControl><FormMessage /></FormItem>
@@ -197,6 +196,7 @@ function ApprovalMatrixTab() {
                   <TableCell className="text-right tabular-nums">
                     {r.documentType === "internal_requisition"
                       ? (r.itemCategory ? r.itemCategory : "Any category")
+                      : r.documentType === "supplier_payment_details" ? "Any change"
                       : r.documentType === "leave_request"
                         ? `${r.minAmount} – ${r.maxAmount != null ? r.maxAmount : "∞"} days`
                         : `${formatKES(r.minAmount)} – ${r.maxAmount != null ? formatKES(r.maxAmount) : "∞"}`}
@@ -601,31 +601,19 @@ function EnvironmentTab() {
   );
 }
 
-// ================= Page =================
+// ================= Pages: each has its own menu entry =================
+const PAGES: Record<string, [string, () => JSX.Element]> = {
+  approval: ["Approval matrix", ApprovalMatrixTab],
+  definitions: ["All lookup lists", DefinitionsTab],
+  environment: ["Test and Live", EnvironmentTab],
+};
 export default function SystemAdmin() {
-  const [pageTab, setPageTab] = usePageTab("/system-admin", "approval");
-  const { data: rules = [] } = useQuery<ApprovalMatrixRule[]>({ queryKey: ["/api/admin/approval-matrix"] });
-  const { data: lists = [] } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
-
+  const [page] = usePageTab("/system-admin", "approval");
+  const [title, Page] = PAGES[page] ?? PAGES.approval;
   return (
-  <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="System Administration" description="Approval matrix and admin-editable option lists used across every module." />
-
-      <div className="grid grid-cols-2 gap-3 sm:gap-4">
-        <StatCard label="Approval rules" value={String(rules.length)} icon={ShieldCheck} testId="stat-approval-rules" />
-        <StatCard label="Definition lists" value={String(lists.length)} icon={ListChecks} accent="success" testId="stat-definition-lists" />
-      </div>
-
-      <Tabs page value={pageTab} onValueChange={setPageTab}>
-        <TabsList>
-          <TabsTrigger value="approval" data-testid="tab-approval-matrix">Approval Matrix</TabsTrigger>
-          <TabsTrigger value="definitions" data-testid="tab-definitions">Definitions</TabsTrigger>
-          <TabsTrigger value="environment" data-testid="tab-environment"><FlaskConical className="h-4 w-4 mr-1" /> Test/Live</TabsTrigger>
-        </TabsList>
-        <TabsContent value="approval" className="mt-4"><ApprovalMatrixTab /></TabsContent>
-        <TabsContent value="definitions" className="mt-4"><DefinitionsTab /></TabsContent>
-        <TabsContent value="environment" className="mt-4"><EnvironmentTab /></TabsContent>
-      </Tabs>
+    <div className="p-4 sm:p-6 space-y-6 w-full">
+      <PageHeader title={title} />
+      <Page />
     </div>
   );
 }

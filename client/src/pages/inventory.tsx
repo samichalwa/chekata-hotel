@@ -1,3 +1,4 @@
+import { WaitingChanges, refreshChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useContext, useMemo, useState } from "react";
@@ -361,14 +362,13 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
     defaultValues: { itemId: items[0]?.id ?? 0, storeId: stores[0]?.id ?? 0, direction: "in", quantity: 0, notes: "" },
   });
   const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof adjustmentFormSchema>) => (await apiRequest("POST", "/api/inventory/stock-adjustments", values)).json() as Promise<{ value: number }>,
-    onSuccess: ({ value }) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-ledger"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-balances"] });
-      toast({ title: "Stock adjustment recorded", description: value ? `${money(value)} posted to the accounts.` : "The item has no unit cost, so nothing was posted to the accounts." });
+    mutationFn: async (values: z.infer<typeof adjustmentFormSchema>) => (await apiRequest("POST", "/api/inventory/stock-adjustments", values)).json(),
+    onSuccess: () => {
+      void refreshChanges();
+      toast({ title: "Stock adjustment sent for approval", description: "The stock changes once it is approved." });
       setOpen(false); form.reset();
     },
-    onError: (err: Error) => toast({ title: "Couldn't record adjustment", description: extractErrorMessage(err.message), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Couldn't send adjustment", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const chosen = items.find((i) => i.id === form.watch("itemId")), out = form.watch("direction") === "out", worth = Math.round((form.watch("quantity") || 0) * (chosen?.lastUnitCost ?? 0) * 100) / 100;
   return (
@@ -422,7 +422,7 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
             {chosen && <p className="rounded-md bg-muted px-3 py-2 text-sm" data-testid="text-adjustment-value">{!chosen.lastUnitCost ? "This item has no unit cost, so only the quantity changes." : worth ? <>Stock value goes {out ? "down" : "up"} by <b>{money(worth)}</b>, posted to 5230 Stock Adjustment Gain/Loss as a {out ? "loss" : "gain"}.</> : `Valued at ${money(chosen.lastUnitCost)} per ${chosen.unitOfMeasure}.`}</p>}
             <DialogFooter>
               <Button type="submit" disabled={mutation.isPending} data-testid="button-save-adjustment">
-                {mutation.isPending ? "Saving..." : "Record adjustment"}
+                {mutation.isPending ? "Saving..." : "Send for approval"}
               </Button>
             </DialogFooter>
           </form>
@@ -438,11 +438,12 @@ function StockAdjustmentTab({ canAdjust }: { canAdjust: boolean }) {
   return (
     <Card className="p-6 space-y-4">
       <p className="text-sm text-muted-foreground max-w-2xl">
-        Manually correct stock counts (e.g. after a physical count, breakage, or spoilage). Every adjustment is recorded in the stock ledger and the accounts with your name attached.
+        Manually correct stock counts (e.g. after a physical count, breakage, or spoilage). Each one is approved first, then recorded in the stock ledger and the accounts with your name attached.
       </p>
       {canAdjust ? (
         <StockAdjustmentDialog items={items} stores={stores} />
       ) : null}
+      <WaitingChanges type="stock_adjustment" past />
     </Card>
   );
 }

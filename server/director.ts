@@ -131,7 +131,7 @@ export interface DirectorAlert {
 }
 
 // Counts of documents currently awaiting a decision, per workflow the user can act on.
-async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: number[] | null) {
+async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: number[] | null, user: any) {
   const out: { key: string; label: string; count: number; oldestAt: number | null; link: string }[] = [];
   const add = async (key: string, label: string, link: string, rows: Promise<any[]>) => {
     const [r] = await rows;
@@ -156,8 +156,9 @@ async function pendingApprovalCounts(can: (k: ModuleKey) => boolean, stores: num
     sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM payment_vouchers WHERE status IN ('pending_review','pending_approval','approved')`));
   if (can("finance-daily")) jobs.push(add("supplier_bill", "Supplier bills", "/finance-daily/bills",
     sql`SELECT COUNT(*)::int AS count, MIN(created_at) AS oldest FROM supplier_bills WHERE status IN ('pending_review','pending_approval')`));
+  jobs.push(add("held_change", "Changes", "/approvals", import("./changes").then(async (m) => [await m.changesToDecide(user)])));
   await Promise.all(jobs);
-  const order = ["purchase_requisition", "purchase_order", "internal_requisition", "temporary_labor_requisition", "leave_request", "payroll_run", "supplier_bill", "payment_voucher"];
+  const order = ["held_change", "purchase_requisition", "purchase_order", "internal_requisition", "temporary_labor_requisition", "leave_request", "payroll_run", "supplier_bill", "payment_voucher"];
   out.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return out;
 }
@@ -342,7 +343,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   }
 
   // ---- Approvals ----
-  const approvals = await pendingApprovalCounts(can, parseStoreAccess(user));
+  const approvals = await pendingApprovalCounts(can, parseStoreAccess(user), user);
   const approvalsTotal = approvals.reduce((a, x) => a + x.count, 0);
 
   // ---- Alerts (derived live — they clear themselves once the underlying issue is dealt with) ----
@@ -354,7 +355,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
     alerts.push({
       id: `approval-${a.key}`,
       severity: ageDays >= 2 ? "warning" : "info",
-      title: `${a.count} ${a.label.toLowerCase()} awaiting a decision`,
+      title: `${a.count} ${a.key === "held_change" && a.count === 1 ? "change" : a.label.toLowerCase()} awaiting a decision`,
       detail: ageDays >= 1 ? `Oldest has been waiting ${ageDays} day${ageDays === 1 ? "" : "s"}.` : "Submitted today.",
       link: "/approvals",
     });

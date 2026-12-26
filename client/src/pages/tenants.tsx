@@ -1,3 +1,4 @@
+import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { postable } from "@shared/gl-account";
 import { useEffect, useState } from "react";
@@ -498,6 +499,7 @@ function LeasesTab() {
         <p className="text-sm text-muted-foreground max-w-2xl">Tenancy leases linking tenants to shops, with rent, electricity rate, and GL account mapping.</p>
         <LeaseFormDialog trigger={<Button size="sm" data-testid="button-new-lease"><Plus className="h-4 w-4 mr-1" /> Add lease</Button>} />
       </div>
+      <WaitingChanges type="price_change" target="lease" />
       <Card>
         {isLoading ? (
           <div className="p-6 text-sm text-muted-foreground">Loading leases…</div>

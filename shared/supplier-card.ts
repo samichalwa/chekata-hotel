@@ -23,5 +23,5 @@ export type SupplierCard = {
   items: { itemId: number; code: string; name: string; unit: string; sku: string | null; linked: boolean; lastPrice: number | null; lastAt: number | null }[];
 };
 export type SupplierOptions = {
-  categories: { code: string; label: string; active: number }[]; expense: { id: number; code: string; name: string }[]; payable: { id: number; code: string; name: string }[]; items: { id: number; code: string; name: string }[];
+  categories: { code: string; label: string; active: number; expenseId?: number | null; payableId?: number | null }[]; expense: { id: number; code: string; name: string }[]; payable: { id: number; code: string; name: string }[]; items: { id: number; code: string; name: string }[];
 };
