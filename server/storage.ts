@@ -89,6 +89,7 @@ import type {
   TemporaryLaborRequisitionLine, InsertTemporaryLaborRequisitionLine,
 } from '@shared/schema';
 import { drizzle } from "drizzle-orm/postgres-js";
+import { postingProblem } from "@shared/gl-account";
 import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
 import { supplierStatus, supplierType, supplies } from "@shared/supplier-card";
 import postgres from "postgres";
@@ -985,6 +986,12 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
 );
 `);
   await ensureColumn("chart_of_accounts", "income_stream_code", "TEXT");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS gl_account_changes (id SERIAL PRIMARY KEY, account_id INTEGER NOT NULL, at BIGINT NOT NULL, by_name TEXT NOT NULL, what TEXT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS finance_reports (id SERIAL PRIMARY KEY, name TEXT NOT NULL, def TEXT NOT NULL, user_id INTEGER NOT NULL, by_name TEXT NOT NULL, at BIGINT NOT NULL)`);
+  await ensureColumn("journal_entry_lines", "cost_centre", "TEXT");
+  const [glOld] = await sql`SELECT 1 FROM information_schema.columns WHERE table_name = 'chart_of_accounts' AND column_name = 'category' LIMIT 1`;
+  for (const [c, t] of [["kind", "TEXT NOT NULL DEFAULT 'posting'"], ["category", "TEXT"], ["subcategory", "TEXT"], ["normal_balance", "TEXT"], ["blocked", "INTEGER NOT NULL DEFAULT 0"], ["direct_posting", "INTEGER NOT NULL DEFAULT 1"], ["control", "TEXT NOT NULL DEFAULT 'none'"], ["subledger", "TEXT"], ["posting_group", "TEXT"],
+    ["tax_group", "TEXT"], ["tax_code", "TEXT"], ["cost_centre_rule", "TEXT NOT NULL DEFAULT 'none'"], ["cost_centre", "TEXT"], ["reconcile", "INTEGER NOT NULL DEFAULT 0"], ["audit", "INTEGER NOT NULL DEFAULT 0"], ["consolidation_code", "TEXT"], ["reporting_line", "TEXT"]]) await ensureColumn("chart_of_accounts", c, t);
   await ensureColumn("maintenance_issues", "asset_id", "INTEGER");
   // Credit notes (Phase 7): amounts already credited against each booking/order's invoice,
   // and the invoice/reason a credit_note document references.
@@ -2048,6 +2055,15 @@ CREATE TABLE IF NOT EXISTS notifications (
     }
   }
   await seedPhase5Foundations();
+  // Once only, when the GL account card arrives: usual categories for the app's own accounts. Nothing here changes what can be posted.
+  if (!glOld) {
+    const cats: [string, string[]][] = [["Cash and bank", ["1000", "1010"]], ["Receivables", ["1200", "1210"]], ["Other current assets", ["1220"]], ["Inventory", ["1300"]], ["Accumulated depreciation", ["1600"]], ["Payables", ["2000"]], ["Taxes payable", ["2100"]], ["Other current liabilities", ["2160"]], ["Payroll liabilities", ["2200", "2210", "2220", "2230", "2240"]],
+      ["Capital", ["3000"]], ["Retained earnings", ["3900"]], ["Rooms", ["4000"]], ["Events and facilities", ["4010", "4020"]], ["Food and beverage", ["4030"]], ["Rent", ["4040"]], ["Payroll costs", ["5000", "5010", "5020"]], ["Utilities", ["5100"]], ["Repairs and maintenance", ["5200"]], ["Supplies", ["5210"]], ["Cost of sales", ["5220", "5230"]], ["Administration", ["5300"]], ["Finance costs", ["5400"]], ["Depreciation", ["6100"]]];
+    for (const [category, codes] of cats) await sql`UPDATE chart_of_accounts SET category = ${category} WHERE code IN ${sql(codes)} AND is_system = 1`;
+    const subs: [string, string[]][] = [["bank", ["1000", "1010"]], ["customers", ["1200"]], ["tenants", ["1210", "2160"]], ["vat", ["1220", "2100"]], ["stock", ["1300"]], ["assets", ["1600"]], ["suppliers", ["2000"]], ["payroll", ["2200", "2210", "2220", "2230", "2240"]]];
+    for (const [sub, codes] of subs) await sql`UPDATE chart_of_accounts SET subledger = ${sub} WHERE code IN ${sql(codes)} AND is_system = 1`;
+    await sql`UPDATE chart_of_accounts SET normal_balance = 'credit' WHERE code = '1600' AND is_system = 1`;
+  }
 
   // ---- Seed default rooms & facilities to match The Chekata's layout (idempotent) ----
   async function seed() {
@@ -3213,6 +3229,8 @@ export class DatabaseStorage implements IStorage {
     if (period && period.status === "closed") {
       throw new Error(`Accounting period "${period.name}" covering ${entry.entryDate} is closed. Reopen it before posting, or use a date in an open period.`);
     }
+    const accounts = await sql<any[]>`SELECT id, code, name, type, active, blocked, kind, direct_posting AS "directPosting", control, cost_centre_rule AS "costCentreRule", cost_centre AS "costCentre" FROM chart_of_accounts WHERE id IN ${sql(lines.map((l) => l.accountId))}`;
+    for (const l of lines) { const a = accounts.find((x) => x.id === l.accountId), why = a && postingProblem(a, false); if (why) throw new Error(why); }
     const entryNumber = await this.getNextSequenceNumber("journal_entry");
     return db.transaction(async (tx) => {
       const [created] = await tx.insert(journalEntries).values({
@@ -3222,7 +3240,7 @@ export class DatabaseStorage implements IStorage {
         status: "posted",
       }).returning();
       for (const line of lines) {
-        await tx.insert(journalEntryLines).values({ ...line, journalEntryId: created.id });
+        await tx.insert(journalEntryLines).values({ ...line, costCentre: line.costCentre ?? accounts.find((x) => x.id === line.accountId)?.costCentre ?? null, journalEntryId: created.id });
       }
       return created;
     });
@@ -3433,11 +3451,12 @@ export class DatabaseStorage implements IStorage {
   async getTrialBalance(asOfDate?: string) {
     const rows = await sql<{ id: number; code: string; name: string; type: string; total_debit: number; total_credit: number }[]>`
       SELECT a.id, a.code, a.name, a.type,
-        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.debit ELSE 0 END), 0) AS total_debit,
-        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.credit ELSE 0 END), 0) AS total_credit
+        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.debit::float8 ELSE 0 END), 0) AS total_debit,
+        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.credit::float8 ELSE 0 END), 0) AS total_credit
       FROM chart_of_accounts a
       LEFT JOIN journal_entry_lines l ON l.account_id = a.id
       LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
+      WHERE a.kind = 'posting'
       GROUP BY a.id, a.code, a.name, a.type
       ORDER BY a.code
     `;
@@ -3455,8 +3474,8 @@ export class DatabaseStorage implements IStorage {
   async getProfitAndLoss(from?: string, to?: string) {
     const rows = await sql<{ id: number; code: string; name: string; type: string; total_debit: number; total_credit: number }[]>`
       SELECT a.id, a.code, a.name, a.type,
-        COALESCE(SUM(l.debit), 0) AS total_debit,
-        COALESCE(SUM(l.credit), 0) AS total_credit
+        COALESCE(SUM(l.debit::float8), 0) AS total_debit,
+        COALESCE(SUM(l.credit::float8), 0) AS total_credit
       FROM chart_of_accounts a
       JOIN journal_entry_lines l ON l.account_id = a.id
       JOIN journal_entries je ON je.id = l.journal_entry_id AND je.status = 'posted'
@@ -3481,12 +3500,12 @@ export class DatabaseStorage implements IStorage {
   async getBalanceSheet(asOfDate?: string) {
     const rows = await sql<{ id: number; code: string; name: string; type: string; total_debit: number; total_credit: number }[]>`
       SELECT a.id, a.code, a.name, a.type,
-        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.debit ELSE 0 END), 0) AS total_debit,
-        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.credit ELSE 0 END), 0) AS total_credit
+        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.debit::float8 ELSE 0 END), 0) AS total_debit,
+        COALESCE(SUM(CASE WHEN je.status = 'posted' ${asOfDate ? sql`AND je.entry_date <= ${asOfDate}` : sql``} THEN l.credit::float8 ELSE 0 END), 0) AS total_credit
       FROM chart_of_accounts a
       LEFT JOIN journal_entry_lines l ON l.account_id = a.id
       LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
-      WHERE a.type IN ('asset', 'liability', 'equity')
+      WHERE a.type IN ('asset', 'liability', 'equity') AND a.kind = 'posting'
       GROUP BY a.id, a.code, a.name, a.type
       ORDER BY a.code
     `;
@@ -3537,8 +3556,8 @@ export class DatabaseStorage implements IStorage {
       from
         ? sql<{ code: string; name: string; total_debit: number; total_credit: number }[]>`
             SELECT a.code, a.name,
-              COALESCE(SUM(l.debit), 0) AS total_debit,
-              COALESCE(SUM(l.credit), 0) AS total_credit
+              COALESCE(SUM(l.debit::float8) FILTER (WHERE je.id IS NOT NULL), 0) AS total_debit,
+              COALESCE(SUM(l.credit::float8) FILTER (WHERE je.id IS NOT NULL), 0) AS total_credit
             FROM chart_of_accounts a
             LEFT JOIN journal_entry_lines l ON l.account_id = a.id
             LEFT JOIN journal_entries je ON je.id = l.journal_entry_id AND je.status = 'posted' AND je.entry_date < ${from}

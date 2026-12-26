@@ -118,7 +118,7 @@ export function registerWaterDepositRoutes(app: Express) {
   app.get("/api/water-billing/deposit-accounts", W, async (_req, res) => {
     const s = await storage.getSettings() as any;
     res.json({
-      liabilities: await sql`SELECT id, code, name FROM chart_of_accounts WHERE active = 1 AND type = 'liability' ORDER BY code`,
+      liabilities: await sql`SELECT id, code, name FROM chart_of_accounts WHERE active = 1 AND blocked = 0 AND kind = 'posting' AND type = 'liability' ORDER BY code`,
       banks: await sql`SELECT id, name, account_number AS "accountNumber" FROM bank_accounts WHERE active = 1 ORDER BY name`,
       depositAccountId: s.waterDepositAccountId ?? null, depositBankAccountId: s.waterDepositBankAccountId ?? null,
     });

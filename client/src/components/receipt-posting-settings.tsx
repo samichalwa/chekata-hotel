@@ -1,3 +1,4 @@
+import { postable } from "@shared/gl-account";
 // Settings → Receipts to Finance (configuration only; posting is in Finance → Receipts to post): where each payment method's money lands (cash / bank account)
 // and which income account each revenue stream credits. Nothing is hardcoded.
 import { useEffect, useState } from "react";
@@ -38,7 +39,7 @@ export function ReceiptPostingSettingsTab() {
   useEffect(() => { if (settings) { const c = parseReceiptPosting((settings as any).receiptPosting); setCfg({ ...c, startDate: c.startDate || today() }); } }, [settings]);
 
   const bankOpts = banks.filter((b) => b.active).map((b) => ({ id: b.id, label: `${b.name}${b.bankName ? ` · ${b.bankName}` : ""}${b.accountNumber ? ` · ${b.accountNumber}` : ""}` }));
-  const incomeOpts = coa.filter((a) => a.active && a.type === "income").map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }));
+  const incomeOpts = coa.filter((a) => postable(a) && a.type === "income").map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }));
   const missing = cfg.enabled && (RECEIPT_METHODS.some((m) => !cfg.accounts[m.key]) || (!cfg.income.default && RECEIPT_CATEGORIES.some((c) => !cfg.income[c.key])));
 
   const save = useMutation({

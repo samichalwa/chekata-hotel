@@ -1,3 +1,4 @@
+import { postable } from "@shared/gl-account";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -92,8 +93,8 @@ function CategoryFormDialog({ category, accounts, trigger }: { category?: AssetC
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const expenseAccounts = accounts.filter((a) => a.type === "expense");
-  const assetAccounts = accounts.filter((a) => a.type === "asset");
+  const expenseAccounts = accounts.filter((a) => a.type === "expense" && postable(a));
+  const assetAccounts = accounts.filter((a) => a.type === "asset" && postable(a));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

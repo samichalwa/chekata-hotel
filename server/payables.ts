@@ -1,4 +1,5 @@
 // Shared by supplier bills (bills.ts) and payment vouchers (vouchers.ts): posting, numbering, who may approve, and telling people.
+import { postingProblem } from "@shared/gl-account";
 import type { Request } from "express";
 import { storage } from "./storage";
 import { buildOriginFromRequest, notifyApproversOfSubmission, notifyRequesterOfDecision } from "./approvals";
@@ -24,9 +25,11 @@ export async function postJournal(tx: any, e: { date: string; description: strin
   if (Math.abs(lines.reduce((s, l) => s + l.debit - l.credit, 0)) > 0.005) throw new Error("Journal entry is not balanced");
   const [p] = await tx`SELECT id, name, status FROM accounting_periods WHERE ${e.date} BETWEEN start_date AND end_date ORDER BY id DESC LIMIT 1`;
   if (p?.status === "closed") throw new ShopError(`Accounting period "${p.name}" covering ${e.date} is closed. Reopen it, or use a date in an open period.`, 409);
+  const accounts = await tx`SELECT id, code, name, type, active, blocked, kind, cost_centre FROM chart_of_accounts WHERE id IN ${tx(lines.map((l) => l.accountId))}` as any[], own = (id: number) => accounts.find((a) => a.id === id);
+  for (const l of lines) { const a = own(l.accountId), why = a && postingProblem(a, false); if (why) throw new ShopError(why, 409); }
   const [j] = await tx`INSERT INTO journal_entries (entry_number, entry_date, period_id, description, source_module, source_id, status, created_by, created_at)
     VALUES (${await nextNumber(tx, "journal_entry")}, ${e.date}, ${p?.id ?? null}, ${e.description}, ${e.source}, ${e.sourceId}, 'posted', ${e.by}, ${Date.now()}) RETURNING id`;
-  for (const l of lines) await tx`INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, description) VALUES (${j.id}, ${l.accountId}, ${l.debit}, ${l.credit}, ${l.description})`;
+  for (const l of lines) await tx`INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, description, cost_centre) VALUES (${j.id}, ${l.accountId}, ${l.debit}, ${l.credit}, ${l.description}, ${own(l.accountId)?.cost_centre ?? null})`;
   return j.id;
 }
 export async function accountByCode(tx: any, code: string, name: string): Promise<number> {

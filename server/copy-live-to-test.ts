@@ -40,6 +40,8 @@ export const COPY_TABLES = [
   "bill_settings",
   "budget_lines",
   "chart_of_accounts",
+  "gl_account_changes",
+  "finance_reports",
   "definition_list_items",
   "definition_lists",
   "document_sequences",

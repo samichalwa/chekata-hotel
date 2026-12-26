@@ -17,8 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ReportsTab } from "@/components/finance-reports";
+import { GlAccountCardDialog, GlAccountFormDialog, GlStatusBadge } from "@/components/gl-account-card";
+import { GL_KINDS, glLabel, postable, postingProblem } from "@shared/gl-account";
 import { ReceiptsToPostTab } from "@/components/receipts-to-post";
 import { PAY_METHODS, SupplierBillsTab, refreshPayables } from "@/components/supplier-bills";
 import { errText } from "@/lib/api-error";
@@ -26,116 +28,39 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, formatDate, todayISO } from "@/lib/format";
 import {
-  ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS,
+  ACCOUNT_TYPE_LABELS,
   type ChartOfAccount, type AccountingPeriod, type JournalEntry, type JournalEntryLine,
-  type BankAccount, type PaymentVoucher,
+  type BankAccount, type PaymentVoucher, type DefinitionListItem,
 } from "@shared/schema";
 
 // ================= Chart of Accounts =================
-const accountFormSchema = z.object({
-  code: z.string().min(1, "Account code is required"),
-  name: z.string().min(1, "Account name is required"),
-  type: z.string().min(1),
-  description: z.string().optional().nullable(),
-  active: z.coerce.number().default(1),
-});
-
-function AccountFormDialog({ account, trigger }: { account?: ChartOfAccount; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const form = useForm<z.input<typeof accountFormSchema>, any, z.output<typeof accountFormSchema>>({
-    resolver: zodResolver(accountFormSchema),
-    defaultValues: account
-      ? { code: account.code, name: account.name, type: account.type, description: account.description ?? "", active: account.active }
-      : { code: "", name: "", type: "asset", description: "", active: 1 },
-  });
-  const mutation = useMutation({
-    mutationFn: async (values: z.infer<typeof accountFormSchema>) => {
-      if (account) return apiRequest("PATCH", `/api/finance/accounts/${account.id}`, values);
-      return apiRequest("POST", "/api/finance/accounts", values);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/finance/accounts"] });
-      toast({ title: account ? "Account updated" : "Account created" });
-      setOpen(false);
-      form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: err.message, variant: "destructive" }),
-  });
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{account ? "Edit account" : "New account"}</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="code" render={({ field }) => (
-                <FormItem><FormLabel>Account code</FormLabel><FormControl><Input placeholder="e.g. 1000" {...field} data-testid="input-account-code" /></FormControl><FormMessage /></FormItem>
-              )} />
-              <FormField control={form.control} name="type" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Type</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl><SelectTrigger data-testid="select-account-type"><SelectValue /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      {ACCOUNT_TYPES.map((t) => <SelectItem key={t} value={t}>{ACCOUNT_TYPE_LABELS[t]}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-            </div>
-            <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Account name</FormLabel><FormControl><Input {...field} data-testid="input-account-name" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="description" render={({ field }) => (
-              <FormItem><FormLabel>Description (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-account-description" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="active" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status</FormLabel>
-                <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
-                  <FormControl><SelectTrigger data-testid="select-account-active"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="1">Active</SelectItem>
-                    <SelectItem value="0">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending} data-testid="button-save-account">
-                {mutation.isPending ? "Saving..." : "Save account"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function ChartOfAccountsTab() {
   const { toast } = useToast();
   const { data: accounts = [], isLoading } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const deleteAccount = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/finance/accounts/${id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/finance/accounts"] }); toast({ title: "Account deleted" }); },
-    onError: (err: Error) => toast({ title: "Couldn't delete account", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Couldn't delete account", description: errText(err), variant: "destructive" }),
   });
-  const sorted = [...accounts].sort((a, b) => a.code.localeCompare(b.code));
+  const [open, setOpen] = useState<number | null>(null), [find, setFind] = useState("");
+  const asked = find.trim().toLowerCase();
+  const sorted = [...accounts].sort((a, b) => a.code.localeCompare(b.code)), shown = sorted.filter((a) => !asked || `${a.code} ${a.name} ${a.category ?? ""} ${a.type}`.toLowerCase().includes(asked));
   return (
     <Card>
+      <GlAccountCardDialog accountId={open} onClose={() => setOpen(null)} canEdit />
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{accounts.length} account{accounts.length === 1 ? "" : "s"}</div>
-        <AccountFormDialog trigger={<Button size="sm" data-testid="button-new-account"><Plus className="h-4 w-4 mr-1" /> Add account</Button>} />
+        <Input type="search" className="w-full sm:max-w-xs" placeholder="Search accounts" aria-label="Search accounts" value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-account-find" />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" asChild><a href="/api/finance/accounts/export.xlsx" download data-testid="button-accounts-excel"><Download className="h-4 w-4 mr-1" /> Excel</a></Button>
+          <GlAccountFormDialog trigger={<Button size="sm" data-testid="button-new-account"><Plus className="h-4 w-4 mr-1" /> Add account</Button>} />
+        </div>
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading chart of accounts…</div>
       ) : sorted.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No accounts yet. Add the first one.</div>
+      ) : shown.length === 0 ? (
+        <div className="p-8 text-center text-sm text-muted-foreground">Nothing found.</div>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -149,15 +74,15 @@ function ChartOfAccountsTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((a) => (
+              {shown.map((a) => (
                 <TableRow key={a.id} data-testid={`row-account-${a.id}`}>
                   <TableCell className="font-mono">{a.code}</TableCell>
-                  <TableCell className="font-medium">{a.name}</TableCell>
+                  <TableCell className="font-medium"><button type="button" className={`text-left hover:text-primary hover:underline ${a.kind === "posting" ? "" : "font-bold"}`} onClick={() => setOpen(a.id)} data-testid={`button-account-card-${a.id}`}>{a.name}</button>{a.kind !== "posting" && <span className="ml-2 text-xs font-normal text-muted-foreground">{glLabel(GL_KINDS, a.kind)}</span>}</TableCell>
                   <TableCell>{ACCOUNT_TYPE_LABELS[a.type as keyof typeof ACCOUNT_TYPE_LABELS] ?? a.type}</TableCell>
-                  <TableCell><Badge variant={a.active ? "secondary" : "outline"}>{a.active ? "Active" : "Inactive"}</Badge></TableCell>
+                  <TableCell><GlStatusBadge status={a.active ? (a.blocked ? "blocked" : "active") : "inactive"} /></TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <AccountFormDialog account={a} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-account-${a.id}`}><Pencil className="h-4 w-4" /></Button>} />
+                      <GlAccountFormDialog accountId={a.id} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-account-${a.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-account-${a.id}`}><Trash2 className="h-4 w-4" /></Button>
@@ -165,7 +90,7 @@ function ChartOfAccountsTab() {
                         <AlertDialogContent>
                           <AlertDialogHeader>
                             <AlertDialogTitle>Delete {a.name}?</AlertDialogTitle>
-                            <AlertDialogDescription>This removes the account from the Chart of Accounts. Accounts with posted transactions can't be deleted.</AlertDialogDescription>
+                            <AlertDialogDescription>This removes the account from the Chart of Accounts. An account that has entries or is in use can't be deleted.</AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -335,7 +260,7 @@ function PeriodsTab() {
 const JOURNAL_ARCHIVE_DAYS = 21;
 const journalArchiveCutoff = () => new Date(Date.now() - JOURNAL_ARCHIVE_DAYS * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
 const isArchivedJournal = (entryDate: string) => entryDate < journalArchiveCutoff();
-type JournalLineForm = { accountId: string; debit: string; credit: string; description: string };
+type JournalLineForm = { accountId: string; debit: string; credit: string; description: string; costCentre?: string };
 
 function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
   const [open, setOpen] = useState(false);
@@ -347,6 +272,8 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
   ]);
   const { toast } = useToast();
 
+  const { data: centres = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/cost_centre/items"], enabled: open });
+  const ruleOf = (id: string) => accounts.find((a) => String(a.id) === id);
   const totalDebit = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
   const totalCredit = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
   const balanced = Math.abs(totalDebit - totalCredit) < 0.01 && totalDebit > 0;
@@ -356,7 +283,7 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
       return apiRequest("POST", "/api/finance/journal-entries", {
         entryDate, description,
         lines: lines.filter((l) => l.accountId).map((l) => ({
-          accountId: Number(l.accountId), debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description || undefined,
+          accountId: Number(l.accountId), debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description || undefined, costCentre: l.costCentre || undefined,
         })),
       });
     },
@@ -367,7 +294,7 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
       setEntryDate(todayISO()); setDescription("");
       setLines([{ accountId: "", debit: "", credit: "", description: "" }, { accountId: "", debit: "", credit: "", description: "" }]);
     },
-    onError: (err: Error) => toast({ title: "Couldn't post journal entry", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Couldn't post journal entry", description: errText(err), variant: "destructive" }),
   });
 
   const updateLine = (idx: number, patch: Partial<JournalLineForm>) => {
@@ -393,10 +320,10 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
           <div className="space-y-2">
             {lines.map((line, idx) => (
               <div key={idx} className="grid grid-cols-[2fr_1fr_1fr_2fr_auto] gap-2 items-start">
-                <Select value={line.accountId} onValueChange={(v) => updateLine(idx, { accountId: v })}>
+                <Select value={line.accountId} onValueChange={(v) => updateLine(idx, { accountId: v, costCentre: undefined })}>
                   <SelectTrigger data-testid={`select-je-account-${idx}`}><SelectValue placeholder="Account" /></SelectTrigger>
                   <SelectContent>
-                    {accounts.filter((a) => a.active).sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
+                    {accounts.filter((a) => !postingProblem(a, true)).sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
                       <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -407,6 +334,12 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 2} data-testid={`button-remove-je-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
+                {ruleOf(line.accountId) && ruleOf(line.accountId)!.costCentreRule !== "none" && (
+                  <Select value={line.costCentre || ruleOf(line.accountId)!.costCentre || ""} onValueChange={(v) => updateLine(idx, { costCentre: v })}>
+                    <SelectTrigger className="col-span-full sm:col-span-1" aria-label="Cost centre" data-testid={`select-je-centre-${idx}`}><SelectValue placeholder={ruleOf(line.accountId)!.costCentreRule === "required" ? "Cost centre (required)" : "Cost centre (optional)"} /></SelectTrigger>
+                    <SelectContent>{centres.filter((c) => c.active).map((c) => <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
               </div>
             ))}
             <Button variant="outline" size="sm" onClick={() => setLines((prev) => [...prev, { accountId: "", debit: "", credit: "", description: "" }])} data-testid="button-add-je-line">
@@ -572,7 +505,7 @@ function BankAccountFormDialog({ account, accounts, trigger }: { account?: BankA
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-bank-gl-account"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
-                    {accounts.filter((a) => a.type === "asset").sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
+                    {accounts.filter((a) => a.type === "asset" && postable(a)).sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
                       <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -722,7 +655,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                     <FormControl><SelectTrigger data-testid="select-pv-expense-account"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
-                      {accounts.filter((a) => a.type === "expense" || a.type === "liability").sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
+                      {accounts.filter((a) => (a.type === "expense" || a.type === "liability") && !postingProblem(a, true)).sort((a, b) => a.code.localeCompare(b.code)).map((a) => (
                         <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -837,174 +770,6 @@ function PaymentVouchersTab() {
         </Dialog>
       )}
     </Card>
-  );
-}
-
-// ================= Reports =================
-type FinanceReportKey = "trial-balance" | "profit-loss" | "balance-sheet" | "general-ledger";
-const FINANCE_REPORT_LABELS: Record<FinanceReportKey, string> = {
-  "trial-balance": "Trial Balance",
-  "profit-loss": "Profit & Loss",
-  "balance-sheet": "Balance Sheet",
-  "general-ledger": "General Ledger",
-};
-
-function FinanceExportPanel({ asOf, from, to }: { asOf: string; from: string; to: string }) {
-  const [selected, setSelected] = useState<Set<FinanceReportKey>>(
-    new Set<FinanceReportKey>(["trial-balance", "profit-loss", "balance-sheet", "general-ledger"])
-  );
-
-  const toggle = (key: FinanceReportKey) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  };
-
-  const exportUrl = () => {
-    const params = new URLSearchParams();
-    params.set("sections", Array.from(selected).join(","));
-    if (selected.has("trial-balance") || selected.has("balance-sheet")) params.set("asOf", asOf);
-    if (selected.has("profit-loss") || selected.has("general-ledger")) { params.set("from", from); params.set("to", to); }
-    return `/api/finance/reports/export?${params.toString()}`;
-  };
-
-  const periodNote = () => {
-    const parts: string[] = [];
-    if (selected.has("trial-balance") || selected.has("balance-sheet")) parts.push(`as of ${asOf}`);
-    if (selected.has("profit-loss") || selected.has("general-ledger")) parts.push(`${from} to ${to}`);
-    return parts.length > 0 ? `Covers: ${parts.join(" \u00b7 ")}` : "Select at least one report to export.";
-  };
-
-  return (
-    <Card className="p-4 space-y-3" data-testid="card-finance-export">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h3 className="font-semibold">Export financial reports (.xlsx)</h3>
-          <p className="text-sm text-muted-foreground mt-0.5">Choose which statements to include \u2014 each uses the date shown on its card below.</p>
-        </div>
-        <Button size="sm" disabled={selected.size === 0} asChild={selected.size > 0} data-testid="button-export-finance-reports">
-          {selected.size > 0 ? (
-            <a href={exportUrl()}>
-              <Download className="h-3.5 w-3.5 mr-1.5" />
-              Export selected ({selected.size})
-            </a>
-          ) : (
-            <span><Download className="h-3.5 w-3.5 mr-1.5" />Export selected (0)</span>
-          )}
-        </Button>
-      </div>
-      <div className="flex flex-wrap gap-4">
-        {(Object.keys(FINANCE_REPORT_LABELS) as FinanceReportKey[]).map((key) => (
-          <label key={key} className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={selected.has(key)} onCheckedChange={() => toggle(key)} data-testid={`checkbox-export-${key}`} />
-            {FINANCE_REPORT_LABELS[key]}
-          </label>
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground">{periodNote()}</p>
-    </Card>
-  );
-}
-
-function ReportsTab() {
-  const [asOf, setAsOf] = useState(todayISO());
-  const [from, setFrom] = useState(todayISO().slice(0, 8) + "01");
-  const [to, setTo] = useState(todayISO());
-  const { data: trialBalance = [] } = useQuery<any[]>({ queryKey: ["/api/finance/reports/trial-balance", asOf], queryFn: () => fetch(`/api/finance/reports/trial-balance?asOf=${asOf}`, { credentials: "include" }).then((r) => r.json()) });
-  const { data: pnl } = useQuery<any>({ queryKey: ["/api/finance/reports/profit-loss", from, to], queryFn: () => fetch(`/api/finance/reports/profit-loss?from=${from}&to=${to}`, { credentials: "include" }).then((r) => r.json()) });
-  const { data: bs } = useQuery<any>({ queryKey: ["/api/finance/reports/balance-sheet", asOf], queryFn: () => fetch(`/api/finance/reports/balance-sheet?asOf=${asOf}`, { credentials: "include" }).then((r) => r.json()) });
-
-  return (
-    <div className="space-y-6">
-      <FinanceExportPanel asOf={asOf} from={from} to={to} />
-
-      <Card className="p-4 space-y-4">
-        <div className="flex items-center gap-3">
-          <h3 className="font-semibold">Trial Balance</h3>
-          <Input type="date" className="w-40" value={asOf} onChange={(e) => setAsOf(e.target.value)} data-testid="input-tb-as-of" />
-        </div>
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Account</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {trialBalance.map((r: any) => (
-                <TableRow key={r.accountId}>
-                  <TableCell className="font-mono">{r.code}</TableCell>
-                  <TableCell>{r.name}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.balance > 0 ? formatKES(r.balance) : "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.balance < 0 ? formatKES(-r.balance) : "—"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
-
-      <Card className="p-4 space-y-4">
-        <div className="flex items-center gap-3">
-          <h3 className="font-semibold">Profit &amp; Loss</h3>
-          <Input type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="input-pnl-from" />
-          <Input type="date" className="w-40" value={to} onChange={(e) => setTo(e.target.value)} data-testid="input-pnl-to" />
-        </div>
-        {pnl && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <div className="text-sm font-medium mb-2">Income</div>
-              {pnl.income.map((l: any) => (
-                <div key={l.accountId} className="flex justify-between text-sm py-1"><span>{l.name}</span><span className="tabular-nums">{formatKES(l.amount)}</span></div>
-              ))}
-              <div className="flex justify-between text-sm font-semibold border-t border-border pt-1 mt-1"><span>Total income</span><span className="tabular-nums">{formatKES(pnl.totalIncome)}</span></div>
-            </div>
-            <div>
-              <div className="text-sm font-medium mb-2">Expenses</div>
-              {pnl.expense.map((l: any) => (
-                <div key={l.accountId} className="flex justify-between text-sm py-1"><span>{l.name}</span><span className="tabular-nums">{formatKES(l.amount)}</span></div>
-              ))}
-              <div className="flex justify-between text-sm font-semibold border-t border-border pt-1 mt-1"><span>Total expenses</span><span className="tabular-nums">{formatKES(pnl.totalExpense)}</span></div>
-            </div>
-            <div className="md:col-span-2 flex justify-between text-base font-bold border-t border-border pt-2"><span>Net profit</span><span className="tabular-nums">{formatKES(pnl.netProfit)}</span></div>
-          </div>
-        )}
-      </Card>
-
-      <Card className="p-4 space-y-4">
-        <div className="flex items-center gap-3">
-          <h3 className="font-semibold">Balance Sheet</h3>
-          <Input type="date" className="w-40" value={asOf} onChange={(e) => setAsOf(e.target.value)} data-testid="input-bs-as-of" />
-        </div>
-        {bs && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <div className="text-sm font-medium mb-2">Assets</div>
-              {bs.assets.map((l: any) => (
-                <div key={l.accountId} className="flex justify-between text-sm py-1"><span>{l.name}</span><span className="tabular-nums">{formatKES(l.balance)}</span></div>
-              ))}
-              <div className="flex justify-between text-sm font-semibold border-t border-border pt-1 mt-1"><span>Total assets</span><span className="tabular-nums">{formatKES(bs.totalAssets)}</span></div>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <div className="text-sm font-medium mb-2">Liabilities</div>
-                {bs.liabilities.map((l: any) => (
-                  <div key={l.accountId} className="flex justify-between text-sm py-1"><span>{l.name}</span><span className="tabular-nums">{formatKES(l.balance)}</span></div>
-                ))}
-                <div className="flex justify-between text-sm font-semibold border-t border-border pt-1 mt-1"><span>Total liabilities</span><span className="tabular-nums">{formatKES(bs.totalLiabilities)}</span></div>
-              </div>
-              <div>
-                <div className="text-sm font-medium mb-2">Equity</div>
-                {bs.equity.map((l: any) => (
-                  <div key={l.accountId} className="flex justify-between text-sm py-1"><span>{l.name}</span><span className="tabular-nums">{formatKES(l.balance)}</span></div>
-                ))}
-                <div className="flex justify-between text-sm py-1"><span>Retained earnings (net income to date)</span><span className="tabular-nums">{formatKES(bs.retainedEarnings)}</span></div>
-                <div className="flex justify-between text-sm font-semibold border-t border-border pt-1 mt-1"><span>Total equity</span><span className="tabular-nums">{formatKES(bs.totalEquity)}</span></div>
-              </div>
-            </div>
-            <div className="md:col-span-2 flex justify-between text-base font-bold border-t border-border pt-2"><span>Total liabilities &amp; equity</span><span className="tabular-nums">{formatKES(bs.totalLiabilitiesAndEquity)}</span></div>
-          </div>
-        )}
-      </Card>
-    </div>
   );
 }
 

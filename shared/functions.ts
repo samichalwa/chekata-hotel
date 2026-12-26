@@ -98,9 +98,9 @@ export const MODULE_FUNCTIONS: Partial<Record<ModuleKey, AccessFunction[]>> = {
   ],
   finance: [
     { id: "banking", title: "Bank accounts", url: "/finance/banking", tabs: ["banking"], read: ["/api/finance/bank-accounts", "/api/finance/bank-reconciliations", "/api/finance/accounts"], write: ["/api/finance/bank-accounts/**", "/api/finance/bank-reconciliations/**"] },
-    { id: "accounts", title: "Chart of accounts", url: "/finance", tabs: ["accounts"], read: ["/api/finance/accounts"], write: ["/api/finance/accounts/**"] },
+    { id: "accounts", title: "Chart of accounts", url: "/finance", tabs: ["accounts"], read: ["/api/finance/accounts/**"], write: ["/api/finance/accounts/**"] },
     { id: "periods", title: "Accounting periods", url: "/finance/periods", tabs: ["periods"], read: ["/api/finance/periods"], write: ["/api/finance/periods/**"] },
-    { id: "reports", title: "Financial reports", url: "/finance/reports", tabs: ["reports"], read: ["/api/finance/reports/*"] },
+    { id: "reports", title: "Financial reports", url: "/finance/reports", tabs: ["reports"], read: ["/api/finance/reports/**", "/api/finance/accounts"], write: ["/api/finance/reports/custom/**"] },
   ],
   leave: [
     { id: "requests", title: "Leave requests", url: "/leave", tabs: ["requests"], read: ["/api/leave-requests", "/api/leave-types", "/api/leave-balances", "/api/leave/staff"], write: ["/api/leave-requests/**"] },

@@ -337,7 +337,7 @@ export function registerMeterReadingRoutes(app: Express) {
     } catch (e) { fail(res, e); }
   });
   app.get("/api/meter-reader/income-accounts", ANY, async (_req, res) => {
-    res.json(await sql`SELECT id, code, name FROM chart_of_accounts WHERE type = 'income' AND active = 1 ORDER BY code`);
+    res.json(await sql`SELECT id, code, name FROM chart_of_accounts WHERE type = 'income' AND active = 1 AND blocked = 0 AND kind = 'posting' ORDER BY code`);
   });
   // Admin: bill everything whose review window has passed, right now (the job also runs every 15 minutes).
   app.post("/api/meter-reader/run-auto-billing", ANY, async (req, res) => {

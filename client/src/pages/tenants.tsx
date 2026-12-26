@@ -1,3 +1,4 @@
+import { postable } from "@shared/gl-account";
 import { useEffect, useState } from "react";
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -370,8 +371,8 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
     },
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
-  const receivableAccounts = accounts.filter((a) => a.type === "asset");
-  const incomeAccounts = accounts.filter((a) => a.type === "income");
+  const receivableAccounts = accounts.filter((a) => a.type === "asset" && postable(a));
+  const incomeAccounts = accounts.filter((a) => a.type === "income" && postable(a));
   const linked = !!lease?.shpmsLeaseId;
   return (
     <Dialog open={open} onOpenChange={setOpen}>

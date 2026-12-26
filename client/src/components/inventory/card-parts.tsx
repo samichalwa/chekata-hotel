@@ -68,7 +68,7 @@ export function List<T>({ rows, cols, empty, find, when, totals }: ListProps<T> 
           {shown.map((r, i) => (
             <li key={i} className="py-2.5 text-sm">
               <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{cols[0][1](r)}</span><span className="shrink-0 tabular-nums"><span className="mr-1.5 text-xs text-muted-foreground">{last[0]}</span>{last[1](r) || "—"}</span></div>
-              <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{cols.slice(1, -1).map(([h, c, right], k) => { const v = c(r); return v === "" || v === "—" ? null : <span key={h}>{right ? `${h} ` : ""}{v}{k < cols.length - 3 ? " · " : ""}</span>; })}</div>
+              <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{cols.slice(1, -1).map(([h, c, right]) => ({ h, v: c(r), right })).filter(({ v }) => v !== "" && v !== "—").map(({ h, v, right }, k) => <span key={h}>{k ? " · " : ""}{right ? `${h} ` : ""}{v}</span>)}</div>
             </li>
           ))}
         </ul>

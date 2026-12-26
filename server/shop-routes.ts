@@ -300,7 +300,7 @@ export function registerShopRoutes(app: Express) {
   // ---------- setup ----------
   app.get("/api/shop/settings", need("setup"), wrap(async (_req, res) => { res.json(await shopSettings()); }));
   app.get("/api/shop/settings/options", need("setup"), wrap(async (req, res) => {
-    const accounts = (type: string) => sql`SELECT id, code, name FROM chart_of_accounts WHERE type = ${type} AND active = 1 ORDER BY code`;
+    const accounts = (type: string) => sql`SELECT id, code, name FROM chart_of_accounts WHERE type = ${type} AND active = 1 AND blocked = 0 AND kind = 'posting' ORDER BY code`;
     const [c] = await sql`SELECT COUNT(*)::int AS c, MAX(cost_note) AS why FROM shop_orders WHERE cost_note IS NOT NULL AND voided_at IS NULL` as any[];
     res.json({ stores: (await sql`SELECT id, name FROM stores WHERE active = 1 ORDER BY name` as any[]).filter((s) => canUseStore(req, s.id)), assets: await accounts("asset"), expenses: await accounts("expense"), costProblems: Number(c.c), costProblem: c.why });
   }));

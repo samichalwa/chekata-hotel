@@ -1,4 +1,5 @@
 // Payment vouchers: draft, Submit for approval, review and approve, Post. Vouchers that pay supplier bills are made from the bills.
+import { postingProblem } from "@shared/gl-account";
 import type { Express } from "express";
 import { sql } from "./storage";
 import { requireModule, requireTablePermission } from "./auth";
@@ -27,9 +28,11 @@ async function fields(b: any, cur?: any) {
   if (!METHODS.includes(v.payment_method)) throw new ShopError("Choose the payment method.");
   if (!v.description) throw new ShopError("Description is required");
   await checkBank(v.bank_account_id);
-  const [a] = await sql`SELECT code, name, (code = '2000' OR id IN (SELECT payable_account_id FROM purchase_orders UNION SELECT payable_account_id FROM supplier_bills)) AS payable FROM chart_of_accounts WHERE id = ${v.expense_account_id}` as any[];
+  const [a] = await sql`SELECT code, name, type, active, blocked, kind, control, direct_posting AS "directPosting", (code = '2000' OR id IN (SELECT payable_account_id FROM purchase_orders UNION SELECT payable_account_id FROM supplier_bills)) AS payable FROM chart_of_accounts WHERE id = ${v.expense_account_id}` as any[];
   if (!a) throw new ShopError("Expense account is required");
   if (a.payable) throw new ShopError(`${a.code} ${a.name} holds what is owed to suppliers. Record the invoice under Supplier bills, then pay it from there.`, 409);
+  const why = v.expense_account_id !== cur?.expense_account_id && postingProblem(a, true);
+  if (why) throw new ShopError(why, 409);
   return v;
 }
 const insert = async (tx: any, v: any, status: string, ruleId: number | null, by: string) =>

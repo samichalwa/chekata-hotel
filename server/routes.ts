@@ -10,6 +10,8 @@ import { registerItemRoutes } from "./item-card";
 import { registerSupplierRoutes } from "./supplier-card";
 import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
+import { registerGlAccountRoutes } from "./gl-accounts";
+import { postingProblem } from "@shared/gl-account";
 import { registerStockTakeRoutes } from "./stock-take";
 import { deliveryDate, registerOrderRoutes } from "./orders";
 import { PO_NEEDS_PR, lineType } from "@shared/orders";
@@ -1866,26 +1868,7 @@ export async function registerRoutes(
   app.get("/api/finance/accounts", requireModule("finance", "finance-daily"), async (_req, res) => {
     res.json(await storage.listChartOfAccounts());
   });
-  app.post("/api/finance/accounts", requireModule("finance"), requireTablePermission("finance.chart_of_accounts"), async (req, res) => {
-    try {
-      const data = insertChartOfAccountSchema.parse({ ...req.body, createdAt: Date.now() });
-      res.status(201).json(await storage.createChartOfAccount(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/finance/accounts/:id", requireModule("finance"), requireTablePermission("finance.chart_of_accounts"), async (req, res) => {
-    try {
-      const data = insertChartOfAccountSchema.partial().parse(req.body);
-      const updated = await storage.updateChartOfAccount(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Account not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.delete("/api/finance/accounts/:id", requireModule("finance"), requireTablePermission("finance.chart_of_accounts"), async (req, res) => {
-    try {
-      await storage.deleteChartOfAccount(Number(req.params.id));
-      res.status(204).end();
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to delete account" }); }
-  });
+  registerGlAccountRoutes(app); // the card, changes, the Excel list and custom reports
 
   // ---------- Accounting Periods ----------
   app.get("/api/finance/periods", requireModule("finance", "finance-daily"), async (_req, res) => {
@@ -1923,7 +1906,7 @@ export async function registerRoutes(
   app.post("/api/finance/journal-entries", requireModule("finance-daily"), requireTablePermission("finance.journal_entries"), async (req, res) => {
     try {
       const user = (req as any).user;
-      const body = req.body as { entryDate: string; description: string; sourceModule?: string; sourceId?: number; lines: { accountId: number; debit?: number; credit?: number; description?: string }[] };
+      const body = req.body as { entryDate: string; description: string; sourceModule?: string; sourceId?: number; lines: { accountId: number; debit?: number; credit?: number; description?: string; costCentre?: string }[] };
       const entry = insertJournalEntrySchema.omit({ entryNumber: true, status: true, createdBy: true, createdAt: true }).parse({
         entryDate: body.entryDate,
         description: body.description,
@@ -1931,8 +1914,14 @@ export async function registerRoutes(
         sourceId: body.sourceId,
       });
       const lines = (body.lines || []).map((l) => insertJournalEntryLineSchema.omit({ journalEntryId: true }).parse({
-        accountId: l.accountId, debit: l.debit ?? 0, credit: l.credit ?? 0, description: l.description,
+        accountId: l.accountId, debit: l.debit ?? 0, credit: l.credit ?? 0, description: l.description, costCentre: l.costCentre || null,
       }));
+      const accounts = await storage.listChartOfAccounts();
+      for (const l of lines) {
+        const a = accounts.find((x) => x.id === l.accountId), why = a ? postingProblem(a, true) : "Choose the account on each line.";
+        if (why) return res.status(400).json({ error: why });
+        if (a!.costCentreRule === "required" && !l.costCentre && !a!.costCentre) return res.status(400).json({ error: `${a!.code} ${a!.name} needs a cost centre. Choose one on that line.` });
+      }
       const created = await storage.postJournalEntry(
         { ...entry, createdBy: user.username, createdAt: Date.now() } as any,
         lines as any,

@@ -952,6 +952,24 @@ export const chartOfAccounts = pgTable("chart_of_accounts", {
   active: integer("active").notNull().default(1),
   isSystem: integer("is_system").notNull().default(0), // seeded defaults; still editable, never force-deleted by code
   incomeStreamCode: text("income_stream_code"), // optional — tags an income-type account to a Budgeting income stream (definition_list_items.code for listKey "income_stream"), so actual-vs-budget variance can be computed from the ledger
+  // The GL account card. See shared/gl-account.ts for what each may hold.
+  kind: text("kind").notNull().default("posting"), // posting | heading | begin_total | end_total
+  category: text("category"),
+  subcategory: text("subcategory"),
+  normalBalance: text("normal_balance"), // empty = the usual side for its type
+  blocked: integer("blocked").notNull().default(0), // still listed, but nothing can be posted
+  directPosting: integer("direct_posting").notNull().default(1), // 0 = never by hand
+  control: text("control").notNull().default("none"), // none | subledger | reconciliation
+  subledger: text("subledger"),
+  postingGroup: text("posting_group"),
+  taxGroup: text("tax_group"),
+  taxCode: text("tax_code"),
+  costCentreRule: text("cost_centre_rule").notNull().default("none"), // none | optional | required
+  costCentre: text("cost_centre"), // used when an entry names none
+  reconcile: integer("reconcile").notNull().default(0),
+  audit: integer("audit").notNull().default(0), // 1 = the office is told when this account's set-up changes
+  consolidationCode: text("consolidation_code"),
+  reportingLine: text("reporting_line"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
 export const insertChartOfAccountSchema = createInsertSchema(chartOfAccounts).omit({ id: true });
@@ -1003,6 +1021,7 @@ export const journalEntryLines = pgTable("journal_entry_lines", {
   debit: real("debit").notNull().default(0),
   credit: real("credit").notNull().default(0),
   description: text("description"),
+  costCentre: text("cost_centre"), // definition list cost_centre
 });
 export const insertJournalEntryLineSchema = createInsertSchema(journalEntryLines).omit({ id: true });
 export type InsertJournalEntryLine = z.infer<typeof insertJournalEntryLineSchema>;

@@ -3,9 +3,12 @@ export const BILL_DEFAULTS = { priceTolerance: 2, vatRate: 16, claimVat: false, 
 export type BillSettings = typeof BILL_DEFAULTS;
 // Accounts the app or another module posts to itself: payroll, price differences, bank charges, depreciation.
 const OWN_POSTING = ["5000", "5010", "5020", "5220", "5230", "5400", "6100"];
-type Acc = { id: number; code: string; type: string; active: number; is_system?: number };
+type Acc = { id: number; code: string; type: string; active: number; is_system?: number; blocked?: number; kind?: string; control?: string; directPosting?: number; direct_posting?: number };
+/** The GL account card lets people choose this account themselves. */
+const open = (a: Acc) => !!a.active && !a.blocked && (a.kind ?? "posting") === "posting";
+const byHand = (a: Acc) => open(a) && a.control !== "subledger" && (a.directPosting ?? a.direct_posting) !== 0;
 /** Accounts a direct order or a bill with no order may be charged to. Expense accounts unless listed above; Bill settings can add or remove any. */
-export const billable = (a: Acc, chosen: Record<string, boolean>) => !!a.active && ["expense", "asset"].includes(a.type) && (chosen[a.id] ?? (a.type === "expense" && !OWN_POSTING.includes(a.code)));
+export const billable = (a: Acc, chosen: Record<string, boolean>) => byHand(a) && ["expense", "asset"].includes(a.type) && (chosen[a.id] ?? (a.type === "expense" && !OWN_POSTING.includes(a.code)));
 export const BILL_FILE_MAX = 700 * 1024; // the web server refuses requests over 1 MB, and sending adds a third
 
 export const BILL_STATUS_LABELS: Record<string, string> = {
@@ -31,7 +34,7 @@ export function termDays(terms: string | null | undefined): number {
 export const addDaysIso = (iso: string, d: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
 
 /** Accounts that hold what is owed to suppliers: 2000, and any the hotel adds with "payable" or "creditor" in the name. */
-export const supplierPayable = (a: Acc & { name: string; isSystem?: number }) => !!a.active && a.type === "liability" && (a.code === "2000" || (!(a.isSystem ?? a.is_system) && /payable|creditor/i.test(a.name)));
+export const supplierPayable = (a: Acc & { name: string; isSystem?: number }) => open(a) && a.type === "liability" && (a.code === "2000" || (!(a.isSystem ?? a.is_system) && /payable|creditor/i.test(a.name)));
 
 /** Each line without and with VAT. The invoice's VAT is shared over the lines ticked as carrying VAT. */
 export function lineAmounts(lines: Pick<BillLineInput, "quantity" | "unitPrice" | "vatable">[], vat: number, includesVat: boolean) {
