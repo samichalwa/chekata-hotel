@@ -2121,21 +2121,21 @@ CREATE TABLE IF NOT EXISTS notifications (
   }
   await seedDefaultAdmin();
 
-  // ---- One-time: Finance split into "Finance setup & reports" and "Accounting" ----
-  // Everyone who had Finance keeps what they could do: they also get Accounting. Runs once.
   // Look-ups made on almost every screen.
   for (const [t, c] of [["journal_entry_lines", "journal_entry_id"], ["journal_entry_lines", "account_id"], ["journal_entries", "source_module, source_id"], ["stock_ledger", "item_id, store_id"], ["purchase_requisition_lines", "requisition_id"],
     ["internal_requisition_lines", "requisition_id"], ["temporary_labor_requisition_lines", "requisition_id"], ["loan_returns", "requisition_line_id"], ["order_items", "order_id"], ["orders", "customer_id"], ["documents", "category, source_id"],
     ["accommodation_bookings", "room_id"], ["movie_seat_bookings", "show_id"], ["rent_invoices", "lease_id"], ["rent_invoice_payments", "invoice_id"], ["water_bills", "customer_id"], ["water_bill_payments", "customer_id"], ["online_payments", "target_ref"], ["payroll_lines", "payroll_run_id"]])
     await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_${t}_${c.replace(", ", "_")} ON ${t} (${c})`);
   await sql`CREATE TABLE IF NOT EXISTS app_migrations (key TEXT PRIMARY KEY, run_at BIGINT NOT NULL)`;
-  const done = await sql`SELECT 1 FROM app_migrations WHERE key = 'finance-daily-split'`;
-  if (!done.length) {
-    const moved = await sql`UPDATE users SET permissions = (permissions::jsonb || '["finance-daily"]'::jsonb)::text
-      WHERE permissions IS NOT NULL AND permissions <> '' AND permissions::jsonb ? 'finance' AND NOT (permissions::jsonb ? 'finance-daily') RETURNING id`;
-    await sql`INSERT INTO app_migrations (key, run_at) VALUES ('finance-daily-split', ${Date.now()}) ON CONFLICT DO NOTHING`;
-    console.log(`[storage] Accounting access given to ${moved.length} user(s) who had Finance.`);
+  // The same structure in Live and Test, so a copy of Live always fits. These four came with the tables but not in an older database.
+  for (const [t, c] of [["attendance_records", "staff_id, date"], ["leave_balances", "staff_id, leave_type_id, year"], ["budget_lines", "month, income_stream_code"], ["asset_depreciation_schedules", "asset_id, period_month"]]) {
+    const [has] = await sql`SELECT 1 FROM pg_constraint WHERE conrelid = ${t}::regclass AND contype = 'u' AND pg_get_constraintdef(oid) = ${`UNIQUE (${c})`}`;
+    if (has) continue;
+    const [twice] = await sql.unsafe(`SELECT 1 FROM ${t} GROUP BY ${c} HAVING count(*) > 1 LIMIT 1`);
+    if (twice) console.error(`[storage] ${t} holds the same ${c} twice; its rule was not added.`);
+    else await sql.unsafe(`ALTER TABLE ${t} ADD UNIQUE (${c})`);
   }
+  await sql`ALTER TABLE settings ALTER COLUMN water_reminder_enabled SET DEFAULT 0`;
 }
 
 /** Starter roles, with nobody in them. Added once: a role that is later renamed or deleted never comes back. */

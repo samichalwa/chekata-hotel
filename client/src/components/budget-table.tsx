@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { periodSum, yearStart, type Adjustments, type Budget, type BudgetLineRow, type Group } from "@shared/budget-model";
+import { periodSum, yearName, yearStart, type Adjustments, type Budget, type BudgetLineRow, type Group } from "@shared/budget-model";
 import { monthName, NumberField, plainAmount } from "@/components/budget-fields";
 import { ViewPicker } from "@/components/budget-monthly";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ const PARTS: { group: Group; title: string; totals: [Total, string][] }[] = [
 export function BudgetTable({ budget, at, editable, adjustments, onChange }: { budget: Budget; at: number; editable: boolean; adjustments: Adjustments; onChange: (a: Adjustments) => void }) {
   const [view, setView] = useState("period"), [cell, setCell] = useState<null | { line: BudgetLineRow; i: number }>(null);
   const start = yearStart(at), months = budget.months.slice(start, start + 12), all = view === "all";
-  const heads = view === "period" ? [monthName(budget.months[at]), "YTD", "Full year"] : all ? [...[0, 12, 24].map((y) => `${monthName(budget.months[y])} – ${monthName(budget.months[y + 11])}`), "36 months"] : [...months.map(monthName), "Full year"];
+  const heads = view === "period" ? [monthName(budget.months[at]), "YTD", "Full year"] : all ? [...[0, 12, 24].map((y) => yearName(budget.months, y, monthName)), "36 months"] : [...months.map(monthName), "Full year"];
   const values = (v: number[]) => { const p = periodSum(v, at); return view === "period" ? [p.month, p.ytd, p.year] : all ? [...[0, 12, 24].map((y) => periodSum(v, y).year), v.reduce((s, x) => s + x, 0)] : [...v.slice(start, start + 12), p.year]; };
   /** The month a column stands for, or -1 for a column of totals. */
   const monthAt = (k: number) => (view === "period" ? (k ? -1 : at) : !all && k < 12 ? start + k : -1);

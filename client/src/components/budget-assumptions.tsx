@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { BedDouble, Building2, CalendarRange, ChartLine, Receipt, Store, Users, UtensilsCrossed, Waves, Plus, Trash2, type LucideIcon } from "lucide-react";
-import { periodOf, periodSum, type Assumptions, type Budget, type DriverSection, COST_CODES } from "@shared/budget-model";
+import { periodOf, periodSum, type Assumptions, type Budget, type DriverSection, COST_CODES, BUDGET_MONTHS, addMonths } from "@shared/budget-model";
 import { monthName, MonthBox, NumberBox, NumberField } from "@/components/budget-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatKES } from "@/lib/format";
 
 type Section = "dates" | "staff" | "rooms" | "food" | "shops" | "streams" | "costs" | "season" | "assets";
@@ -22,7 +23,7 @@ export function AssumptionCards({ value: a, budget, at, editable, onChange }: { 
   const pay = lines((c) => c === "payroll"), food = lines((c) => ["restaurant", "bar", "movie", "conference"].includes(c)), rent = lines((c) => c === "shop_rent"), other = lines((c) => c.startsWith("s_")), costs = lines((c) => (COST_CODES as readonly string[]).includes(c));
   const occ = budget.drivers.find((d) => d.key === "occupancy")!, o = periodOf(occ, at), pc = (v: number) => `${Math.round(v * 10) / 10}%`;
   const cards: { key: Section; title: string; icon: LucideIcon; main: string; more: string }[] = [
-    { key: "dates", title: "Dates", icon: CalendarRange, main: `Hotel opens ${monthName(a.openingMonth)}`, more: `Budget starts ${monthName(a.startMonth)}` },
+    { key: "dates", title: "Dates", icon: CalendarRange, main: `Hotel opens ${monthName(a.openingMonth)}`, more: `Budget years ${a.startMonth.slice(0, 4)} to ${Number(a.startMonth.slice(0, 4)) + 2}` },
     { key: "staff", title: "Staffing", icon: Users, main: `${count(budget.people[at], "person", "people")}, ${formatKES(pay.month)} in ${m}`, more: later(pay) },
     { key: "rooms", title: "Rooms and occupancy", icon: BedDouble, main: occ.closed[at] ? `Not open in ${m}` : `${pc(o.month)} occupied in ${m}`, more: `YTD ${pc(o.ytd)}, full year ${pc(o.year)}` },
     { key: "food", title: "Restaurant, bar and events", icon: UtensilsCrossed, main: `${formatKES(food.month)} in ${m}`, more: later(food) },
@@ -85,8 +86,13 @@ function Fields({ section, a, set, editable }: { section: Section; a: Assumption
   switch (section) {
     case "dates": return (
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5"><Label>Budget starts</Label><MonthBox required label="Budget starts" value={a.startMonth} onChange={(v) => v && set({ startMonth: v, openingMonth: a.openingMonth < v ? v : a.openingMonth })} testId="input-start-month" /><p className="text-xs text-muted-foreground">The budget covers 36 months from here.</p></div>
-        <div className="space-y-1.5"><Label>Hotel opens</Label><MonthBox required label="Hotel opens" value={a.openingMonth} onChange={(v) => v && set({ openingMonth: v })} testId="input-opening-month" />{a.openingMonth < a.startMonth && <p className="text-xs text-destructive">Choose a month on or after the budget start.</p>}</div>
+        <div className="space-y-1.5"><Label>First financial year</Label>
+          <Select value={a.startMonth.slice(0, 4)} onValueChange={(y) => set({ startMonth: `${y}-01` })}>
+            <SelectTrigger aria-label="First financial year" data-testid="select-start-year"><SelectValue /></SelectTrigger>
+            <SelectContent>{Array.from({ length: 7 }, (_, i) => String(Number(a.startMonth.slice(0, 4)) - 3 + i)).map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}</SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">The budget covers three financial years, January to December.</p></div>
+        <div className="space-y-1.5"><Label>Hotel opens</Label><MonthBox required label="Hotel opens" value={a.openingMonth} onChange={(v) => v && set({ openingMonth: v })} testId="input-opening-month" />{(a.openingMonth < a.startMonth || a.openingMonth > addMonths(a.startMonth, BUDGET_MONTHS - 1)) && <p className="text-xs text-destructive">Choose a month inside the budget years.</p>}</div>
       </div>
     );
     case "staff": {

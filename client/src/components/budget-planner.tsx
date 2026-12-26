@@ -37,7 +37,7 @@ const thisMonth = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(
 
 const STATUS = { draft: "Draft", approved: "Approved", superseded: "Replaced" } as const;
 const StatusBadge = ({ status }: { status: BudgetPlanSummary["status"] }) => <Badge variant={status === "approved" ? "default" : status === "draft" ? "secondary" : "outline"}>{STATUS[status]}</Badge>;
-const when = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi" });
 const refresh = () => queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(budget-|director)/.test(String(q.queryKey[0])) });
 
 export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
@@ -52,8 +52,8 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
   const saved: Edit | null = useMemo(() => (plan ? { revision: plan.revision, name: plan.name, note: plan.note, assumptions: plan.assumptions, adjustments: plan.adjustments } : null), [plan]);
   const edit = (plan && unsaved.get(plan.id)) || saved, dirty = !!plan && unsaved.has(plan.id), draft = plan?.status === "draft", open = draft && canEdit;
   const budget = useMemo(() => (edit ? calculateBudget(edit.assumptions, edit.adjustments) : null), [edit]);
-  // Starts on this month, or on the budget's first month while that is still ahead.
-  const [month, setMonth] = useState(lastMonth ?? thisMonth()), at = Math.max(0, budget?.months.indexOf(month) ?? 0);
+  // Starts on this month, or on the opening month while that is still ahead.
+  const [month, setMonth] = useState(lastMonth ?? thisMonth()), shown = edit && !lastMonth && month < edit.assumptions.openingMonth ? edit.assumptions.openingMonth : month, at = Math.max(0, budget?.months.indexOf(shown) ?? 0);
   const goTo = (i: number) => { lastMonth = budget!.months[i]; setMonth(lastMonth); };
   const [naming, setNaming] = useState<null | { fromId: number | null; name: string }>(null), [approving, setApproving] = useState(false), [uploading, setUploading] = useState(false), [removing, setRemoving] = useState<BudgetPlanSummary | null>(null);
 
@@ -115,7 +115,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
 
   return (
     <div className="p-4 sm:p-6 space-y-5 w-full">
-      <PageHeader title="Budgeting" description="Plan 36 months, approve the budget, then follow it against what Finance has posted." />
+      <PageHeader title="Budgeting" description="Plan three financial years, January to December, approve the budget, then follow it against what Finance has posted." />
       <Tabs page value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="budget" data-testid="tab-budget">Budget</TabsTrigger>
@@ -167,25 +167,33 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
           {none ? empty : (
             <>
               {canEdit && <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setUploading(true)} data-testid="button-upload-budget"><Upload className="mr-1 h-4 w-4" />Upload budget</Button><Button size="sm" onClick={startNew} data-testid="button-new-budget"><Plus className="mr-1 h-4 w-4" />New budget</Button></div>}
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {plans?.map((p) => (
-                  <Card key={p.id} className="flex flex-col gap-3 p-4" data-testid={`card-version-${p.id}`}>
-                    <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words font-medium">{p.name}</p><StatusBadge status={p.status} /></div>
-                    <div className="space-y-0.5 text-xs text-muted-foreground">
-                      <p>36 months from {monthName(p.startMonth)}</p>
-                      {p.basedOnName && <p>Revised from {p.basedOnName}</p>}
-                      <p>{p.approvedAt ? `Approved by ${p.approvedBy}, ${when(p.approvedAt)}` : `Last changed by ${p.updatedBy}, ${when(p.updatedAt)}`}</p>
-                      {unsaved.has(p.id) && <p className="text-foreground">Has changes that are not saved</p>}
-                    </div>
-                    <div className="mt-auto flex flex-wrap gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { pick(p.id); setTab("budget"); }} data-testid={`button-open-version-${p.id}`}>Open</Button>
-                      <Button size="sm" variant="ghost" onClick={() => excel.mutate(p)} disabled={excel.isPending} data-testid={`button-excel-version-${p.id}`}><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>
-                      {canEdit && <Button size="sm" variant="ghost" onClick={() => revise(p)} data-testid={`button-revise-version-${p.id}`}><Copy className="mr-1 h-4 w-4" />{p.status === "draft" ? "Copy" : "Revise"}</Button>}
-                      {canEdit && p.status === "draft" && <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={() => setRemoving(p)} data-testid={`button-delete-version-${p.id}`}><Trash2 className="h-4 w-4" /></Button>}
-                    </div>
-                  </Card>
-                ))}
-              </div>
+              {!!plans?.length && (
+                <Card className="overflow-hidden">
+                  <Table stack={false} className="text-sm" data-testid="table-versions">
+                    <TableHeader><TableRow>
+                      <TableHead className="h-9 whitespace-nowrap px-2 sm:px-3"><span className="sm:hidden">No.</span><span className="hidden sm:inline">Version</span></TableHead><TableHead className="h-9 w-full px-2 sm:px-3 xl:w-auto">Budget</TableHead><TableHead className="hidden h-9 px-2 sm:px-3 xl:table-cell">File name</TableHead>
+                      <TableHead className="hidden h-9 whitespace-nowrap px-2 sm:px-3 lg:table-cell">Date and time</TableHead><TableHead className="hidden h-9 whitespace-nowrap px-2 sm:px-3 lg:table-cell">User ID</TableHead><TableHead className="hidden h-9 px-3 sm:table-cell">Status</TableHead><TableHead className="h-9 px-2 sm:px-3"><span className="sr-only">Actions</span></TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {[...plans].sort((a, b) => b.id - a.id).map((p) => (
+                        <TableRow key={p.id} data-testid={`row-version-${p.id}`}>
+                          <TableCell className="px-2 sm:px-3 py-1 tabular-nums">{p.id}</TableCell>
+                          <TableCell className="w-full max-w-0 px-2 sm:px-3 py-1 xl:w-auto xl:max-w-none"><button type="button" className="mr-2 break-words text-left font-medium underline-offset-4 hover:underline" title={p.basedOnName ? `Revised from ${p.basedOnName}` : undefined} onClick={() => { pick(p.id); setTab("budget"); }} data-testid={`button-open-version-${p.id}`}>{p.name}</button><span className="mr-2 text-xs text-muted-foreground sm:hidden">{STATUS[p.status]}</span>{unsaved.has(p.id) && <span className="text-xs text-muted-foreground">Not saved</span>}{p.fileName && <span className="block truncate text-xs text-muted-foreground xl:hidden" title={p.fileName}>{p.fileName}</span>}<span className="block truncate text-xs text-muted-foreground lg:hidden">{when(p.approvedAt ?? p.updatedAt)}, {p.userId}</span></TableCell>
+                          <TableCell className="hidden max-w-64 truncate px-2 sm:px-3 py-1 xl:table-cell" title={p.fileName ?? undefined}>{p.fileName ?? "–"}</TableCell>
+                          <TableCell className="hidden whitespace-nowrap px-2 sm:px-3 py-1 tabular-nums lg:table-cell">{when(p.approvedAt ?? p.updatedAt)}</TableCell>
+                          <TableCell className="hidden whitespace-nowrap px-2 sm:px-3 py-1 lg:table-cell">{p.userId}</TableCell>
+                          <TableCell className="hidden px-3 py-1 sm:table-cell"><StatusBadge status={p.status} /></TableCell>
+                          <TableCell className="px-2 sm:px-3 py-1"><div className="flex justify-end">
+                            <Button size="icon" variant="ghost" className="h-8 w-7 sm:w-8" title="Excel" aria-label={`Excel, ${p.name}`} onClick={() => excel.mutate(p)} disabled={excel.isPending} data-testid={`button-excel-version-${p.id}`}><FileSpreadsheet className="h-4 w-4" /></Button>
+                            {canEdit && <Button size="icon" variant="ghost" className="h-8 w-7 sm:w-8" title={p.status === "draft" ? "Copy" : "Revise"} aria-label={`${p.status === "draft" ? "Copy" : "Revise"} ${p.name}`} onClick={() => revise(p)} data-testid={`button-revise-version-${p.id}`}><Copy className="h-4 w-4" /></Button>}
+                            {canEdit && p.status === "draft" && <Button size="icon" variant="ghost" className="h-8 w-7 sm:w-8" title="Delete" aria-label={`Delete ${p.name}, version ${p.id}`} onClick={() => setRemoving(p)} data-testid={`button-delete-version-${p.id}`}><Trash2 className="h-4 w-4" /></Button>}
+                          </div></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
+              )}
             </>
           )}
         </TabsContent>
@@ -205,7 +213,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
       {approving && plan && <ApproveDialog plan={plan} busy={approve.isPending} onClose={() => setApproving(false)} onApprove={() => approve.mutate()} />}
       <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Delete {removing?.name}?</AlertDialogTitle><AlertDialogDescription>This draft and its figures are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogHeader><AlertDialogTitle>Delete version {removing?.id}, {removing?.name}?</AlertDialogTitle><AlertDialogDescription>This draft and its figures are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => removing && remove.mutate(removing.id)} data-testid="button-confirm-delete-budget">Delete</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -253,8 +261,8 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
   const month = thisMonth();
   const [from, setFrom] = useState(month), [to, setTo] = useState(month), [linking, setLinking] = useState(false);
   const { data, isLoading, error } = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${from}&to=${to}`], enabled: !!from && !!to, refetchOnMount: "always" });
-  // The budget year holding the last month chosen. It starts in the approved budget's first month of the year.
-  const start = data?.version?.startMonth ?? "2027-03", yearOf = (m: string) => { const y = `${m.slice(0, 4)}-${start.slice(5)}`; return y <= m ? y : addMonths(y, -12); }, y0 = to ? yearOf(to) : "", y1 = y0 && addMonths(y0, 11);
+  // The financial year, January to December, holding the last month chosen.
+  const yearOf = (m: string) => `${m.slice(0, 4)}-01`, y0 = to ? yearOf(to) : "", y1 = y0 && addMonths(y0, 11);
   const ytd = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${to}`], enabled: !!data && !!to, refetchOnMount: "always" }).data, whole = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${y1}`], enabled: !!data && !!to, refetchOnMount: "always" }).data;
   const sum = (g: string, k: "budget" | "actual", d = data) => d?.rows.filter((r) => r.group === g).reduce((s, r) => s + r[k], 0) ?? 0;
   const loose = (t: string, d = data) => d?.unlinked.filter((u) => u.type === t).reduce((s, u) => s + u.amount, 0) ?? 0;

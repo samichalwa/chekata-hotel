@@ -1,6 +1,7 @@
 import type { Adjustments, Assumptions } from "./budget-model";
 
-export type BudgetPlanSummary = { id: number; name: string; status: "draft" | "approved" | "superseded"; startMonth: string; note: string; basedOn: number | null; basedOnName: string | null; revision: number; updatedBy: string; updatedAt: number; approvedBy: string | null; approvedAt: number | null };
+/** `fileName`: the file it was uploaded from. `userId`: the sign-in name of whoever approved it, or changed it last. */
+export type BudgetPlanSummary = { id: number; name: string; status: "draft" | "approved" | "superseded"; startMonth: string; note: string; basedOn: number | null; basedOnName: string | null; revision: number; updatedBy: string; updatedAt: number; approvedBy: string | null; approvedAt: number | null; fileName: string | null; userId: string };
 /** `replaced`: income targets typed in by hand that this budget took the place of when it was approved. */
 export type BudgetPlan = BudgetPlanSummary & { assumptions: Assumptions; adjustments: Adjustments; replaced: { month: string; stream: string; amount: number; notes: string | null }[] };
 export type ActualRow = { key: string; name: string; group: "income" | "cost"; budget: number; actual: number; difference: number; flag: "over" | "behind" | null };

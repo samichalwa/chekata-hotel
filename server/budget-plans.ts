@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
+import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, financialYears, yearName, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
 import type { ActualRow, BudgetActuals, BudgetFileCheck, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
 import { requireModule } from "./auth";
 import { sql } from "./storage";
@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS budget_versions (
 CREATE UNIQUE INDEX IF NOT EXISTS budget_versions_one_approved ON budget_versions (status) WHERE status = 'approved';
 CREATE TABLE IF NOT EXISTS budget_version_lines (
   id SERIAL PRIMARY KEY, version_id INTEGER NOT NULL, month TEXT NOT NULL, line_code TEXT NOT NULL, line_name TEXT NOT NULL, line_group TEXT NOT NULL, stream TEXT, sort INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL, UNIQUE (version_id, month, line_code));
-CREATE TABLE IF NOT EXISTS budget_account_links (account_code TEXT PRIMARY KEY, line_code TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL);`;
+CREATE TABLE IF NOT EXISTS budget_account_links (account_code TEXT PRIMARY KEY, line_code TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL);
+ALTER TABLE budget_versions ADD COLUMN IF NOT EXISTS file_name TEXT, ADD COLUMN IF NOT EXISTS updated_by_id TEXT, ADD COLUMN IF NOT EXISTS approved_by_id TEXT;`;
 export const createBudgetPlanTables = (db: any) => db.unsafe(TABLES);
 
 /** Where a cost account counts until someone changes it under Account links. */
@@ -45,21 +46,32 @@ function tidy(a: Assumptions, adj: Adjustments): Adjustments {
   for (const [line, by] of Object.entries(adj)) if (lines.has(line)) { const kept = Object.fromEntries(Object.entries(by).filter(([m]) => months.has(m))); if (Object.keys(kept).length) out[line] = kept; }
   return out;
 }
-const summary = (r: any): BudgetPlanSummary => ({ id: r.id, name: r.name, status: r.status, startMonth: r.start_month, note: r.note ?? "", basedOn: r.based_on, basedOnName: r.based_on_name ?? null, revision: r.revision, updatedBy: r.updated_by, updatedAt: Number(r.updated_at), approvedBy: r.approved_by, approvedAt: r.approved_at == null ? null : Number(r.approved_at) });
-const plan = (r: any): BudgetPlan => ({ ...summary(r), assumptions: JSON.parse(r.assumptions), adjustments: JSON.parse(r.adjustments), replaced: r.replaced_lines ? JSON.parse(r.replaced_lines) : [] });
+const summary = (r: any): BudgetPlanSummary => ({ id: r.id, name: r.name, status: r.status, startMonth: r.start_month, note: r.note ?? "", basedOn: r.based_on, basedOnName: r.based_on_name ?? null, revision: r.revision, updatedBy: r.updated_by, updatedAt: Number(r.updated_at), approvedBy: r.approved_by, approvedAt: r.approved_at == null ? null : Number(r.approved_at), fileName: r.file_name ?? null, userId: r.approved_at == null ? r.updated_by_id ?? r.updated_by_login ?? r.updated_by : r.approved_by_id ?? r.approved_by_login ?? r.approved_by });
+/** A draft made before budget years ran January to December opens in those years. An approved budget stays as approved. */
+const plan = (r: any): BudgetPlan => {
+  const s = summary(r), saved = { assumptions: JSON.parse(r.assumptions) as Assumptions, adjustments: JSON.parse(r.adjustments) as Adjustments }, now = s.status === "draft" ? inYears(saved.assumptions, saved.adjustments) : saved;
+  return { ...s, ...now, startMonth: now.assumptions.startMonth, replaced: r.replaced_lines ? JSON.parse(r.replaced_lines) : [] };
+};
+const inYears = (a: Assumptions, adj: Adjustments) => { const assumptions = financialYears(a); return { assumptions, adjustments: tidy(assumptions, adj) }; };
+/** Versions saved before sign-in names were kept: found from the person's name when only one user has it. */
+const logins = (db: any) => db`(SELECT MIN(u.username) FROM users u WHERE u.full_name = v.updated_by HAVING COUNT(*) = 1) AS updated_by_login, (SELECT MIN(u.username) FROM users u WHERE u.full_name = v.approved_by HAVING COUNT(*) = 1) AS approved_by_login`;
 async function find(id: string | number, tx: any = sql, lock = false) {
-  const [r] = await tx`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on WHERE v.id = ${Number(id)} ${lock ? tx`FOR UPDATE OF v` : tx``}`;
+  const [r] = await tx`SELECT v.*, b.name AS based_on_name, ${logins(tx)} FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on WHERE v.id = ${Number(id)} ${lock ? tx`FOR UPDATE OF v` : tx``}`;
   return r ?? fail("This budget no longer exists.", 404);
 }
+/** The sign-in name of whoever is making the change. */
+const signIn = (req: Request): string | null => (req as any).user?.username ?? null;
 const sameRevision = (r: any, revision: unknown) => { if (Number(revision) !== r.revision) fail(`${r.updated_by} changed this budget after you opened it. Reload the page before saving.`, 409); };
 
 // ---------- the income targets used by Today, Daily Close, the daily report and Reports ----------
 const coveredStreams = (a: Assumptions) => Array.from(new Set([...budgetLinesOf(a).map((l) => l.stream), ...budgetLinesOf(startingAssumptions()).map((l) => l.stream)].filter(Boolean))) as string[];
-const handEntered = (tx: any, a: Assumptions) => tx`SELECT month, income_stream_code AS stream, budgeted_amount AS amount, notes FROM budget_lines
-  WHERE version_id IS NULL AND month BETWEEN ${a.startMonth} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND income_stream_code IN ${tx(coveredStreams(a))} ORDER BY month, income_stream_code`;
-async function writeTargets(tx: any, id: number, name: string, a: Assumptions) {
+/** Targets start with the budget's first income, so those entered by hand for the months before opening stay. */
+const targetsFrom = (a: Assumptions, b: Budget) => b.months[Math.max(0, b.totals.findIndex((t) => t.income))];
+const handEntered = (tx: any, a: Assumptions, b: Budget) => tx`SELECT month, income_stream_code AS stream, budgeted_amount AS amount, notes FROM budget_lines
+  WHERE version_id IS NULL AND month BETWEEN ${targetsFrom(a, b)} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND income_stream_code IN ${tx(coveredStreams(a))} ORDER BY month, income_stream_code`;
+async function writeTargets(tx: any, id: number, name: string, a: Assumptions, b: Budget) {
   const now = Date.now();
-  await tx`DELETE FROM budget_lines WHERE month BETWEEN ${a.startMonth} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND (version_id IS NOT NULL OR income_stream_code IN ${tx(coveredStreams(a))})`;
+  await tx`DELETE FROM budget_lines WHERE month BETWEEN ${a.startMonth} AND ${addMonths(a.startMonth, BUDGET_MONTHS - 1)} AND (version_id IS NOT NULL OR (month >= ${targetsFrom(a, b)} AND income_stream_code IN ${tx(coveredStreams(a))}))`;
   await tx`INSERT INTO budget_lines (month, income_stream_code, budgeted_amount, notes, version_id, created_at, updated_at)
     SELECT month, stream, SUM(amount), ${`From ${name}`}, ${id}::int, ${now}::bigint, ${now}::bigint FROM budget_version_lines WHERE version_id = ${id} AND line_group = 'income' AND stream IS NOT NULL GROUP BY month, stream HAVING SUM(amount) <> 0`;
 }
@@ -126,7 +138,7 @@ export function budgetWorkbook(p: BudgetPlan, b: Budget): ExcelJS.Workbook {
   const state = p.status === "approved" ? "Approved" : p.status === "draft" ? "Draft" : "Replaced by a later version", title = `${p.name} (${state})`;
   const col = (n: number) => { let s = ""; while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); } return s; };
   const page = { orientation: "landscape" as const, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  const years = Array.from({ length: Math.ceil(last / 12) }, (_, y) => ({ name: `${monthName(b.months[y * 12])} – ${monthName(b.months[Math.min(last, y * 12 + 12) - 1])}`, a: y * 12, z: Math.min(last, y * 12 + 12) }));
+  const years = Array.from({ length: Math.ceil(last / 12) }, (_, y) => ({ name: yearName(b.months, y * 12, monthName), a: y * 12, z: Math.min(last, y * 12 + 12) }));
   const part = (v: number[], y: { a: number; z: number }) => r2(v.slice(y.a, y.z).reduce((s, x) => s + x, 0));
 
   const yearly = wb.addWorksheet("Yearly summary", { pageSetup: { ...page, fitToHeight: 1 } }), monthly = wb.addWorksheet("Monthly budget", { views: [{ state: "frozen", xSplit: 1, ySplit: 4 }], pageSetup: page });
@@ -149,7 +161,7 @@ export function budgetWorkbook(p: BudgetPlan, b: Budget): ExcelJS.Workbook {
   monthly.getColumn(1).width = 34;
   for (let c = 2; c <= last + 1; c++) { monthly.getColumn(c).width = 13; for (let r = 4; r <= monthly.rowCount; r++) { monthly.getCell(r, c).alignment = { horizontal: "right" }; if (r > 4) monthly.getCell(r, c).numFmt = KES; } }
 
-  addTitleBlock(yearly, "The Chekata", title, undefined, undefined, "D"); yearly.getCell("A2").value = "Totals for each 12 months, KES";
+  addTitleBlock(yearly, "The Chekata", title, undefined, undefined, "D"); yearly.getCell("A2").value = b.months[0].endsWith("-01") ? "Totals for each financial year, January to December, KES" : "Totals for each 12 months, KES";
   styleHeaderRow(yearly.addRow(["Line", ...years.map((y) => y.name)]));
   const linked = (key: string, name: string, v: number[], total = false) => { const r = yearly.addRow([name, ...years.map((y) => ({ formula: `SUM('Monthly budget'!${col(y.a + 2)}${at[key]}:${col(y.z + 1)}${at[key]})`, result: part(v, y) }))]); if (total) styleTotalsRow(r); };
   const T: Partial<Record<Group, [string, string, keyof Budget["totals"][number]][]>> = { income: [["income", "Total income", "income"]], direct: [["direct", "Total direct costs", "direct"]], operating: [["operating", "Total operating costs", "operating"], ["ebitda", "Operating profit", "ebitda"]], below: [["below", "Total depreciation and interest", "below"], ["profit", "Net profit before tax", "profit"]], cash: [["cash", "Cash after loan payments", "cash"]] };
@@ -199,22 +211,22 @@ const view = requireModule("budgeting");
 
 export function registerBudgetPlanRoutes(app: Express) {
   app.get("/api/budget-plans", view, wrap(async (_req, res) => {
-    res.json((await sql`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
+    res.json((await sql`SELECT v.*, b.name AS based_on_name, ${logins(sql)} FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
   }));
   app.post("/api/budget-plans", view, wrap(async (req, res) => {
-    const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, a: Assumptions = base ? JSON.parse(base.assumptions) : startingAssumptions();
-    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at)
-      VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, { assumptions: a, adjustments } = base ? inYears(JSON.parse(base.assumptions), JSON.parse(base.adjustments)) : { assumptions: startingAssumptions(), adjustments: {} };
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at, updated_by_id)
+      VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(adjustments)}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}, ${signIn(req)}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-plans/:id", view, wrap(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
   app.patch("/api/budget-plans/:id", view, wrap(async (req, res) => {
-    const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments); b.assumptions = tidyMonthly(b.assumptions);
+    const b = read(change, req.body); b.assumptions = tidyMonthly(financialYears(b.assumptions)); const adj = tidy(b.assumptions, b.adjustments);
     await sql.begin(async (tx: any) => {
       const r = await find(String(req.params.id), tx, true);
       if (r.status !== "draft") fail("An approved budget can't be changed. Revise it to make a new draft.", 409);
       sameRevision(r, b.revision);
-      await tx`UPDATE budget_versions SET name = ${b.name}, note = ${b.note.trim()}, start_month = ${b.assumptions.startMonth}, assumptions = ${JSON.stringify(b.assumptions)}, adjustments = ${JSON.stringify(adj)}, revision = revision + 1, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${r.id}`;
+      await tx`UPDATE budget_versions SET name = ${b.name}, note = ${b.note.trim()}, start_month = ${b.assumptions.startMonth}, assumptions = ${JSON.stringify(b.assumptions)}, adjustments = ${JSON.stringify(adj)}, revision = revision + 1, updated_by = ${who(req)}, updated_at = ${Date.now()}, updated_by_id = ${signIn(req)} WHERE id = ${r.id}`;
     });
     res.json(plan(await find(String(req.params.id))));
   }));
@@ -224,8 +236,8 @@ export function registerBudgetPlanRoutes(app: Express) {
     res.status(204).end();
   }));
   app.get("/api/budget-plans/:id/approval", view, wrap(async (req, res) => {
-    const r = await find(String(req.params.id)), [now] = await sql`SELECT name FROM budget_versions WHERE status = 'approved'`;
-    res.json({ handEntered: (await handEntered(sql, JSON.parse(r.assumptions))).length, replaces: now?.name ?? null });
+    const p = plan(await find(String(req.params.id))), a = p.assumptions, [now] = await sql`SELECT name FROM budget_versions WHERE status = 'approved'`;
+    res.json({ handEntered: (await handEntered(sql, a, calculateBudget(a, p.adjustments))).length, replaces: now?.name ?? null });
   }));
   app.post("/api/budget-plans/:id/approve", view, wrap(async (req, res) => {
     await sql.begin(async (tx: any) => {
@@ -233,13 +245,13 @@ export function registerBudgetPlanRoutes(app: Express) {
       const r = await find(String(req.params.id), tx);
       if (r.status !== "draft") fail("This budget is already approved.", 409);
       sameRevision(r, req.body?.revision);
-      const a = read(assumptionsSchema, JSON.parse(r.assumptions)), b = calculateBudget(a, JSON.parse(r.adjustments)), now = Date.now();
+      const p = plan(r), a = read(assumptionsSchema, p.assumptions), b = calculateBudget(a, p.adjustments), now = Date.now();
       const rows = b.lines.flatMap((l, sort) => b.months.map((month, i) => ({ version_id: r.id, month, line_code: l.code, line_name: l.name, line_group: l.group, stream: l.stream ?? null, sort, amount: l.amounts[i] })));
       for (let i = 0; i < rows.length; i += 500) await tx`INSERT INTO budget_version_lines ${tx(rows.slice(i, i + 500))}`;
-      const replaced = await handEntered(tx, a);
+      const replaced = await handEntered(tx, a, b);
       await tx`UPDATE budget_versions SET status = 'superseded' WHERE status = 'approved'`;
-      await tx`UPDATE budget_versions SET status = 'approved', approved_by = ${who(req)}, approved_at = ${now}, replaced_lines = ${JSON.stringify(replaced)} WHERE id = ${r.id}`;
-      await writeTargets(tx, r.id, r.name, a);
+      await tx`UPDATE budget_versions SET status = 'approved', start_month = ${a.startMonth}, assumptions = ${JSON.stringify(a)}, adjustments = ${JSON.stringify(p.adjustments)}, approved_by = ${who(req)}, approved_at = ${now}, approved_by_id = ${signIn(req)}, replaced_lines = ${JSON.stringify(replaced)} WHERE id = ${r.id}`;
+      await writeTargets(tx, r.id, r.name, a, b);
       await tagIncomeAccounts(tx);
     });
     res.json(plan(await find(String(req.params.id))));
@@ -251,7 +263,7 @@ export function registerBudgetPlanRoutes(app: Express) {
   // The file to fill in, holding a budget's figures or, without `from`, the starting ones.
   app.get("/api/budget-file", view, wrap(async (req, res) => {
     const p = req.query.from ? plan(await find(String(req.query.from))) : null;
-    await sendWorkbook(res, budgetFile(p ? `${p.name} – new`.slice(0, 80) : "New budget", p?.assumptions ?? startingAssumptions(), p?.adjustments ?? {}), "Budget-File", { start: 0, end: 0 } as any);
+    await sendWorkbook(res, budgetFile(p ? `${p.name} – new`.slice(0, 80) : "New budget", p ? financialYears(p.assumptions) : startingAssumptions(), p?.adjustments ?? {}), "Budget-File", { start: 0, end: 0 } as any);
   }));
   // Reads a filled-in file. With `create` it becomes a new draft; without, only the check is returned.
   app.post("/api/budget-file", view, wrap(async (req, res) => {
@@ -259,14 +271,15 @@ export function registerBudgetPlanRoutes(app: Express) {
     if (!buf.length) fail("Choose a file to upload.");
     if (buf.length > 5 * 1024 * 1024) fail("The file is larger than 5 MB.");
     const f = await readBudgetFile(buf), a = f.assumptions;
+    if (a) f.adjustments = tidy(a, f.adjustments);
     if (!a) { res.json({ name: f.name, problems: f.problems } satisfies BudgetFileCheck); return; }
     if (req.body?.create !== true) {
       const b = calculateBudget(a, f.adjustments), year = (k: "income" | "ebitda" | "profit" | "cash") => r2(b.totals.slice(0, 12).reduce((s, t) => s + t[k], 0)), cells = (x: Record<string, object>) => Object.values(x).reduce((s, by) => s + Object.keys(by).length, 0);
       res.json({ name: f.name, problems: [], preview: { startMonth: a.startMonth, openingMonth: a.openingMonth, income: year("income"), ebitda: year("ebitda"), profit: year("profit"), cash: year("cash"), people: b.people[11], monthly: cells(a.monthly ?? {}), byHand: cells(f.adjustments) } } satisfies BudgetFileCheck); return;
     }
-    const name = read(newPlan, { name: req.body?.name }).name, by = who(req), now = Date.now();
-    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, created_by, created_at, updated_by, updated_at)
-      VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    const name = read(newPlan, { name: req.body?.name }).name, fileName = String(req.body?.fileName ?? "").trim().slice(0, 200) || null, by = who(req), now = Date.now();
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, created_by, created_at, updated_by, updated_at, updated_by_id, file_name)
+      VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}, ${signIn(req)}, ${fileName}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-actuals", view, wrap(async (req: Request, res) => {
