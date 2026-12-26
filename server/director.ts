@@ -101,12 +101,12 @@ const STREAMS: StreamDef[] = [
     },
   },
   {
-    key: "water", label: "Water Sales", module: "water-sales", link: "/water-sales",
-    query: ({ from, to }) => waterSalesIncome(from, to),
-  },
-  {
-    key: "water_bills", label: "Metered Water Bills", module: "water-sales", link: "/water-sales",
-    query: ({ from, to }) => meteredWaterIncome(from, to),
+    // Metered bill payments and bulk or bucket sales together, as in Reports.
+    key: "water", label: "Water", module: "water-sales", link: "/water-sales",
+    query: async ({ from, to }) => {
+      const [sold, metered] = await Promise.all([waterSalesIncome(from, to), meteredWaterIncome(from, to)]);
+      return { amount: sold.amount + metered.amount, count: sold.count + metered.count };
+    },
   },
   {
     key: "rent", label: "Shop Rent & Electricity", module: "tenants", link: "/tenants",
