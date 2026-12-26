@@ -67,12 +67,6 @@ async function writeTargets(tx: any, id: number, name: string, a: Assumptions) {
 async function tagIncomeAccounts(tx: any) {
   for (const x of await accounts(tx)) if (x.type === "income" && linkOf(x) !== (x.stream ?? "")) await tx`UPDATE chart_of_accounts SET income_stream_code = ${linkOf(x) || null} WHERE code = ${x.code}`;
 }
-/** Copying Live over Test brings Live's targets and clears the streams on accounts; the budget approved in Test puts its own back. */
-export async function restoreBudgetTargets(db: any) {
-  await db`UPDATE budget_lines SET version_id = NULL WHERE version_id IS NOT NULL`; // the numbers belong to Live's budgets, which are not copied
-  const done = await db`SELECT * FROM budget_versions WHERE status IN ('approved', 'superseded') ORDER BY approved_at, id`; // oldest first, as they were approved
-  if (done.length) await db.begin(async (tx: any) => { for (const r of done) await writeTargets(tx, r.id, r.name, JSON.parse(r.assumptions)); await tagIncomeAccounts(tx); });
-}
 /** A target that comes from the approved budget is changed by revising the budget. */
 export async function lockedTarget(where: { id: number } | { month: string; stream: string }): Promise<string | null> {
   const [r] = "id" in where ? await sql`SELECT v.name FROM budget_lines b JOIN budget_versions v ON v.id = b.version_id WHERE b.id = ${where.id}`

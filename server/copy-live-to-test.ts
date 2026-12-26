@@ -4,152 +4,22 @@ import path from "node:path";
 import { liveSql, testSql, isTestDbConfigured } from "./storage";
 import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 
-// Every business-data table that "Copy live to test" clones wholesale from
-// Live into Test, replacing whatever was there before. Deliberately
-// excludes:
-//   - sessions            Test always authenticates through Live's session
-//                          store (server/session-store.ts); Test's own
-//                          sessions table is never used.
-//   - test_message_log    Local bookkeeping for whichever database it
-//                          lives in — not cloned data.
-//   - test_copy_runs      The audit trail of copy operations, always kept
-//                          on Live regardless of which DB is being copied.
-//   - budget_versions, budget_version_lines, budget_account_links
-//                          Test keeps its own budgets, so trial drafts are never lost
-//                          and Live's budgets are only changed in Live.
-//   - password_reset_tokens  Live, time-limited security tokens. Copying
-//                          them into Test would be a needless security
-//                          surface for zero functional benefit.
-//   - app_keys, push_subscriptions, outlet_pay_tokens  Each environment keeps
-//                          its own phone-alert keys and payment QR codes.
-//   - shpms_*              The Seanes Homes link and its messages. Test has its
-//                          own link; copying Live's would let Test act on real leases.
-//   - app_migrations, daily_report_log  Bookkeeping of the database itself.
-export const COPY_TABLES = [
-  "roles",
-  "role_permissions",
-  "user_roles",
-  "user_access",
-  "user_permissions",
-  "access_names",
-  "accommodation_bookings",
-  "accounting_periods",
-  "shop_settings",
-  "shop_products",
-  "shop_orders",
-  "shop_order_lines",
-  "approval_matrix_rules",
-  "asset_categories",
-  "asset_depreciation_schedules",
-  "assets",
-  "attendance_records",
-  "automation_log",
-  "automation_settings",
-  "bank_accounts",
-  "bank_reconciliations",
-  "bill_settings",
-  "budget_lines",
-  "chart_of_accounts",
-  "gl_account_changes",
-  "finance_reports",
-  "definition_list_items",
-  "definition_lists",
-  "document_sequences",
-  "documents",
-  "expenses",
-  "expiry_items",
-  "facilities",
-  "facility_bookings",
-  "goods_receipt_lines",
-  "goods_receipts",
-  "guest_identity_documents",
-  "inspection_items",
-  "inspections",
-  "integrity_runs",
-  "internal_requisition_lines",
-  "internal_requisitions",
-  "inventory_items",
-  "inventory_item_codes",
-  "inventory_item_locations",
-  "journal_entries",
-  "journal_entry_lines",
-  "laundry_batches",
-  "leave_balances",
-  "leave_requests",
-  "leave_types",
-  "loan_date_changes",
-  "loan_returns",
-  "lost_items",
-  "maintenance_issues",
-  "maintenance_plans",
-  "menu_components",
-  "menu_items",
-  "menu_option_groups",
-  "menu_options",
-  "meter_readings",
-  "movie_seat_bookings",
-  "movie_shows",
-  "notifications",
-  "online_payments",
-  "order_items",
-  "orders",
-  "paye_bands",
-  "payment_vouchers",
-  "picking_slips",
-  "payroll_lines",
-  "payroll_runs",
-  "permission_table_rules",
-  "pos_customers",
-  "pos_payments",
-  "purchase_order_lines",
-  "purchase_orders",
-  "purchase_requisition_lines",
-  "purchase_requisitions",
-  "recipe_ingredients",
-  "recipes",
-  "rent_invoice_payments",
-  "rent_invoices",
-  "room_cleanings",
-  "rooms",
-  "settings",
-  "shops",
-  "sms_log",
-  "staff",
-  "statutory_rate_tables",
-  "stock_ledger",
-  "stores",
-  "supplier_returns",
-  "supplier_return_lines",
-  "supplier_credits",
-  "supplier_credit_lines",
-  "supplier_credit_uses",
-  "supplier_bill_lines",
-  "supplier_bill_payments",
-  "supplier_bills",
-  "supplier_items",
-  "suppliers",
-  "table_reservations",
-  "tables",
-  "taxes",
-  "temporary_labor_requisition_lines",
-  "temporary_labor_requisitions",
-  "tenancy_leases",
-  "tenants",
-  "users",
-  "water_bill_payments",
-  "water_bills",
-  "water_bucket_prices",
-  "water_customers",
-  "water_deposits",
-  "water_disconnect_notices",
-  "water_payment_claims",
-  "water_readings",
-  "water_reminder_log",
-  "water_sales",
-  "water_tariffs",
-  "wifi_grants",
-  "wifi_vouchers",
-] as const;
+// "Copy Live to Test" makes Test a replica of Live: every table is copied, including
+// any added later, except these. What stays out is either a key or link that would let
+// Test act on real people, or a database's own bookkeeping.
+const NOT_COPIED = new Set([
+  "sessions", "password_reset_tokens", // sign-ins and reset links; Test signs in through Live's sessions
+  "app_keys", "push_subscriptions", "outlet_pay_tokens", // phone-alert keys, phones and payment QR codes
+  "shpms_link", "shpms_events", // the Seanes Homes link: Test keeps its own, so it never acts on real leases
+  "test_message_log", "test_copy_runs", "app_migrations", "daily_report_log", "access_differences",
+]);
+// These point at one another, so each is copied after the one it depends on.
+const COPIED_IN_ORDER = ["shop_products", "shop_orders", "shop_order_lines", "shop_files"];
+
+export async function tablesToCopy(): Promise<string[]> {
+  const rows = await liveSql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`;
+  return [...COPIED_IN_ORDER, ...rows.map((r) => r.t as string).filter((t) => !NOT_COPIED.has(t) && !COPIED_IN_ORDER.includes(t))];
+}
 
 // Columns that hold `/uploads/...` URLs pointing at files on local disk.
 // After the row copy, these get rewritten in Test to point at the isolated
@@ -218,10 +88,10 @@ async function isCopyAlreadyRunning(): Promise<boolean> {
   return latest?.status === "running";
 }
 
-async function createRun(startedByUserId: number, startedByUsername: string): Promise<number> {
+async function createRun(startedByUserId: number, startedByUsername: string, tablesTotal: number): Promise<number> {
   const [row] = await liveSql`
     INSERT INTO test_copy_runs (started_by_user_id, started_by_username, status, current_step, tables_total, started_at)
-    VALUES (${startedByUserId}, ${startedByUsername}, 'running', 'Starting…', ${COPY_TABLES.length}, ${Date.now()})
+    VALUES (${startedByUserId}, ${startedByUsername}, 'running', 'Starting…', ${tablesTotal}, ${Date.now()})
     RETURNING id
   `;
   return row.id;
@@ -287,11 +157,20 @@ function countFilesRecursive(dir: string): number {
 }
 
 async function copyUploadedFiles(): Promise<number> {
-  if (!fs.existsSync(UPLOADS_ROOT)) return 0;
+  if (!fs.existsSync(UPLOADS_ROOT)) return copyPrivateFiles();
   await fs.promises.rm(TEST_UPLOADS_ROOT, { recursive: true, force: true });
   await fs.promises.mkdir(path.dirname(TEST_UPLOADS_ROOT), { recursive: true });
   await fs.promises.cp(UPLOADS_ROOT, TEST_UPLOADS_ROOT, { recursive: true });
-  return countFilesRecursive(TEST_UPLOADS_ROOT);
+  return countFilesRecursive(TEST_UPLOADS_ROOT) + (await copyPrivateFiles());
+}
+
+// Supplier bills and customers' print files are kept apart from the public uploads, one folder per environment.
+async function copyPrivateFiles(): Promise<number> {
+  const [from, to] = ["live", "test"].map((env) => path.join(process.cwd(), "uploads-private", env));
+  await fs.promises.rm(to, { recursive: true, force: true });
+  if (!fs.existsSync(from)) return 0;
+  await fs.promises.cp(from, to, { recursive: true });
+  return countFilesRecursive(to);
 }
 
 // Runs the whole copy in the background and reports progress via the
@@ -307,13 +186,14 @@ export async function startCopyLiveToTest(startedByUserId: number, startedByUser
     throw new Error("A copy is already in progress. Wait for it to finish before starting another.");
   }
 
-  const runId = await createRun(startedByUserId, startedByUsername);
+  const tables = await tablesToCopy();
+  const runId = await createRun(startedByUserId, startedByUsername, tables.length);
 
   (async () => {
     let rowsCopied = 0;
     let tablesDone = 0;
     try {
-      for (const table of COPY_TABLES) {
+      for (const table of tables) {
         await updateRun(runId, { currentStep: `Copying ${table}…` });
         const n = await copyTable(table);
         rowsCopied += n;
@@ -324,8 +204,6 @@ export async function startCopyLiveToTest(startedByUserId: number, startedByUser
       forgetAccess();
       await updateRun(runId, { currentStep: "Pointing document/photo links at the isolated Test file copy…" });
       await rewriteFileUrls();
-      const { restoreBudgetTargets } = await import("./budget-plans");
-      await restoreBudgetTargets(testSql!);
 
       await updateRun(runId, { currentStep: "Copying uploaded files (guest IDs, leases, staff & asset photos)…" });
       const filesCopied = await copyUploadedFiles();
