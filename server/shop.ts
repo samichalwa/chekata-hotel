@@ -39,12 +39,11 @@ export const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => a
 };
 
 const perms = (req: Request) => parsePermissions((req as any).user?.permissions ?? "[]") as string[];
-export const holds = (req: Request, id: string) => !!(req as any).user?.isAdmin || perms(req).includes("shop") || perms(req).includes(`shop:${id}`);
 /** Admin, the whole Hotel Shop right, or a function that covers this address. A refusal names the right needed. */
 export const need = (id: string) => Object.assign((req: Request, res: Response, next: NextFunction) => {
   const u = (req as any).user;
   if (!u) return res.status(401).json({ error: "Not signed in" });
-  if (u.isAdmin || perms(req).includes("shop") || functionsAllow(perms(req), { method: req.method, path: req.path, query: req.query as any, body: req.body })) return next();
+  if (u.isAdmin || (req as any).allowedByCodes || perms(req).includes("shop") || functionsAllow(perms(req), { method: req.method, path: req.path, query: req.query as any, body: req.body })) return next();
   res.status(403).json({ ...deniedReply(codesNeeded({ method: req.method, path: req.path, query: req.query as any, body: req.body })) });
 }, { modules: ["shop"] as ModuleKey[] });
 

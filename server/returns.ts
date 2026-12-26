@@ -1,4 +1,5 @@
 // Goods sent back to a supplier, and goods receipts recorded by mistake. Both move stock and accounts together.
+import { may } from "./access-store";
 import { deniedMessage } from "@shared/access-map";
 import type { Express, Request } from "express";
 import PDFDocument from "pdfkit";
@@ -19,10 +20,7 @@ import { dateChanges } from "@shared/orders";
 import type { Returnable, ReturnFull, ReturnRow } from "@shared/returns";
 
 const G = "/api/purchasing/goods-receipts", R = "/api/purchasing/returns", PAGE = "/purchasing/receipts", EPS = 0.0001;
-const refusal = (req: Request) => {
-  const u = (req as any).user, p = parsePermissions(u?.permissions ?? "[]") as string[];
-  return u?.isAdmin || p.includes("purchasing") || functionsAllow(p, { method: "POST", path: R }) ? "" : deniedMessage("PUR011");
-};
+const refusal = (req: Request) => may((req as any).user, "PUR011") ? "" : deniedMessage("PUR011");
 const must = (req: Request) => { const no = refusal(req); if (no) throw new ShopError(no, 403); };
 const balance = async (tx: any, itemId: number, storeId: number) => n((await tx`SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END), 0) AS b FROM stock_ledger WHERE item_id = ${itemId} AND store_id = ${storeId}`)[0].b);
 const q3 = (v: number) => Math.round(v * 1000) / 1000;

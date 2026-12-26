@@ -3,16 +3,15 @@ import { ACCESS_LINES, AREA_OF, OWNER_ONLY, SCREEN_OF, codesNeeded, deniedReply,
 import { ACTION_CODES, SCREEN_CODES } from "@shared/access-codes";
 import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
 import type { ModuleKey } from "@shared/schema";
-import { getCurrentEnvironment } from "./db-context";
+import { areasOf } from "@shared/access-grants";
+import { copyFromOldRights, loadAccess, permissionsOfUser } from "./access-store";
 import { sql, storage } from "./storage";
 import { parsePermissions, requireAdmin, requireAuth, tableKeyForWrite } from "./auth";
 
 /**
- * The permission codes decide every request after sign-in. The codes are worked out from the rights each person
- * holds, and the older checks still stand behind them, so nobody gains anything. Any difference between the two is kept.
- * ACCESS_DECIDED_BY=rights in the server's .env, then a restart, hands the decision back to the older checks.
+ * The permission codes decide every request after sign-in. The codes come from the person's roles and what they were given
+ * themselves (server/access-store.ts). The older rights are read once, to give everyone the codes for what they already hold.
  */
-const CODES_DECIDE = process.env.ACCESS_DECIDED_BY !== "rights";
 export type Person = { username: string; isAdmin: number; permissions: string; [tick: string]: unknown };
 type Guard = { modules?: readonly ModuleKey[]; tick?: string; admin?: boolean; owner?: boolean; anyBooking?: boolean; tableKey?: string };
 export type Today = Map<string, Guard[]>;
@@ -113,45 +112,47 @@ export function codesAllow(p: Person, held: Held, a: Asked): boolean {
   return holdsCodes(held, codesNeeded(a));
 }
 
-/** Decides each request after sign-in by the codes, and records where the older checks would have said otherwise. */
-export function registerAccessCompare(app: Express) {
+/** Gives everyone not copied yet the codes for what they hold today, in the database this request works in. */
+export async function copyRights(today: Today) {
+  const people = [];
+  for (const u of await storage.listStoredUsers()) {
+    if (u.isAdmin || u.accessCopiedAt) continue;
+    const blocked = new Set((await storage.listPermissionTableRulesForUser(u.id)).filter((r) => !r.canWrite).map((r) => r.tableKey as string));
+    people.push({ id: u.id, codes: codesFromToday(u as unknown as Person, blocked, today).codes });
+  }
+  if (people.length) await copyFromOldRights(people);
+}
+
+export const heldBy = (user: any): Held => { const codes = new Set<string>(user.codes ?? []); return { codes, areas: areasOf(codes) }; };
+
+/** Decides each request after sign-in by the person's permission codes, and keeps a note of each refusal. */
+export function registerAccess(app: Express) {
   let today: Today | undefined;
-  const people = new Map<string, { at: number; blocked: Set<string>; held: Held }>();
-  const lookUp = async (u: any) => {
-    const key = [getCurrentEnvironment(), u.id, u.isAdmin, u.permissions, ...Object.values(TICKS).map((t) => u[t])].join("|"), known = people.get(key);
-    if (known && Date.now() - known.at < 60_000) return known;
-    const blocked = new Set(u.isAdmin ? [] : (await storage.listPermissionTableRulesForUser(u.id)).filter((r) => !r.canWrite).map((r) => r.tableKey as string));
-    const fresh = { at: Date.now(), blocked, held: codesFromToday(u, blocked, today!) };
-    if (people.size > 200) people.clear();
-    people.set(key, fresh);
-    return fresh;
-  };
   app.use("/api", (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user, a: Asked = { method: req.method === "HEAD" ? "GET" : req.method, path: req.path.slice(1), query: req.query as any, body: req.body && typeof req.body === "object" ? { ...req.body } : undefined };
-    res.on("finish", () => void (async () => {
-      if (!user || res.statusCode === 401 || res.statusCode === 404) return;
-      today ??= readToday(app);
-      const line = lineFor(a.method, a.path), who = await lookUp(user), let_through = res.statusCode !== 403;
-      const old = line ? todayAllows(user, who.blocked, today.get(line.key) ?? [], a) : let_through, now = codesAllow(user, who.held, a);
-      // Refused although both would allow it is an extra check (store, approver), not a difference.
-      if (old === now && (old || !let_through)) return;
-      const address = line?.path ?? a.path.replace(/\d+/g, ":id").slice(0, 200), needs = codesNeeded(a) ?? "no code";
-      await sql`INSERT INTO access_differences (user_id, method, address, today, codes, needs, times, first_at, last_at)
-        VALUES (${user.id}, ${a.method}, ${address}, ${old || let_through ? 1 : 0}, ${now ? 1 : 0}, ${needs}, 1, ${Date.now()}, ${Date.now()})
-        ON CONFLICT (user_id, method, address, today, codes) DO UPDATE SET times = access_differences.times + 1, needs = EXCLUDED.needs, last_at = EXCLUDED.last_at`;
-    })().catch((e) => console.error("access compare:", e?.message ?? e)));
-    if (!CODES_DECIDE) return next();
+    const a: Asked = { method: req.method === "HEAD" ? "GET" : req.method, path: req.path.slice(1), query: req.query as any, body: req.body && typeof req.body === "object" ? { ...req.body } : undefined };
     (async () => {
-      today ??= readToday(app);
+      let user = (req as any).user;
+      if (!user.isAdmin && !user.accessCopiedAt) { // first request after the change, or after Live was copied to Test
+        today ??= readToday(app);
+        await copyRights(today);
+        user = (req as any).user = await storage.getUser(user.id);
+      }
       if (!lineFor(a.method, a.path)) return void res.status(404).json({ error: "Not found" }); // an address without a code is never served
-      const { held } = await lookUp(user);
-      if (codesAllow(user, held, a)) return next();
-      res.status(403).json(deniedReply(codesNeeded(a), held));
+      const held = heldBy(user), needed = codesNeeded(a);
+      if (codesAllow(user, held, a)) { (req as any).allowedByCodes = true; return next(); }
+      const reply = deniedReply(needed, held);
+      res.status(403).json(reply);
+      if (reply.required.permission) await noteRefusal(user.id, reply.required.access, reply.required.permission);
     })().catch(next); // if the rights can't be read, the request fails; it is never let through
   });
-  app.get("/api/admin/access-differences", requireAdmin, async (_req, res) => {
-    try {
-      res.json(await sql`SELECT d.*, u.username FROM access_differences d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.last_at DESC LIMIT 200`);
-    } catch (e: any) { res.status(500).json({ error: e.message }); }
-  });
+}
+
+/** One line for the same person and code within ten minutes, so a screen that keeps asking doesn't fill the log. */
+export async function noteRefusal(userId: number, area: string, code: string) {
+  try {
+    const a = await loadAccess(), missing = [!a.areas.get(userId)?.has(area) && "access", !permissionsOfUser(a, userId).has(code) && "permission"].filter(Boolean);
+    await sql`INSERT INTO access_denials (at, user_id, area_code, permission_code, missing)
+      SELECT ${Date.now()}, ${userId}, ${area}, ${code}, ${missing.length === 2 ? "both" : missing[0] ?? "permission"}
+      WHERE NOT EXISTS (SELECT 1 FROM access_denials WHERE user_id = ${userId} AND permission_code = ${code} AND at > ${Date.now() - 600_000})`;
+  } catch (e: any) { console.error("access log:", e?.message ?? e); }
 }

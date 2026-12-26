@@ -10,7 +10,7 @@ import { ACTION_CODES, SCREEN_CODES } from "./access-codes";
 export const SIGNED_IN = new Set(`
 GET rooms|GET definitions/:listKey/items|GET documents/latest/:category/:sourceId|GET shop/store-access
 GET director/summary|GET director/daily-report/pdf|GET director/daily-report/data
-GET notifications|POST notifications/read|POST notifications/delete|DELETE notifications/read|DELETE notifications/:id
+GET notifications|POST access/request|POST notifications/read|POST notifications/delete|DELETE notifications/read|DELETE notifications/:id
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
 /** Settings stay with the account named "admin", on top of the code. */
@@ -122,6 +122,8 @@ const WRITES: Record<string, string | Case[]> = {
   "POST asset-categories": "DEF036", "PATCH asset-categories/:id": "DEF036",
   // System
   "POST taxes": "DEF026", "PATCH taxes/:id": "DEF026", "DELETE taxes/:id": "DEF026",
+  "POST access/roles": "SYS005", "PUT access/roles/:code": "SYS005", "DELETE access/roles/:code": "SYS005", "PUT access/matrix": "SYS007", "PUT access/people/:id": "SYS009",
+  "PUT access/names/areas/:code": "DEF002", "PUT access/names/permissions/:code": "DEF004", "PUT access/names/prefixes/:code": "DEF006",
   "POST admin/definitions": "DEF008", "PATCH admin/definitions/:id": "DEF008", "DELETE admin/definitions/:id": "DEF008", "POST admin/definitions/:listKey/items": "DEF008", "PATCH admin/definitions/items/:id": "DEF008", "DELETE admin/definitions/items/:id": "DEF008",
   "POST users": "SYS002", "PATCH users/:id": "SYS002", "DELETE users/:id": "SYS003",
   "POST admin/approval-matrix": "SYS012", "PATCH admin/approval-matrix/:id": "SYS012", "DELETE admin/approval-matrix/:id": "SYS012", "PUT admin/table-permissions": "SYS024",
@@ -134,8 +136,11 @@ const WRITES: Record<string, string | Case[]> = {
 const READS: Record<string, string> = {
   "accommodation-bookings": "ACC001|RPT002|RPT001",
   "accommodation-bookings/:bookingId/identity-documents": "ACC001",
-  "admin/access-differences": "SYS010",
   "admin/approval-matrix": "SYS011",
+  "access/register": "SYS004|SYS006|SYS008|SYS010|DEF001|DEF003|DEF005",
+  "access/roles": "SYS004|SYS006|SYS008|SYS001",
+  "access/people": "SYS008",
+  "access/log": "SYS010",
   "admin/definitions": "SYS011|DEF007",
   "admin/definitions/:listKey/items": "SYS011|DEF007",
   "admin/people": "SYS011|SYS023",
@@ -380,11 +385,21 @@ export function lineFor(method: string, path: string): Line | undefined {
   return ACCESS_LINES.find((l) => l.method === m && l.test.test(p));
 }
 
+/** Lookup lists with a page of their own: the screen that shows it, then the action that changes it. */
+export const LIST_CODES: Record<string, [string, string]> = {
+  inventory_category: ["DEF013", "DEF014"], unit_of_measure: ["DEF015", "DEF016"], store_type: ["DEF017", "DEF018"], supplier_category: ["DEF019", "DEF020"], cost_centre: ["DEF021", "DEF022"],
+  income_stream: ["DEF023", "DEF024"], attendance_status: ["DEF029", "DEF030"], shift_code: ["DEF031", "DEF032"], leave_type: ["DEF033", "DEF034"],
+};
+
 /** The codes this request needs: "" when signing in is enough, undefined when the address has no code (refused). */
 export function codesNeeded(a: Asked): string | undefined {
   const l = lineFor(a.method, a.path);
   if (!l) return undefined;
   if (l.path === "reports/export") return SHEET[String(a.query?.sheet ?? "")] ?? l.cases[0].codes;
+  if (l.path.startsWith("admin/definitions/") && l.path.includes("items")) {
+    const key = l.path.includes(":listKey") ? a.path.replace(/^\/api\//, "").split("/")[2] : String(a.query?.list ?? ""), own = LIST_CODES[key];
+    if (own) return `${own[a.method === "GET" ? 0 : 1]}|${l.cases[0].codes}`;
+  }
   const body = (a.body && typeof a.body === "object" ? a.body : {}) as Record<string, unknown>;
   const fits = (w: Case["when"]) => !w || ("only" in w ? Object.keys(body).length > 0 && Object.keys(body).every((k) => k === w.only) : body[w.field] === w.is);
   return l.cases.find((c) => fits(c.when))!.codes;

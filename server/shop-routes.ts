@@ -1,4 +1,5 @@
 // Hotel Shop, staff side: till, sales, online orders, products & services, stock, reports, setup.
+import { may } from "./access-store";
 import { saveBase64Upload } from "./uploads";
 import type { Express, Request } from "express";
 import fs from "node:fs";
@@ -11,7 +12,7 @@ import { codeOwner } from "./item-card";
 import { canUseStore } from "./store-access";
 import { periodOf, sendWorkbook } from "./area-reports";
 import { shopReport, shopWorkbook } from "./shop-report";
-import { afterSale, baseUrl, cartTotal, cleanPhone, confirmShopPayment, fileRoot, holds, insertOrder, kes, loadOrder, loadOrders, n, need, postCost, products, r2, readCart, rejectShopPayment, sell, ShopError, shopSettings, stockIn, stockLock, str, text, who, withReference, wrap } from "./shop";
+import { afterSale, baseUrl, cartTotal, cleanPhone, confirmShopPayment, fileRoot, insertOrder, kes, loadOrder, loadOrders, n, need, postCost, products, r2, readCart, rejectShopPayment, sell, ShopError, shopSettings, stockIn, stockLock, str, text, who, withReference, wrap } from "./shop";
 
 const MIME: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
 const smsShort = (given: unknown, total: number) => {
@@ -20,7 +21,7 @@ const smsShort = (given: unknown, total: number) => {
 
 export function registerShopRoutes(app: Express) {
   // ---------- till ----------
-  app.get("/api/shop/catalog", need("till"), wrap(async (req, res) => { res.json(await products({ cost: holds(req, "products") || holds(req, "reports") })); }));
+  app.get("/api/shop/catalog", need("till"), wrap(async (req, res) => { res.json(await products({ cost: may((req as any).user, "HSH009") || may((req as any).user, "HSH015") })); }));
   app.get("/api/shop/till-setup", need("till"), wrap(async (_req, res) => {
     const s = await shopSettings();
     const h = await storage.getSettings();

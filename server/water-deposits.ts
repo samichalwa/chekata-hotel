@@ -3,6 +3,8 @@
 // "deposits held" liability chosen in Water settings. Each deposit gets a receipt (email + SMS),
 // and its payment reference can be used only once anywhere in the system.
 // Cancelling a deposit entered by mistake reverses its journal and frees the reference.
+import { deniedMessage } from "@shared/access-map";
+import { may } from "./access-store";
 import type { Express, Request } from "express";
 import { z } from "zod";
 import { sql, storage } from "./storage";
@@ -125,7 +127,7 @@ export function registerWaterDepositRoutes(app: Express) {
   });
   app.patch("/api/water-billing/deposit-accounts", W, async (req, res) => {
     try {
-      if (!(req as any).user?.isAdmin) throw new DepositError("Only an admin can change where deposits post.", 403);
+      if (!may((req as any).user, "SYS019")) throw new DepositError(deniedMessage("SYS019"), 403);
       const b = z.object({ depositAccountId: z.number().int().positive().nullable().optional(), depositBankAccountId: z.number().int().positive().nullable().optional() }).parse(req.body);
       if (b.depositAccountId) {
         const [a] = await sql`SELECT type FROM chart_of_accounts WHERE id = ${b.depositAccountId}` as any[];

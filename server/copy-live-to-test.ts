@@ -1,3 +1,4 @@
+import { forgetAccess } from "./access-store";
 import fs from "node:fs";
 import path from "node:path";
 import { liveSql, testSql, isTestDbConfigured } from "./storage";
@@ -25,6 +26,12 @@ import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 //                          own link; copying Live's would let Test act on real leases.
 //   - app_migrations, daily_report_log  Bookkeeping of the database itself.
 export const COPY_TABLES = [
+  "roles",
+  "role_permissions",
+  "user_roles",
+  "user_access",
+  "user_permissions",
+  "access_names",
   "accommodation_bookings",
   "accounting_periods",
   "shop_settings",
@@ -314,6 +321,7 @@ export async function startCopyLiveToTest(startedByUserId: number, startedByUser
         await updateRun(runId, { tablesDone, rowsCopied });
       }
 
+      forgetAccess();
       await updateRun(runId, { currentStep: "Pointing document/photo links at the isolated Test file copy…" });
       await rewriteFileUrls();
       const { restoreBudgetTargets } = await import("./budget-plans");

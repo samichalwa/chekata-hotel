@@ -94,6 +94,7 @@ import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
 import { supplierStatus, supplierType, supplies } from "@shared/supplier-card";
 import postgres from "postgres";
 import { getCurrentEnvironment } from "./db-context";
+import { forgetAccess, withAccess } from "./access-store";
 import { eq, and, ne, desc, gte, lte, inArray, sql as dsql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
@@ -1467,6 +1468,18 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS access_differences (
     id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, method TEXT NOT NULL, address TEXT NOT NULL, today INTEGER NOT NULL, codes INTEGER NOT NULL, needs TEXT NOT NULL,
     times INTEGER NOT NULL DEFAULT 1, first_at BIGINT NOT NULL, last_at BIGINT NOT NULL, UNIQUE (user_id, method, address, today, codes))`);
+  // Roles, permissions and user access (server/access-store.ts). No foreign keys, so Live can be copied to Test table by table.
+  await ensureColumn("users", "access_copied_at", "BIGINT");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS roles (id SERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS role_permissions (role_code TEXT NOT NULL, permission_code TEXT NOT NULL, PRIMARY KEY (role_code, permission_code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS user_roles (user_id INTEGER NOT NULL, role_code TEXT NOT NULL, PRIMARY KEY (user_id, role_code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS user_access (user_id INTEGER NOT NULL, area_code TEXT NOT NULL, PRIMARY KEY (user_id, area_code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS user_permissions (user_id INTEGER NOT NULL, permission_code TEXT NOT NULL, effect TEXT NOT NULL CHECK (effect IN ('allow','block')), reason TEXT, PRIMARY KEY (user_id, permission_code))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS access_changes (id SERIAL PRIMARY KEY, at BIGINT NOT NULL, changed_by TEXT NOT NULL, target TEXT NOT NULL, code TEXT NOT NULL, change TEXT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS access_denials (id SERIAL PRIMARY KEY, at BIGINT NOT NULL, user_id INTEGER NOT NULL, area_code TEXT NOT NULL, permission_code TEXT NOT NULL, missing TEXT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_access_denials_at ON access_denials (at DESC)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS access_names (code TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '')`);
+  await seedRoles(sql);
   // Automations: guest messages, housekeeping, stock reordering, planned maintenance, expiry reminders.
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS automation_log (
@@ -2124,6 +2137,27 @@ CREATE TABLE IF NOT EXISTS notifications (
     await sql`INSERT INTO app_migrations (key, run_at) VALUES ('finance-daily-split', ${Date.now()}) ON CONFLICT DO NOTHING`;
     console.log(`[storage] Accounting access given to ${moved.length} user(s) who had Finance.`);
   }
+}
+
+/** Starter roles, with nobody in them. Added once: a role that is later renamed or deleted never comes back. */
+async function seedRoles(sql: any) {
+  const [seeded] = await sql`SELECT 1 FROM access_changes WHERE target = 'starter-roles' LIMIT 1`;
+  if (seeded) return;
+  const STARTER: [string, string, string, string][] = [
+    ["FRONTDSK", "Front desk", "Bookings, check-in and check-out", "GEN002 GEN003 GEN004 ACC001 ACC002 ACC003 ACC004 ACC005 ACC010 EVT001 EVT002 EVT003"],
+    ["SHOPCASH", "Shop cashier", "Shop till, online orders and past sales", "GEN002 HSH001 HSH003 HSH004 HSH005 HSH006"],
+    ["METERRDR", "Meter reader", "Water and electricity readings", "MTR001 MTR002 MTR003"],
+    ["STOREKPR", "Storekeeper", "Picking, receiving and stock", "GEN002 REQ001 REQ004 REQ005 REQ007 REQ008 PUR009 PUR010 INV001 INV002 INV004 INV006 INV007"],
+    ["HOUSEKPR", "Housekeeper", "Room cleaning, laundry and stock requests", "GEN002 HSK001 HSK002 HSK003 HSK004 HSK005 HSK006 HSK007 REQ001 REQ002"],
+    ["ACCOUNTS", "Accounts", "Daily accounting, bills and payments", "GEN002 FIN001 FIN004 FIN006 FIN008 FIN011 FIN012 FIN013 FIN014 FIN018 FIN019 FIN023 FIN024 FIN026 FIN032"],
+  ];
+  await sql.begin(async (tx: any) => {
+    for (const [code, name, description, list] of STARTER) {
+      const [made] = await tx`INSERT INTO roles (code, name, description) VALUES (${code}, ${name}, ${description}) ON CONFLICT DO NOTHING RETURNING id`;
+      if (made) for (const p of list.split(" ")) await tx`INSERT INTO role_permissions (role_code, permission_code) VALUES (${code}, ${p})`;
+    }
+    await tx`INSERT INTO access_changes (at, changed_by, target, code, change) VALUES (${Date.now()}, 'System', 'starter-roles', '-', 'added')`;
+  });
 }
 
 export const schemaReady = (async () => {
@@ -3094,26 +3128,32 @@ export class DatabaseStorage implements IStorage {
 
   // Users
   async listUsers() {
+    return withAccess(await db.select().from(users));
+  }
+  /** Users exactly as saved, before roles and permissions are worked out. */
+  async listStoredUsers() {
     return db.select().from(users);
   }
   async getUser(id: number) {
-    return (await db.select().from(users).where(eq(users.id, id)))[0];
+    return (await withAccess(await db.select().from(users).where(eq(users.id, id))))[0];
   }
   async getUserByUsername(username: string) {
-    return (await db.select().from(users).where(eq(users.username, username)))[0];
+    return (await withAccess(await db.select().from(users).where(eq(users.username, username))))[0];
   }
   async countUsers() {
     const rows = await db.select().from(users);
     return rows.length;
   }
   async createUser(data: InsertUser) {
-    return (await db.insert(users).values(data).returning())[0];
+    return (await withAccess(await db.insert(users).values({ ...data, accessCopiedAt: Date.now() }).returning()))[0]; // new people start with nothing
   }
   async updateUser(id: number, data: Partial<InsertUser>) {
-    return (await db.update(users).set(data).where(eq(users.id, id)).returning())[0];
+    return (await withAccess(await db.update(users).set(data).where(eq(users.id, id)).returning()))[0];
   }
   async deleteUser(id: number) {
     const result = await db.delete(users).where(eq(users.id, id));
+    for (const t of ["user_roles", "user_access", "user_permissions"]) await sql.unsafe(`DELETE FROM ${t} WHERE user_id = $1`, [id]);
+    forgetAccess();
     return { changes: result.count ?? 0 };
   }
 

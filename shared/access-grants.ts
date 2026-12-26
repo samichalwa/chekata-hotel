@@ -19,6 +19,9 @@ const FROM_ELSEWHERE: Record<string, string[]> = {
   PUR005: ["PUR010"], // the Receive button on an order
 };
 
+/** Permissions that may stand without their own screen. */
+export const BROUGHT = new Set(Object.values(FROM_ELSEWHERE).flat());
+
 const SCREEN = new Map(ACTION_CODES.map((a) => [a.code, a.screen]));
 const ACTIONS = new Map(SCREEN_CODES.map((s) => [s.code, ACTION_CODES.filter((a) => a.screen === s.code).map((a) => a.code)]));
 const AREA = new Map([...SCREEN_CODES, ...ACTION_CODES].map((c) => [c.code, c.area as string]));

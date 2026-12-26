@@ -1209,12 +1209,14 @@ export const users = pgTable("users", {
   // position-based Approval Matrix rules (e.g. "only the Director may approve"),
   // which match against staff.role rather than a fixed user id.
   staffId: integer("staff_id"),
+  accessCopiedAt: bigint("access_copied_at", { mode: "number" }), // when this person's old rights were copied to permission codes; new people start copied, with none
 });
 
 export const insertUserSchema = createInsertSchema(users).omit({ id: true });
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
-export type SafeUser = Omit<User, "passwordHash">;
+/** codes: every permission this person can use. roles: the roles they hold. Both are worked out, not saved here. */
+export type SafeUser = Omit<User, "passwordHash" | "accessCopiedAt"> & { codes?: string[]; roles?: string[] };
 
 // ---------- Password reset tokens ----------
 export const passwordResetTokens = pgTable("password_reset_tokens", {

@@ -1,6 +1,8 @@
 // Stock item card: identifiers, shelf and bin per store, levels, prices, GL accounts and the item's history.
 // The selling price and main barcode of an item on sale live on its Hotel Shop product; other items keep them here.
-import { deniedMessage } from "@shared/access-map";
+import { heldBy } from "./access-compare";
+import { may } from "./access-store";
+import { codesNeeded, deniedMessage, holdsCodes } from "@shared/access-map";
 import { daysTo, nairobiToday } from "@shared/loans";
 import type { Express, Request } from "express";
 import { insertInventoryItemSchema, MODULE_LABELS } from "@shared/schema";
@@ -10,15 +12,13 @@ import { parseReceiptPosting } from "@shared/receipt-posting";
 import { parsePermissions, requireModule } from "./auth";
 import { sql, storage } from "./storage";
 import { orderDone } from "./orders";
-import { holds, n, r2, ShopError, shopSettings, stockLock, str, who, wrap } from "./shop";
+import { n, r2, ShopError, shopSettings, stockLock, str, who, wrap } from "./shop";
 import { canUseStore, storeRefusal } from "./store-access";
 
 const userOf = (req: Request) => (req as any).user;
 /** Could this user open the page these records come from? */
-export const mayRead = (req: Request, module: "inventory" | "purchasing" | "internal-requisitions" | "shop" | "finance-daily" | "finance", path: string) => {
-  const p = parsePermissions(userOf(req)?.permissions ?? "[]") as string[];
-  return !!userOf(req)?.isAdmin || p.includes(module) || functionsAllow(p, { method: "GET", path });
-};
+export const mayRead = (req: Request, _module: "inventory" | "purchasing" | "internal-requisitions" | "shop" | "finance-daily" | "finance", path: string) =>
+  holdsCodes(heldBy(userOf(req)), codesNeeded({ method: "GET", path }));
 
 export const needs = (code: string) => ({ needs: deniedMessage(code) });
 
@@ -42,7 +42,7 @@ async function takeOffSale(tx: any, req: Request, id: number, name: string) {
   if (waiting.length) throw new ShopError(`${name} is on shop order ${waiting.slice(0, 3).map((o) => o.order_no).join(", ")}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ""}, not paid yet. Finish or cancel it before marking the item for internal use.`, 409);
   const [p] = await tx`SELECT id FROM shop_products WHERE inventory_item_id = ${id} AND active = 1`;
   if (!p) return;
-  if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
+  if (!may(userOf(req), "HSH010")) throw new ShopError(deniedMessage("HSH010"), 403);
   await tx`UPDATE shop_products SET active = 0, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${p.id}`;
 }
 
@@ -75,7 +75,7 @@ async function saveItem(req: Request, id: number) {
     if (bought) throw new ShopError("The purchase cost comes from the last goods receipt, so it can't be typed over.", 409);
   }
   if (product && d.sellingPrice !== undefined && Math.abs(n(d.sellingPrice) - n(product.price)) > 0.004) {
-    if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
+    if (!may(userOf(req), "HSH010")) throw new ShopError(deniedMessage("HSH010"), 403);
     if (!(d.sellingPrice > 0)) throw new ShopError("Enter the selling price. This item is on sale in the Hotel Shop.");
   }
 
@@ -172,7 +172,7 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
     barcode: product ? product.barcode : i.barcode, codes, balance, value: r2(balance * cost), cost,
     minLevel: num(i.min_level), maxLevel: num(i.max_level), reorderLevel: n(i.reorder_level), onOrder: r2(n(due.q)),
     sellingPrice: product ? r2(n(product.price)) : i.selling_price == null ? null : r2(n(i.selling_price)), inShop: !!product, onSale: !!product?.active && !i.internal_use,
-    mayPrice: !product || holds(req, "products"), costLocked: !!(await sql`SELECT 1 FROM goods_receipt_lines WHERE item_id = ${id} LIMIT 1`)[0],
+    mayPrice: !product || may(userOf(req), "HSH010"), costLocked: !!(await sql`SELECT 1 FROM goods_receipt_lines WHERE item_id = ${id} LIMIT 1`)[0],
     stores: perStore,
     lastPurchase: receipts[0] ? { at: Number(receipts[0].received_at), price: n(receipts[0].unit_cost) } : null,
     lastSale: last ? { at: Number(last.sold_at), price: n(last.unit_price) } : null,

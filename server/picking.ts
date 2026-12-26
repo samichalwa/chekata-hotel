@@ -1,4 +1,5 @@
 // Picking slips: the only way stock leaves a store for an internal requisition. Posting issues it, reversing puts it back.
+import { may } from "./access-store";
 import { deniedMessage } from "@shared/access-map";
 import type { Express, Request } from "express";
 import PDFDocument from "pdfkit";
@@ -17,10 +18,7 @@ import { SLIP_LABEL, type Slip, type SlipRow } from "@shared/picking";
 
 const P = "/api/picking-slips", PAGE = "/internal-requisitions/picking", MODULE = "internal-requisitions" as const;
 const RIGHT = { post: "REQ008", reverse: "REQ009" };
-const holds = (u: any, act: keyof typeof RIGHT) => {
-  const p = parsePermissions(u?.permissions ?? "[]") as string[];
-  return !!u?.isAdmin || p.includes(MODULE) || functionsAllow(p, { method: "POST", path: `${P}/1/${act}` });
-};
+const holds = (u: any, act: keyof typeof RIGHT) => may(u, RIGHT[act]);
 const refusal = (req: Request, act: keyof typeof RIGHT) => holds((req as any).user, act) ? "" : deniedMessage(RIGHT[act]);
 const slipNote = (number: string) => `Picking slip ${number}`;
 

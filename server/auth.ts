@@ -86,6 +86,8 @@ export function toSafeUser(user: {
   active: number;
   createdAt: number;
   staffId?: number | null;
+  codes?: string[];
+  roles?: string[];
 }): SafeUser {
   return {
     id: user.id,
@@ -109,6 +111,8 @@ export function toSafeUser(user: {
     active: user.active,
     createdAt: user.createdAt,
     staffId: user.staffId ?? null,
+    codes: user.codes ?? [],
+    roles: user.roles ?? [],
   };
 }
 
@@ -186,7 +190,7 @@ export function requireModule(...moduleKeys: ModuleKey[]) {
   const check = (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin) return next();
+    if (user.isAdmin || (req as any).allowedByCodes) return next();
     const perms = parsePermissions(user.permissions);
     if (moduleKeys.some((k) => perms.includes(k))) return next();
     // Or a single function of a menu that covers this exact request.
@@ -200,7 +204,7 @@ export function requireModule(...moduleKeys: ModuleKey[]) {
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (!user.isAdmin) return res.status(403).json({ error: "Administrator access required" });
+  if (!user.isAdmin && !(req as any).allowedByCodes) return res.status(403).json({ error: "Administrator access required" });
   next();
 }
 
@@ -211,7 +215,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 export function requireCanEditMovieBookings(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canEditMovieBookings) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canEditMovieBookings) return next();
   return res.status(403).json({ error: "You don't have rights to edit movie bookings" });
 }
 
@@ -223,7 +227,7 @@ export function requireAnyModule(moduleKeys: ModuleKey[]) {
   const check = (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin) return next();
+    if (user.isAdmin || (req as any).allowedByCodes) return next();
     const perms = parsePermissions(user.permissions);
     if (moduleKeys.some((k) => perms.includes(k))) return next();
     // Or a single function of a menu that covers this exact request.
@@ -240,7 +244,7 @@ export function requireAnyModule(moduleKeys: ModuleKey[]) {
 export function requireCanManageTablesList(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canManageTablesList) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canManageTablesList) return next();
   return res.status(403).json({ error: "You don't have rights to manage the Tables list" });
 }
 
@@ -248,7 +252,7 @@ export function requireCanManageTablesList(req: Request, res: Response, next: Ne
 export function requireCanManageMenuItemsList(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canManageMenuItemsList) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canManageMenuItemsList) return next();
   return res.status(403).json({ error: "You don't have rights to manage the Menu Items list" });
 }
 
@@ -259,7 +263,7 @@ export function requireCanManageMenuItemsList(req: Request, res: Response, next:
 export function requireCanCloseMaintenanceIssues(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canCloseMaintenanceIssues) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canCloseMaintenanceIssues) return next();
   return res.status(403).json({ error: "You don't have rights to close maintenance issues" });
 }
 
@@ -270,7 +274,7 @@ export function requireCanCloseMaintenanceIssues(req: Request, res: Response, ne
 export function requireCanAdjustInventory(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canAdjustInventory) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canAdjustInventory) return next();
   return res.status(403).json({ error: "You don't have rights to adjust inventory or cancel this document" });
 }
 
@@ -281,7 +285,7 @@ export function requireCanAdjustInventory(req: Request, res: Response, next: Nex
 export function requireCanConfirmBookingWithoutPayment(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canConfirmBookingWithoutPayment) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canConfirmBookingWithoutPayment) return next();
   return res.status(403).json({ error: "You don't have rights to confirm a booking without payment" });
 }
 
@@ -291,7 +295,7 @@ export function requireCanConfirmBookingWithoutPayment(req: Request, res: Respon
 export function requireCanCheckInWithoutId(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canCheckInWithoutId) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canCheckInWithoutId) return next();
   return res.status(403).json({ error: "You don't have rights to check in a guest without an ID document" });
 }
 
@@ -299,13 +303,13 @@ export function requireCanCheckInWithoutId(req: Request, res: Response, next: Ne
 export function requireCanEditBudget(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canEditBudget) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canEditBudget) return next();
   return res.status(403).json(deniedReply("FIN034"));
 }
 export function requireCanApproveBudget(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   if (!user) return res.status(401).json({ error: "Not signed in" });
-  if (user.isAdmin || user.canApproveBudget) return next();
+  if (user.isAdmin || (req as any).allowedByCodes || user.canApproveBudget) return next();
   return res.status(403).json(deniedReply("FIN035"));
 }
 
@@ -329,7 +333,7 @@ export function requireTablePermission(tableKey: string) {
   const check = async (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json({ error: "Not signed in" });
-    if (user.isAdmin) return next();
+    if (user.isAdmin || (req as any).allowedByCodes) return next();
     const rules = await storage.listPermissionTableRulesForUser(user.id);
     const rule = rules.find((r) => r.tableKey === tableKey);
     if (rule && !rule.canWrite) {
@@ -377,7 +381,7 @@ export async function canWriteTable(user: any, key: PermissionTableKey): Promise
 }
 
 export async function tableWriteGuard(req: Request, res: Response, next: NextFunction) {
-  if (req.method === "GET" || req.method === "HEAD") return next();
+  if (req.method === "GET" || req.method === "HEAD" || (req as any).allowedByCodes) return next();
   const key = tableKeyForWrite(req.path);
   try {
     if (!key || await canWriteTable((req as any).user, key)) return next();

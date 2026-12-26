@@ -1,6 +1,7 @@
 // Public online booking (no login): guests view scheduled shows, pick movie seats or request a
 // restaurant/bar table, pay by M-Pesa and paste the confirmation SMS. Nothing is held until a
 // readable, unused, sufficient M-Pesa message is submitted; the office then verifies or rejects.
+import { may } from "./access-store";
 import { deniedReply } from "@shared/access-map";
 import { confirmShopPayment, rejectShopPayment } from "./shop";
 import type { Express, NextFunction, Request, Response } from "express";
@@ -718,10 +719,10 @@ export function startBookingHoldSchedule(log: (m: string) => void) {
 // ---------- staff routes (register AFTER requireAuth) ----------
 const KIND_MODULE: Record<OnlinePayment["kind"], ModuleKey> = { movie: "movie-room", table: "bar-restaurant", room: "accommodation", bill: "bar-restaurant", shop: "shop" };
 const KIND_CODE: Record<OnlinePayment["kind"], string> = { movie: "EVT008", table: "FNB011", room: "ACC001", bill: "FNB001", shop: "HSH005" };
-const kindsFor = (user: any) => (Object.keys(KIND_MODULE) as OnlinePayment["kind"][]).filter((k) => hasModule(user, KIND_MODULE[k]));
+const kindsFor = (user: any) => (Object.keys(KIND_MODULE) as OnlinePayment["kind"][]).filter((k) => may(user, KIND_CODE[k]));
 function requireAnyBookingModule(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
-  if (hasModule(user, "movie-room") || hasModule(user, "bar-restaurant") || hasModule(user, "accommodation") || hasModule(user, "shop")) return next();
+  if ((req as any).allowedByCodes || hasModule(user, "movie-room") || hasModule(user, "bar-restaurant") || hasModule(user, "accommodation") || hasModule(user, "shop")) return next();
   res.status(403).json({ error: "You don't have access to this module" });
 }
 
@@ -782,7 +783,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
     const rows = await sql`SELECT * FROM online_payments WHERE id = ${Number(req.params.id)}` as any[];
     const p = rows[0] ? rowToPayment(rows[0]) : null;
     if (!p) { res.status(404).json({ error: "Payment not found" }); return null; }
-    if (!hasModule((req as any).user, KIND_MODULE[p.kind])) { res.status(403).json(deniedReply(KIND_CODE[p.kind])); return null; }
+    if (!may((req as any).user, KIND_CODE[p.kind])) { res.status(403).json(deniedReply(KIND_CODE[p.kind])); return null; }
     if (p.status !== "pending") { res.status(409).json({ error: `This payment was already ${p.status}.` }); return null; }
     return p;
   }

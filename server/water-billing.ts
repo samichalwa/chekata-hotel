@@ -2,6 +2,8 @@
 // monthly readings, monthly bills (balance brought forward), payments with receipts, statements.
 // Bills are invoices in the documents table (category "water_bill") so they email as PDFs, show in
 // Invoices & Receipts, carry the water tax from Settings, and receipts post via Receipts to Finance.
+import { deniedMessage } from "@shared/access-map";
+import { may } from "./access-store";
 import type { Express, Request } from "express";
 import { z } from "zod";
 import PDFDocument from "pdfkit";
@@ -1044,7 +1046,7 @@ export function registerWaterBillingRoutes(app: Express) {
       for (const k of ["waterReminderEnabled", "waterReminderTime", "waterPenaltyTime", "waterReminderSms", "waterReminderEmail", "waterPenaltyEnabled", "waterPenaltyPercent", "waterPenaltyGraceDays", "waterPenaltyDailyPercent", "waterPenaltyFrom", "waterDisconnectEnabled", "waterDisconnectDay", "waterDepositMonths"] as const)
         if (b[k] !== undefined) patch[k] = b[k];
       const touchesVision = b.visionProvider !== undefined || b.visionModel !== undefined || !!b.visionApiKey || b.clearVisionKey;
-      if (touchesVision && !(req as any).user?.isAdmin) return res.status(403).json({ error: "Only an admin can change photo reading." });
+      if (touchesVision && !may((req as any).user, "SYS019")) return res.status(403).json({ error: deniedMessage("SYS019") });
       if (b.visionProvider !== undefined) patch.meterVisionProvider = b.visionProvider || null;
       if (b.visionModel !== undefined) patch.meterVisionModel = b.visionModel.trim() || null;
       if (b.visionApiKey && b.visionApiKey.trim()) patch.meterVisionApiKey = b.visionApiKey.trim();

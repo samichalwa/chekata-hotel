@@ -1,3 +1,5 @@
+import { may } from "./access-store";
+import { registerAccessRoles, logChange } from "./access-roles";
 import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
 import { isFunctionRight } from "@shared/functions";
 import { parseReceiptPosting } from "@shared/receipt-posting";
@@ -38,13 +40,14 @@ import { runDailyChecks, runTaxCheck, latestRun, runHistory, previousMonth, inte
 import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefMessage, findReferenceUse } from "./payment-refs";
 import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
 import { registerPublicBookingRoutes, registerOnlineBookingStaffRoutes, hasPendingBillPayment } from "./public-booking";
-import type { Express } from "express";
+import type { Express, Request } from "express";
+import { deniedMessage } from "@shared/access-map";
 import { z } from "zod";
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { sql, storage } from "./storage";
-import { registerAccessCompare } from "./access-compare";
+import { registerAccess } from "./access-compare";
 import {
   insertRoomSchema, insertAccommodationBookingSchema,
   insertFacilitySchema, insertFacilityBookingSchema,
@@ -362,7 +365,8 @@ export async function registerRoutes(
 
   // ---------- Everything below requires a signed-in, active user ----------
   app.use("/api", requireAuth);
-  registerAccessCompare(app);
+  registerAccess(app);
+  registerAccessRoles(app);
   registerStoreAccess(app);
   app.use("/api", tableWriteGuard);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.
@@ -412,18 +416,27 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to look up document" }); }
   });
 
-  // ---------- Users (admin only) ----------
+  // ---------- Users ----------
+  // What a person may do is set on User access (server/access-roles.ts), not here.
+  type UserBody = { username?: string; password?: string; fullName?: string; isAdmin?: boolean; active?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null; storeAccess?: unknown };
+  /** Only administrators look after administrators, and nobody signs in as someone who can do more than they can. */
+  const accountRefusal = (by: any, target: any | null, b: UserBody): string | null => {
+    if (by.isAdmin) return null;
+    if (target?.isAdmin || b.isAdmin === true) return "Only an administrator can add or change an administrator.";
+    if (!target) return null;
+    if ((b.password || b.username) && (target.codes ?? []).some((c: string) => !by.codes?.includes(c))) return "This person holds permissions you don't, so an administrator has to change their email or password.";
+    if (target.id === by.id && (b.canAccessLive !== undefined || b.canAccessTest !== undefined || b.storeAccess !== undefined)) return "You can't change your own access. Someone else has to do it.";
+    return null;
+  };
+  const lastAdmin = async (id: number) => !(await storage.listStoredUsers()).some((u) => u.isAdmin && u.active && u.id !== id);
   app.get("/api/users", requireAdmin, async (_req, res) => {
     const list = await storage.listUsers();
     res.json(list.map(toSafeUser));
   });
   app.post("/api/users", requireAdmin, async (req, res) => {
     try {
-      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canEditBudget, canApproveBudget, canAccessLive, canAccessTest, staffId } = req.body as {
-        username?: string; password?: string; fullName?: string; isAdmin?: boolean; permissions?: ModuleKey[]; active?: boolean;
-        canEditMovieBookings?: boolean; canManageTablesList?: boolean; canManageMenuItemsList?: boolean; canCloseMaintenanceIssues?: boolean;
-        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canEditBudget?: boolean; canApproveBudget?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
-      };
+      const b = req.body as UserBody, { username, password, fullName, isAdmin, active, canAccessLive, canAccessTest, staffId } = b, no = accountRefusal((req as any).user, null, b);
+      if (no) return res.status(403).json({ error: no });
       if (!username || !password || !fullName) return res.status(400).json({ error: "Username, password and full name are required." });
       if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters." });
       if (!isAdmin && !STAFF_EMAIL_REGEX.test(username.trim())) {
@@ -432,30 +445,19 @@ export async function registerRoutes(
       if (staffId != null && !(await storage.getStaff(Number(staffId)))) {
         return res.status(400).json({ error: "The selected staff record does not exist." });
       }
-      const passwordHash = await hashPassword(password);
-      const validPerms = Array.isArray(permissions) ? permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p) || isFunctionRight(p)) : [];
       const user = await storage.createUser({
         username: username.trim().toLowerCase(),
-        passwordHash,
+        passwordHash: await hashPassword(password),
         fullName: fullName.trim(),
         isAdmin: isAdmin ? 1 : 0,
-        permissions: JSON.stringify(validPerms),
-        canEditMovieBookings: canEditMovieBookings ? 1 : 0,
-        canManageTablesList: canManageTablesList ? 1 : 0,
-        canManageMenuItemsList: canManageMenuItemsList ? 1 : 0,
-        canCloseMaintenanceIssues: canCloseMaintenanceIssues ? 1 : 0,
-        canAdjustInventory: canAdjustInventory ? 1 : 0,
-        canConfirmBookingWithoutPayment: canConfirmBookingWithoutPayment ? 1 : 0,
-        canCheckInWithoutId: canCheckInWithoutId ? 1 : 0,
-        canEditBudget: canEditBudget ? 1 : 0,
-        canApproveBudget: canApproveBudget ? 1 : 0,
         canAccessLive: canAccessLive === false ? 0 : 1,
         canAccessTest: canAccessTest ? 1 : 0,
         storeAccess: await readStoreAccess(req.body.storeAccess === undefined ? [] : req.body.storeAccess), // a new user gets only the stores chosen
         active: active === false ? 0 : 1,
         staffId: staffId != null ? Number(staffId) : null,
         createdAt: Date.now(),
-      } as any);
+      });
+      await logChange(sql, (req as any).user.username, `user:${user.id}`, "-", isAdmin ? "administrator added" : "user added");
       res.status(201).json(toSafeUser(user));
     } catch (err: any) {
       if (/unique/i.test(String(err?.message))) return res.status(400).json({ error: "That username is already taken." });
@@ -467,18 +469,15 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const target = await storage.getUser(id);
       if (!target) return res.status(404).json({ error: "User not found" });
-      const { username, password, fullName, isAdmin, permissions, active, canEditMovieBookings, canManageTablesList, canManageMenuItemsList, canCloseMaintenanceIssues, canAdjustInventory, canConfirmBookingWithoutPayment, canCheckInWithoutId, canEditBudget, canApproveBudget, canAccessLive, canAccessTest, staffId } = req.body as {
-        username?: string; password?: string; fullName?: string; isAdmin?: boolean; permissions?: ModuleKey[]; active?: boolean;
-        canEditMovieBookings?: boolean; canManageTablesList?: boolean; canManageMenuItemsList?: boolean; canCloseMaintenanceIssues?: boolean;
-        canAdjustInventory?: boolean; canConfirmBookingWithoutPayment?: boolean; canCheckInWithoutId?: boolean; canEditBudget?: boolean; canApproveBudget?: boolean; canAccessLive?: boolean; canAccessTest?: boolean; staffId?: number | null;
-      };
-      const currentUserId = (req as any).user.id;
-      if (currentUserId === id && isAdmin === false) {
+      const b = req.body as UserBody, { username, password, fullName, isAdmin, active, canAccessLive, canAccessTest, staffId } = b, by = (req as any).user, no = accountRefusal(by, target, b);
+      if (no) return res.status(403).json({ error: no });
+      if (by.id === id && isAdmin === false && target.isAdmin) {
         return res.status(400).json({ error: "You can't remove your own administrator access." });
       }
-      if (currentUserId === id && active === false) {
+      if (by.id === id && active === false) {
         return res.status(400).json({ error: "You can't deactivate your own account." });
       }
+      if (target.isAdmin && target.active && (isAdmin === false || active === false) && await lastAdmin(id)) return res.status(400).json({ error: "This is the last active administrator." });
       const willBeAdmin = typeof isAdmin === "boolean" ? isAdmin : !!target.isAdmin;
       if (username && !willBeAdmin && !STAFF_EMAIL_REGEX.test(username.trim())) {
         return res.status(400).json({ error: "Staff accounts must use a @thechekata.com email address as their username." });
@@ -487,20 +486,11 @@ export async function registerRoutes(
       if (username) patch.username = username.trim().toLowerCase();
       if (fullName) patch.fullName = fullName.trim();
       if (typeof isAdmin === "boolean") patch.isAdmin = isAdmin ? 1 : 0;
-      if (Array.isArray(permissions)) patch.permissions = JSON.stringify(permissions.filter((p) => (MODULE_KEYS as readonly string[]).includes(p) || isFunctionRight(p)));
       if (typeof active === "boolean") patch.active = active ? 1 : 0;
-      if (typeof canEditMovieBookings === "boolean") patch.canEditMovieBookings = canEditMovieBookings ? 1 : 0;
-      if (typeof canManageTablesList === "boolean") patch.canManageTablesList = canManageTablesList ? 1 : 0;
-      if (typeof canManageMenuItemsList === "boolean") patch.canManageMenuItemsList = canManageMenuItemsList ? 1 : 0;
-      if (typeof canCloseMaintenanceIssues === "boolean") patch.canCloseMaintenanceIssues = canCloseMaintenanceIssues ? 1 : 0;
-      if (typeof canAdjustInventory === "boolean") patch.canAdjustInventory = canAdjustInventory ? 1 : 0;
-      if (typeof canConfirmBookingWithoutPayment === "boolean") patch.canConfirmBookingWithoutPayment = canConfirmBookingWithoutPayment ? 1 : 0;
-      if (typeof canCheckInWithoutId === "boolean") patch.canCheckInWithoutId = canCheckInWithoutId ? 1 : 0;
-      if (typeof canEditBudget === "boolean") patch.canEditBudget = canEditBudget ? 1 : 0;
-      if (typeof canApproveBudget === "boolean") patch.canApproveBudget = canApproveBudget ? 1 : 0;
       if (typeof canAccessLive === "boolean") patch.canAccessLive = canAccessLive ? 1 : 0;
       if (req.body.storeAccess !== undefined) patch.storeAccess = await readStoreAccess(req.body.storeAccess);
       if (typeof canAccessTest === "boolean") patch.canAccessTest = canAccessTest ? 1 : 0;
+      if (target.isAdmin && isAdmin === false) patch.accessCopiedAt = target.accessCopiedAt ?? Date.now(); // starts with what User access shows, never the old rights
       if (staffId !== undefined) {
         if (staffId != null && !(await storage.getStaff(Number(staffId)))) {
           return res.status(400).json({ error: "The selected staff record does not exist." });
@@ -513,6 +503,8 @@ export async function registerRoutes(
       }
       const updated = await storage.updateUser(id, patch);
       if (!updated) return res.status(404).json({ error: "User not found" });
+      if (!!target.isAdmin !== !!updated.isAdmin) await logChange(sql, by.username, `user:${id}`, "-", updated.isAdmin ? "made administrator" : "no longer administrator");
+      if (!!target.active !== !!updated.active) await logChange(sql, by.username, `user:${id}`, "-", updated.active ? "account switched on" : "account switched off");
       res.json(toSafeUser(updated));
     } catch (err: any) {
       if (/unique/i.test(String(err?.message))) return res.status(400).json({ error: "That username is already taken." });
@@ -520,10 +512,13 @@ export async function registerRoutes(
     }
   });
   app.delete("/api/users/:id", requireAdmin, async (req, res) => {
-    const id = Number(req.params.id);
-    const currentUserId = (req as any).user.id;
-    if (currentUserId === id) return res.status(400).json({ error: "You can't delete your own account while signed in." });
+    const id = Number(req.params.id), by = (req as any).user, target = await storage.getUser(id);
+    if (by.id === id) return res.status(400).json({ error: "You can't delete your own account while signed in." });
+    if (!target) return res.status(404).json({ error: "User not found" });
+    if (target.isAdmin && !by.isAdmin) return res.status(403).json({ error: "Only an administrator can delete an administrator." });
+    if (target.isAdmin && target.active && await lastAdmin(id)) return res.status(400).json({ error: "This is the last active administrator." });
     await storage.deleteUser(id);
+    await logChange(sql, by.username, target.fullName, "-", "user deleted");
     res.status(204).end();
   });
 
@@ -639,7 +634,7 @@ export async function registerRoutes(
       if (data.status === "confirmed" && before.status === "pending_payment") {
         const resultingAmountPaid = data.amountPaid !== undefined ? data.amountPaid : before.amountPaid;
         const currentUser = (req as any).user;
-        if ((resultingAmountPaid ?? 0) <= 0 && !(currentUser?.isAdmin || currentUser?.canConfirmBookingWithoutPayment)) {
+        if ((resultingAmountPaid ?? 0) <= 0 && !may(currentUser, "ACC008")) {
           return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
         }
       }
@@ -649,7 +644,7 @@ export async function registerRoutes(
       // /checkin-override endpoint for the no-ID exception.
       if (data.status === "checked_in" && before.status !== "checked_in") {
         const currentUser = (req as any).user;
-        if (!(currentUser?.isAdmin || currentUser?.canCheckInWithoutId)) {
+        if (!may(currentUser, "ACC009")) {
           const idDocs = await storage.listGuestIdentityDocuments(id);
           if (idDocs.length === 0) {
             return res.status(403).json({ error: "At least one guest ID document must be recorded before check-in, or via the director's no-ID override." });
@@ -844,7 +839,7 @@ export async function registerRoutes(
       if (data.status === "confirmed" && before.status === "pending_payment") {
         const resultingAmountPaid = data.amountPaid !== undefined ? data.amountPaid : before.amountPaid;
         const currentUser = (req as any).user;
-        if ((resultingAmountPaid ?? 0) <= 0 && !(currentUser?.isAdmin || currentUser?.canConfirmBookingWithoutPayment)) {
+        if ((resultingAmountPaid ?? 0) <= 0 && !may(currentUser, "EVT006")) {
           return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
         }
       }
@@ -1641,8 +1636,8 @@ export async function registerRoutes(
       }
       const currentUser = (req as any).user;
       const closingNow = data.status === "closed" && before.status !== "closed";
-      if (closingNow && !(currentUser.isAdmin || currentUser.canCloseMaintenanceIssues)) {
-        return res.status(403).json({ error: "You don't have rights to close maintenance issues" });
+      if (closingNow && !may(currentUser, "MNT004")) {
+        return res.status(403).json({ error: deniedMessage("MNT004") });
       }
       const patch: Partial<typeof data> & Record<string, any> = { ...data };
       if (data.status === "resolved" && before.status !== "resolved") patch.resolvedAt = Date.now();
@@ -2213,6 +2208,8 @@ export async function registerRoutes(
     await storage.deleteDefinitionList(list.id);
     res.status(204).end();
   });
+  /** `?list=` names the list whose permission was checked; an item of any other list is not found. */
+  const inList = async (req: Request) => !req.query.list || !!(await sql`SELECT 1 FROM definition_list_items i JOIN definition_lists l ON l.id = i.list_id WHERE i.id = ${Number(req.params.id)} AND l.list_key = ${String(req.query.list)}` as any[])[0];
   app.get("/api/admin/definitions/:listKey/items", requireModule("system-admin"), async (req, res) => {
     const list = await storage.getDefinitionListByKey(String(req.params.listKey));
     if (!list) return res.status(404).json({ error: "Definition list not found" });
@@ -2228,6 +2225,7 @@ export async function registerRoutes(
   });
   app.patch("/api/admin/definitions/items/:id", requireModule("system-admin"), async (req, res) => {
     try {
+      if (!(await inList(req))) return res.status(404).json({ error: "Definition item not found" });
       const data = insertDefinitionListItemSchema.partial().parse(req.body);
       const updated = await storage.updateDefinitionListItem(Number(req.params.id), data);
       if (!updated) return res.status(404).json({ error: "Definition item not found" });
@@ -2235,6 +2233,7 @@ export async function registerRoutes(
     } catch (err) { handleZodError(res, err); }
   });
   app.delete("/api/admin/definitions/items/:id", requireModule("system-admin"), async (req, res) => {
+    if (!(await inList(req))) return res.status(404).json({ error: "Definition item not found" });
     await storage.deleteDefinitionListItem(Number(req.params.id));
     res.status(204).end();
   });

@@ -5,6 +5,8 @@
 //   • water → a metered water bill (same as Water Sales → Raise bills)
 //   • electricity → a separate tenant electricity invoice (rent_invoices.invoice_kind = 'electricity'),
 //     posted Dr tenant receivable, and to electricity income when the tenant pays, PDF emailed, optional SMS.
+import { deniedMessage } from "@shared/access-map";
+import { may } from "./access-store";
 import type { Express, Request } from "express";
 import { z } from "zod";
 import { sql, storage } from "./storage";
@@ -312,11 +314,11 @@ export function registerMeterReadingRoutes(app: Express) {
   app.get("/api/meter-reader/settings", ANY, async (req, res) => {
     const c = await billingSettings();
     // The rate is for admins only: meter readers see units, never charges.
-    res.json({ ...((req as any).user?.isAdmin ? { electricityRate: c.electricityRate } : {}), delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
+    res.json({ ...(may((req as any).user, "SYS019") ? { electricityRate: c.electricityRate } : {}), delayHours: c.delayHours, autoFrom: c.autoFrom, electricityDueDays: c.electricityDueDays, electricityIncomeAccountId: c.electricityIncomeAccountId, electricitySms: c.electricitySms, visionReady: c.visionReady });
   });
   app.patch("/api/meter-reader/settings", ANY, async (req, res) => {
     try {
-      if (!(req as any).user?.isAdmin) return res.status(403).json({ error: "Only an admin can change meter billing settings." });
+      if (!may((req as any).user, "SYS019")) return res.status(403).json({ error: deniedMessage("SYS019") });
       const b = z.object({ delayHours: z.number().int().min(0).max(720).optional(), electricityDueDays: z.number().int().min(0).max(90).optional(),
         electricityIncomeAccountId: z.number().int().nullable().optional(), electricitySms: z.number().int().min(0).max(1).optional(), electricityRate: z.number().min(0).max(10000).optional() }).parse(req.body);
       const patch: any = {};
@@ -341,7 +343,7 @@ export function registerMeterReadingRoutes(app: Express) {
   });
   // Admin: bill everything whose review window has passed, right now (the job also runs every 15 minutes).
   app.post("/api/meter-reader/run-auto-billing", ANY, async (req, res) => {
-    if (!(req as any).user?.isAdmin) return res.status(403).json({ error: "Only an admin can run billing." });
+    if (!may((req as any).user, "SYS019")) return res.status(403).json({ error: deniedMessage("SYS019") });
     try { res.json(await runMeterAutoBilling(baseUrl(req))); } catch (e) { fail(res, e); }
   });
 

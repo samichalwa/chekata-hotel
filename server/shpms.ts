@@ -13,6 +13,8 @@
 //
 // Either side may confirm a payment; whichever is first wins and the other is told (SHPMS answers 409).
 // Every payment reference is used once across the whole system (shpms_payments is in payment-refs SOURCES).
+import { deniedMessage } from "@shared/access-map";
+import { may } from "./access-store";
 import type { Express, Request, Response } from "express";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -620,7 +622,7 @@ export function registerShpmsPublicRoutes(app: Express) {
   });
 }
 
-const ADMIN_ONLY = (req: Request, res: Response) => { if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can change the SHPMS link." }); return false; } return true; };
+const ADMIN_ONLY = (req: Request, res: Response) => { if (!may((req as any).user, "TEN020")) { res.status(403).json({ error: deniedMessage("TEN020") }); return false; } return true; };
 
 export function registerShpmsRoutes(app: Express) {
   const T = requireModule("tenants");
@@ -628,7 +630,7 @@ export function registerShpmsRoutes(app: Express) {
     const c = await linkConfig();
     res.json({ enabled: c.enabled, baseUrl: c.baseUrl, secretHint: hint(c.secret), hasSecret: !!c.secret, bankAccountId: c.bankAccountId, receivableAccountId: c.receivableAccountId,
       rentIncomeAccountId: c.rentIncomeAccountId, otherIncomeAccountId: c.otherIncomeAccountId, depositAccountId: c.depositAccountId, unpaidAccountId: c.unpaidAccountId, lastSnapshotAt: c.lastSnapshotAt,
-      environment: getCurrentEnvironment(), webhookPath: "/api/integrations/shpms/events", isAdmin: !!(req as any).user?.isAdmin });
+      environment: getCurrentEnvironment(), webhookPath: "/api/integrations/shpms/events", isAdmin: may((req as any).user, "TEN020") });
   });
   app.patch("/api/shpms/settings", T, async (req, res) => {
     try {
