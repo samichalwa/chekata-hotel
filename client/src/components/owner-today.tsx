@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { Link } from "wouter";
 import {
   CheckSquare, BedDouble, PartyPopper, Receipt, FileBarChart, Landmark, AlertTriangle, AlertOctagon, Info,
   ChevronRight, LogIn, LogOut, Film, Users, Wallet, RefreshCw,
-  Droplets,
+  Droplets, Eye, EyeOff,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +72,9 @@ interface QuickAction { label: string; href: string; icon: typeof Info; count?: 
 export function OwnerToday() {
   const { data: user } = useCurrentUser();
   const { data: s, isLoading, isError, refetch, isFetching } = useDirectorSummary();
+  // Hidden each time the Dashboard opens, so the figures are never on screen unasked.
+  const [showMoney, setShowMoney] = useState(false);
+  const money = (n: number) => (showMoney ? formatKES(n) : <span className="text-muted-foreground" aria-label="Hidden">KES ••••</span>);
 
   if (isLoading) {
     return (
@@ -294,23 +298,27 @@ export function OwnerToday() {
 
         {/* Money position */}
         <Card className="p-4" data-testid="owner-money">
-          <SectionTitle>Money position</SectionTitle>
+          <SectionTitle action={
+            <Button variant="ghost" size="sm" className="-my-2 h-8 px-2 text-xs" onClick={() => setShowMoney(!showMoney)} aria-pressed={showMoney} data-testid="button-toggle-money">
+              {showMoney ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}{showMoney ? "Hide figures" : "Show figures"}
+            </Button>
+          }>Money position</SectionTitle>
           {s.cash ? (
             <>
               <p className="text-xs text-muted-foreground">Cash & bank</p>
-              <p className="text-3xl font-semibold tabular-nums" data-testid="text-cash-total">{formatKES(s.cash.total)}</p>
+              <p className="text-3xl font-semibold tabular-nums" data-testid="text-cash-total">{money(s.cash.total)}</p>
               <div className="mt-2 divide-y divide-border">
-                {s.cash.accounts.map((a) => <Row key={a.id} muted label={a.name} value={formatKES(a.balance)} testId={`cash-${a.id}`} />)}
+                {s.cash.accounts.map((a) => <Row key={a.id} muted label={a.name} value={money(a.balance)} testId={`cash-${a.id}`} />)}
               </div>
             </>
           ) : <p className="text-sm text-muted-foreground"><Wallet className="inline h-4 w-4 mr-1" />Bank balances need Finance access.</p>}
 
           {s.receivables.length > 0 && (
             <div className="mt-4 border-t border-border pt-3">
-              <div className="flex items-center justify-between text-xs text-muted-foreground mb-1"><span>Owed to the hotel</span><span className="tabular-nums font-medium text-foreground">{formatKES(receivablesTotal)}</span></div>
+              <div className="flex items-center justify-between text-xs text-muted-foreground mb-1"><span>Owed to the hotel</span><span className="tabular-nums font-medium text-foreground">{money(receivablesTotal)}</span></div>
               <div className="divide-y divide-border">
                 {s.receivables.map((r) => (
-                  <Row key={r.key} href={r.link} testId={`receivable-${r.key}`} label={<>{r.label}{r.count > 0 && <span className="text-muted-foreground"> · {r.count}</span>}</>} value={formatKES(r.amount)} />
+                  <Row key={r.key} href={r.link} testId={`receivable-${r.key}`} label={<>{r.label}{r.count > 0 && <span className="text-muted-foreground"> · {r.count}</span>}</>} value={money(r.amount)} />
                 ))}
               </div>
             </div>
@@ -318,8 +326,8 @@ export function OwnerToday() {
 
           {s.expenses && (
             <div className="mt-4 border-t border-border pt-3">
-              <Row href="/expenses" testId="row-expenses" label="Expenses today" value={formatKES(s.expenses.today)} />
-              <Row href="/expenses" testId="row-expenses-mtd" muted label="Expenses month to date" value={formatKES(s.expenses.mtd)} />
+              <Row href="/expenses" testId="row-expenses" label="Expenses today" value={money(s.expenses.today)} />
+              <Row href="/expenses" testId="row-expenses-mtd" muted label="Expenses month to date" value={money(s.expenses.mtd)} />
             </div>
           )}
 
@@ -328,13 +336,15 @@ export function OwnerToday() {
               <div className="mt-4 border-t border-border pt-3 cursor-pointer" data-testid="owner-budget">
                 <div className="flex items-center justify-between text-sm">
                   <span>Income vs budget ({s.budget.month})</span>
-                  <span className="tabular-nums font-medium">{budgetPct}%</span>
+                  <span className="tabular-nums font-medium">{showMoney ? `${budgetPct}%` : <span className="text-muted-foreground" aria-label="Hidden">••%</span>}</span>
                 </div>
                 <div className="relative mt-2 h-2 rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${budgetPct}%` }} />
-                  <div className="absolute -top-1 h-4 w-0.5 bg-foreground/60" style={{ left: `${proRataPct}%` }} title="Where you should be today" />
+                  {showMoney && <>
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${budgetPct}%` }} />
+                    <div className="absolute -top-1 h-4 w-0.5 bg-foreground/60" style={{ left: `${proRataPct}%` }} title="Where you should be today" />
+                  </>}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{formatKES(s.budget.actual)} posted of {formatKES(s.budget.budgeted)} · target today {formatKES(s.budget.proRataBudget)}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">{money(s.budget.actual)} posted of {money(s.budget.budgeted)} · target today {money(s.budget.proRataBudget)}</p>
               </div>
             </Link>
           )}
