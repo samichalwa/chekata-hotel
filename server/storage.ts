@@ -1561,6 +1561,16 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     id SERIAL PRIMARY KEY, deposit_id INTEGER NOT NULL REFERENCES guest_deposits(id), kind TEXT NOT NULL, amount REAL NOT NULL, target TEXT,
     journal_entry_id INTEGER, payment_reference TEXT, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE INDEX IF NOT EXISTS idx_guest_deposit_moves ON guest_deposit_moves(deposit_id)`);
+  // Money given back, or kept as a deposit, when a paid bill is credited (server/settlements.ts).
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS credit_refunds (
+    id SERIAL PRIMARY KEY, document_id INTEGER NOT NULL, category TEXT NOT NULL, source_id INTEGER NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL,
+    payment_method TEXT, payment_reference TEXT, bank_account_id INTEGER, deposit_id INTEGER, journal_entry_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS idx_credit_refunds_source ON credit_refunds(category, source_id)`);
+  await ensureColumn("staff", "leaving_date", "TEXT");
+  for (const [c, t] of [["paid_on", "TEXT"], ["paid_by", "TEXT"], ["paid_method", "TEXT"], ["paid_account_id", "INTEGER"], ["payment_reference", "TEXT"], ["payment_journal_id", "INTEGER"]]) await ensureColumn("payroll_runs", c, t);
+  for (const c of ["asset_account_id", "disposal_account_id"]) await ensureColumn("asset_categories", c, "INTEGER");
+  for (const [c, t] of [["disposal_kind", "TEXT"], ["disposal_gain", "REAL"], ["disposal_journal_id", "INTEGER"], ["payment_method", "TEXT"], ["payment_reference", "TEXT"]]) await ensureColumn("assets", c, t);
+  await ensureColumn("water_customers", "closed_at", "BIGINT");
   // Bar and restaurant sales take ingredients out of stock (server/fnb-stock.ts).
   await ensureColumn("orders", "stock_used_at", "BIGINT");
   await ensureColumn("settings", "bar_store_id", "INTEGER");
@@ -2109,6 +2119,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     const depreciationCoaDefaults: { code: string; name: string; type: string }[] = [
       { code: "6100", name: "Depreciation Expense", type: "expense" },
       { code: "1600", name: "Accumulated Depreciation", type: "asset" },
+      { code: "1500", name: "Fixed Assets at Cost", type: "asset" },
+      { code: "6110", name: "Gain or Loss on Asset Disposal", type: "expense" },
     ];
     for (const acc of depreciationCoaDefaults) {
       await sql`INSERT INTO chart_of_accounts (code, name, type, active, is_system, created_at) VALUES (${acc.code}, ${acc.name}, ${acc.type}, 1, 1, ${Date.now()}) ON CONFLICT (code) DO NOTHING`;
@@ -2571,7 +2583,6 @@ export interface IStorage {
   getAsset(id: number): Promise<Asset | undefined>;
   createAsset(data: Omit<InsertAsset, "assetNumber" | "createdAt">): Promise<Asset>;
   updateAsset(id: number, data: Partial<InsertAsset>): Promise<Asset | undefined>;
-  disposeAsset(id: number, data: { disposalValue: number; disposalNotes?: string }): Promise<Asset | undefined>;
   deleteAsset(id: number): Promise<{ changes: number }>;
 
   listAssetDepreciationSchedules(assetId?: number): Promise<AssetDepreciationSchedule[]>;
@@ -2818,6 +2829,21 @@ export class DatabaseStorage implements IStorage {
   async getLeaveRequest(id: number) {
     return (await db.select().from(leaveRequests).where(eq(leaveRequests.id, id)))[0];
   }
+  /** Refuses paid leave beyond the days left this year. Requests still waiting count when asking; at approval only days taken do. */
+  async leaveLeft(o: { staffId: number; leaveTypeId: number; year: number }, countWaiting: boolean): Promise<{ name: string; left: number | null; waiting: number }> {
+    const [t] = await db.select().from(leaveTypes).where(eq(leaveTypes.id, o.leaveTypeId));
+    if (!t) throw new Error("Choose a leave type");
+    if (t.isPaid === 0) return { name: t.name, left: null, waiting: 0 };
+    const year = o.year;
+    const [b] = await db.select().from(leaveBalances).where(and(eq(leaveBalances.staffId, o.staffId), eq(leaveBalances.leaveTypeId, o.leaveTypeId), eq(leaveBalances.year, year)));
+    const [w] = countWaiting ? await sql`SELECT COALESCE(SUM(days), 0)::float8 AS d FROM leave_requests WHERE staff_id = ${o.staffId} AND leave_type_id = ${o.leaveTypeId} AND status IN ('pending_review', 'pending_approval') AND start_date LIKE ${`${year}-%`}` as any[] : [{ d: 0 }];
+    const left = Math.max(0, Math.round(((b?.entitlement ?? t.entitlementDaysPerYear) - (b?.taken ?? 0) - Number(w.d)) * 100) / 100);
+    return { name: t.name, left, waiting: Number(w.d) };
+  }
+  private async assertLeaveLeft(o: { staffId: number; leaveTypeId: number; startDate: string; days: number }, countWaiting: boolean) {
+    const year = Number(o.startDate.slice(0, 4)), { name, left, waiting } = await this.leaveLeft({ ...o, year }, countWaiting);
+    if (left !== null && o.days > left + 0.001) throw new Error(`Only ${left} day${left === 1 ? "" : "s"} of ${name} left in ${year}${waiting ? `, after ${waiting} already requested` : ""}. This request is for ${o.days}. Use unpaid leave for the rest, or change the balance under Leave balances`);
+  }
   async createLeaveRequest(data: InsertLeaveRequest) {
     const span = Math.round((Date.parse(data.endDate) - Date.parse(data.startDate)) / 86400000) + 1;
     if (!(span >= 1)) throw new Error("The last day of leave can't be before the first day");
@@ -2825,6 +2851,7 @@ export class DatabaseStorage implements IStorage {
     const [clash] = await sql`SELECT start_date, end_date, status FROM leave_requests WHERE staff_id = ${data.staffId} AND status IN ('pending_review', 'pending_approval', 'approved')
       AND start_date <= ${data.endDate} AND end_date >= ${data.startDate} LIMIT 1` as any[];
     if (clash) throw new Error(`This person already has leave from ${clash.start_date} to ${clash.end_date} (${String(clash.status).replace("_", " ")})`);
+    await this.assertLeaveLeft(data, true);
     // Leave has no separate draft/submit step — creation IS the submission, so
     // routing is resolved immediately, banding on days requested (not KES).
     const rule = await this.resolveApprovalRuleByAmount("leave_request", data.days);
@@ -2853,7 +2880,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
-    if (status === "approved") await this.assertNotOwnRequest(actor, null, current.staffId);
+    if (status === "approved") { await this.assertNotOwnRequest(actor, null, current.staffId); await this.assertLeaveLeft(current, false); }
     const updated = (await db.update(leaveRequests).set(
       status === "approved"
         ? { status, approvedBy: decidedBy, approvedAt: Date.now() }
@@ -2946,7 +2973,12 @@ export class DatabaseStorage implements IStorage {
     const rateMap: Record<string, StatutoryRateTable> = {};
     for (const r of rates) rateMap[r.key] = r;
     const bands = await this.listPayeBands();
-    const activeStaff = (await db.select().from(staff)).filter((s) => s.status === "active");
+    // Everyone employed for any part of the month, including people who left during it.
+    const [py, pm] = periodMonth.split("-").map(Number), monthDays = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const monthStart = `${periodMonth}-01`, monthEnd = `${periodMonth}-${String(monthDays).padStart(2, "0")}`;
+    const isDay = (v: string | null | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const employed = (s: Staff) => ({ from: isDay(s.hireDate) && s.hireDate > monthStart ? s.hireDate : monthStart, to: isDay(s.leavingDate) && s.leavingDate < monthEnd ? s.leavingDate : monthEnd });
+    const activeStaff = (await db.select().from(staff)).filter((s) => (s.status === "active" || isDay(s.leavingDate)) && employed(s).from <= employed(s).to);
 
     const round2 = (n: number) => Math.round(n * 100) / 100;
     const calcPaye = (taxablePay: number): number => {
@@ -2993,13 +3025,16 @@ export class DatabaseStorage implements IStorage {
           gross = round2(hoursWorked * s.hourRate);
         }
       } else {
-        gross = s.salary || 0;
+        const span = employed(s), days = daysOverlap(span.from, span.to, monthStart, monthEnd);
+        gross = days < monthDays ? round2((s.salary || 0) * days / monthDays) : s.salary || 0;
+        if (days < monthDays) daysOrHours = days;
+        const daily = (s.salary || 0) / 30;
         const myUnpaidLeave = allLeaveRequests.filter((lr) => lr.staffId === s.id && unpaidLeaveTypeIds.has(lr.leaveTypeId));
         let unpaidDays = 0;
         for (const lr of myUnpaidLeave) {
-          unpaidDays += daysOverlap(lr.startDate, lr.endDate, periodStart, periodEnd);
+          unpaidDays += daysOverlap(lr.startDate < span.from ? span.from : lr.startDate, lr.endDate > span.to ? span.to : lr.endDate, periodStart, periodEnd);
         }
-        if (unpaidDays > 0) gross = round2(Math.max(0, gross - (gross / 30) * unpaidDays));
+        if (unpaidDays > 0) gross = round2(Math.max(0, gross - daily * unpaidDays));
       }
 
       const nssfEmployeeAmount = nssfEmployeeRate ? round2(Math.min(gross, nssfEmployeeRate.upperLimit ?? gross) * (nssfEmployeeRate.ratePercent / 100)) : 0;
@@ -3113,6 +3148,7 @@ export class DatabaseStorage implements IStorage {
     const run = await this.getPayrollRun(id);
     if (!run) return undefined;
     if (run.status === "cancelled") throw new Error("This payroll run is already cancelled");
+    if (run.paidOn) throw new Error("These salaries are already paid. Undo the payment first");
     // An approved run has posted to Finance, so its entry is cancelled too (refused when that period is closed).
     if (run.status === "approved" && run.journalEntryId) {
       const entry = await this.getJournalEntry(run.journalEntryId);
@@ -4308,11 +4344,19 @@ export class DatabaseStorage implements IStorage {
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
     await this.assertNotOwnRequest(actor, current.requestedBy);
+    // One at a time, so two requisitions can't both be promised the same stock.
+    const [{ oneAtATime }, { availableStock }] = await Promise.all([import("./guards"), import("./available")]);
+    await oneAtATime(async () => {
+    const wanted = await sql`SELECT l.item_id, i.name, i.unit_of_measure AS unit, SUM(l.quantity_requested - l.quantity_issued)::float8 AS qty FROM internal_requisition_lines l JOIN inventory_items i ON i.id = l.item_id WHERE l.requisition_id = ${id} GROUP BY 1, 2, 3 ORDER BY i.name` as any[];
+    const free = (await availableStock(id)).filter((a) => a.storeId === current.storeId);
+    const short = wanted.map((w) => ({ ...w, has: free.find((a) => a.itemId === w.item_id)?.available ?? 0 })).filter((w) => w.qty > w.has + 0.0001);
+    if (short.length) throw new Error(`Not enough available to issue: ${short.map((w) => `${w.name} (asked ${w.qty}, available ${w.has} ${w.unit ?? ""})`.replace(" )", ")")).join(", ")}. Reduce the quantity or buy more first`);
     // Approval and its picking slip are saved together. Stock moves later, when the slip is posted.
     await sql.begin(async (tx: any) => {
       const [r] = await tx`UPDATE internal_requisitions SET status = 'approved', approved_by = ${approvedBy}, approved_at = ${Date.now()} WHERE id = ${id} AND status = 'pending_approval' RETURNING store_id`;
       if (!r) throw new Error("This internal requisition has already been changed. Refresh the page.");
       await openSlip(tx, id, r.store_id);
+    });
     });
     return this.getInternalRequisition(id);
   }
@@ -4824,14 +4868,6 @@ export class DatabaseStorage implements IStorage {
   }
   async updateAsset(id: number, data: Partial<InsertAsset>) {
     return (await db.update(assets).set(data).where(eq(assets.id, id)).returning())[0];
-  }
-  async disposeAsset(id: number, data: { disposalValue: number; disposalNotes?: string }) {
-    return (await db.update(assets).set({
-      status: "disposed",
-      disposedAt: Date.now(),
-      disposalValue: data.disposalValue,
-      disposalNotes: data.disposalNotes ?? null,
-    }).where(eq(assets.id, id)).returning())[0];
   }
   async deleteAsset(id: number) {
     await db.delete(assetDepreciationSchedules).where(eq(assetDepreciationSchedules.assetId, id));

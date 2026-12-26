@@ -15,6 +15,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PaySalariesDialog } from "@/components/money-route";
+import { ReverseDialog } from "@/components/reverse-dialog";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, titleCase, todayISO } from "@/lib/format";
@@ -299,6 +302,9 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
   const staffMap = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
   const { data: lines = [], isLoading } = useQuery<PayrollLine[]>({ queryKey: [`/api/payroll/runs/${run.id}/lines`] });
   const approved = run.status === "approved";
+  const { data: me } = useCurrentUser();
+  const [paying, setPaying] = useState(false), [undoing, setUndoing] = useState(false);
+  const canPay = may(me, "HRM018");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
 
@@ -338,14 +344,16 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
   });
 
   return (
-    <SheetContent className="sm:max-w-2xl overflow-y-auto">
+    <SheetContent className="sm:max-w-4xl overflow-y-auto">
       <SheetHeader>
         <SheetTitle>{run.runNumber} — {periodLabel(run.periodMonth)}</SheetTitle>
       </SheetHeader>
       <div className="mt-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge variant={runStatusVariant[run.status]}>{titleCase(run.status)}</Badge>
-          <div className="flex gap-2">
+          <Badge variant={runStatusVariant[run.status]}>{run.paidOn ? "Paid" : titleCase(run.status)}</Badge>
+          <div className="flex flex-wrap gap-2">
+            {approved && !run.paidOn && canPay && <Button size="sm" onClick={() => setPaying(true)} data-testid="button-pay-salaries"><Landmark className="h-4 w-4 mr-1" /> Pay salaries</Button>}
+            {run.paidOn && canPay && <Button size="sm" variant="outline" onClick={() => setUndoing(true)} data-testid="button-undo-pay"><Ban className="h-4 w-4 mr-1" /> Undo payment</Button>}
             <Button size="sm" variant="outline" asChild data-testid="button-download-bankadvice">
               <a href={`/api/payroll/runs/${run.id}/bank-advice`} target="_blank" rel="noopener noreferrer">
                 <FileSpreadsheet className="h-4 w-4 mr-1" /> Bank advice
@@ -358,7 +366,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
                 </Button>
               </>
             )}
-            {run.status !== "cancelled" && (
+            {run.status !== "cancelled" && !run.paidOn && (
                 <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
                   <AlertDialogTrigger asChild><Button size="sm" variant="outline" data-testid="button-cancel-payrun"><Ban className="h-4 w-4 mr-1" /> {approved ? "Reverse" : "Cancel"}</Button></AlertDialogTrigger>
                   <AlertDialogContent>
@@ -370,6 +378,10 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
             )}
           </div>
         </div>
+
+        {run.paidOn && <p className="text-sm" data-testid="text-run-paid">Paid on {run.paidOn} by {run.paidBy}{run.paymentReference ? `, ${run.paymentReference}` : ""}.</p>}
+        {paying && <PaySalariesDialog run={run} onClose={() => setPaying(false)} />}
+        {undoing && <ReverseDialog title="Undo this salary payment?" description={`${run.runNumber} goes back to unpaid and its Finance entry is cancelled.`} endpoint={`/api/payroll/runs/${run.id}/undo-payment`} invalidate={["/api/payroll/runs"]} done="Payment undone" confirm="Undo payment" onClose={() => setUndoing(false)} />}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <div><div className="text-muted-foreground">Gross</div><div className="font-medium tabular-nums">{formatKES(run.totalGross)}</div></div>
@@ -399,7 +411,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
               <TableBody>
                 {lines.map((l) => (
                   <TableRow key={l.id} data-testid={`row-payrollline-${l.id}`}>
-                    <TableCell className="font-medium">{staffMap.get(l.staffId)?.name ?? `Staff #${l.staffId}`}</TableCell>
+                    <TableCell className="font-medium">{staffMap.get(l.staffId)?.name ?? `Staff #${l.staffId}`}{staffMap.get(l.staffId)?.employmentType === "permanent" && l.daysOrHours > 0 && <div className="whitespace-nowrap text-xs font-normal text-muted-foreground">Part month, {l.daysOrHours} days</div>}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.grossPay)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.payeAmount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(l.nssfEmployeeAmount)}</TableCell>
@@ -461,7 +473,7 @@ function PayRunsTab() {
                 <TableRow key={r.id} data-testid={`row-payrun-${r.id}`} className="cursor-pointer" onClick={() => setSelected(r)}>
                   <TableCell className="font-medium">{r.runNumber}</TableCell>
                   <TableCell>{periodLabel(r.periodMonth)}</TableCell>
-                  <TableCell><Badge variant={runStatusVariant[r.status]}>{titleCase(r.status)}</Badge></TableCell>
+                  <TableCell><Badge variant={runStatusVariant[r.status]}>{r.paidOn ? "Paid" : titleCase(r.status)}</Badge></TableCell>
                   <TableCell className="text-right tabular-nums">{formatKES(r.totalGross)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatKES(r.totalNet)}</TableCell>
                   <TableCell className="text-right">
@@ -475,7 +487,7 @@ function PayRunsTab() {
       )}
 
       <Sheet open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
-        {selected && <PayRunDetailSheet run={selected} onClose={() => setSelected(null)} />}
+        {selected && <PayRunDetailSheet run={runs.find((r) => r.id === selected.id) ?? selected} onClose={() => setSelected(null)} />}
       </Sheet>
     </Card>
   );

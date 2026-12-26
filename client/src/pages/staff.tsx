@@ -62,6 +62,7 @@ const staffFormSchema = z
     email: z.string().optional().nullable().refine((v) => !v || /\S+@\S+\.\S+/.test(v), { message: "Enter a valid email" }),
     status: z.string().min(1),
     hireDate: z.string().optional().nullable(),
+    leavingDate: z.string().optional().nullable(),
     notes: z.string().optional().nullable(),
     photoUrl: z.string().optional().nullable(),
     nationalId: z.string().optional().nullable(),
@@ -71,6 +72,8 @@ const staffFormSchema = z
     bankAccountNumber: z.string().optional().nullable(),
     bankBranch: z.string().optional().nullable(),
   })
+  .refine((v) => v.status !== "inactive" || !!v.leavingDate, { message: "Enter the leaving date.", path: ["leavingDate"] })
+  .refine((v) => !v.leavingDate || !v.hireDate || v.leavingDate >= v.hireDate, { message: "This is before the hire date.", path: ["leavingDate"] })
   .refine((v) => v.employmentType !== "temporary" || (v.dayRate ?? 0) > 0 || (v.hourRate ?? 0) > 0, {
     message: "Set a day rate or an hour rate for a temporary employee.",
     path: ["dayRate"],
@@ -98,6 +101,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
           email: member.email ?? "",
           status: member.status,
           hireDate: member.hireDate ?? "",
+          leavingDate: member.leavingDate ?? "",
           notes: member.notes ?? "",
           photoUrl: member.photoUrl ?? "",
           nationalId: member.nationalId ?? "",
@@ -109,7 +113,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
         }
       : {
           name: "", role: "", department: "front_desk", employmentType: "permanent", salary: 0,
-          dayRate: undefined, hourRate: undefined, phone: "", email: "", status: "active", hireDate: "", notes: "",
+          dayRate: undefined, hourRate: undefined, phone: "", email: "", status: "active", hireDate: "", leavingDate: "", notes: "",
           photoUrl: "", nationalId: "", nextOfKinName: "", nextOfKinPhone: "", bankName: "", bankAccountNumber: "", bankBranch: "",
         },
   });
@@ -255,13 +259,21 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
               <FormField control={form.control} name="status" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Status<Req /></FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
+                  <Select onValueChange={(v) => { field.onChange(v); if (v === "active") form.setValue("leavingDate", ""); }} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-staff-status"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
                       <SelectItem value="active">Active</SelectItem>
                       <SelectItem value="inactive">Inactive</SelectItem>
                     </SelectContent>
                   </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="leavingDate" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Leaving date{form.watch("status") === "inactive" ? <Req /> : " (if leaving)"}</FormLabel>
+                  <FormControl><Input type="date" {...field} value={field.value ?? ""} data-testid="input-staff-leaving-date" /></FormControl>
+                  <p className="text-xs text-muted-foreground">Last day of work. That month's pay stops here.</p>
                   <FormMessage />
                 </FormItem>
               )} />

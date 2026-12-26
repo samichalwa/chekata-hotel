@@ -227,6 +227,14 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
   const endDate = form.watch("endDate");
   const days = daysInclusive(startDate, endDate);
 
+  const staffId = Number(form.watch("staffId")), typeId = Number(form.watch("leaveTypeId"));
+  const type = leaveTypes.find((t) => t.id === typeId), year = Number(startDate.slice(0, 4));
+  const { data: left } = useQuery<{ left: number | null }>({
+    queryKey: ["/api/leave-requests/days-left", staffId, typeId, year], enabled: open && staffId > 0 && typeId > 0 && year > 2000, staleTime: 0,
+    queryFn: async () => (await apiRequest("GET", `/api/leave-requests/days-left?staffId=${staffId}&leaveTypeId=${typeId}&year=${year}`)).json(),
+  });
+  const short = left?.left != null && days > left.left;
+
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof leaveRequestFormSchema>) => {
       return apiRequest("POST", "/api/leave-requests", { ...values, days });
@@ -276,11 +284,12 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
               )} />
             </div>
             <p className="text-sm text-muted-foreground">Total: <span className="font-medium">{days} day{days === 1 ? "" : "s"}</span> (inclusive of start and end date)</p>
+            {left?.left != null && <p className={`text-sm ${short ? "text-destructive" : "text-muted-foreground"}`} data-testid="text-days-left">{left.left} day{left.left === 1 ? "" : "s"} of {type?.name} left in {year}.{short ? " Use unpaid leave for the rest." : ""}</p>}
             <FormField control={form.control} name="reason" render={({ field }) => (
               <FormItem><FormLabel>Reason (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-leaverequest-reason" /></FormControl><FormMessage /></FormItem>
             )} />
             <DialogFooter>
-              <Button type="submit" disabled={mutation.isPending || days <= 0} data-testid="button-submit-leaverequest">{mutation.isPending ? "Submitting..." : "Submit request"}</Button>
+              <Button type="submit" disabled={mutation.isPending || days <= 0 || short} data-testid="button-submit-leaverequest">{mutation.isPending ? "Submitting..." : "Submit request"}</Button>
             </DialogFooter>
           </form>
         </Form>

@@ -6,7 +6,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, Boxes, Wallet, PackageX, Tags, PlayCircle, Eye, Wrench, Unlink } from "lucide-react";
+import { Plus, Pencil, Trash2, Boxes, Wallet, PackageX, Undo2, Tags, PlayCircle, Eye, Wrench, Unlink } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,6 +19,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DisposeDialog } from "@/components/money-route";
+import { ReverseDialog } from "@/components/reverse-dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser, may } from "@/hooks/use-auth";
@@ -56,6 +58,8 @@ const categoryFormSchema = z.object({
   defaultDepreciationMethod: z.enum(DEPRECIATION_METHODS),
   depreciationExpenseAccountId: z.coerce.number().optional().nullable(),
   accumulatedDepreciationAccountId: z.coerce.number().optional().nullable(),
+  assetAccountId: z.coerce.number().optional().nullable(),
+  disposalAccountId: z.coerce.number().optional().nullable(),
   active: z.number(),
 });
 type CategoryFormValues = z.output<typeof categoryFormSchema>;
@@ -74,14 +78,16 @@ function CategoryFormDialog({ category, accounts, trigger }: { category?: AssetC
           defaultDepreciationMethod: category.defaultDepreciationMethod as CategoryFormValues["defaultDepreciationMethod"],
           depreciationExpenseAccountId: category.depreciationExpenseAccountId ?? undefined,
           accumulatedDepreciationAccountId: category.accumulatedDepreciationAccountId ?? undefined,
+          assetAccountId: category.assetAccountId ?? undefined,
+          disposalAccountId: category.disposalAccountId ?? undefined,
           active: category.active,
         }
-      : { name: "", description: "", defaultUsefulLifeMonths: 60, defaultDepreciationMethod: "straight_line", depreciationExpenseAccountId: undefined, accumulatedDepreciationAccountId: undefined, active: 1 },
+      : { name: "", description: "", defaultUsefulLifeMonths: 60, defaultDepreciationMethod: "straight_line", depreciationExpenseAccountId: undefined, accumulatedDepreciationAccountId: undefined, assetAccountId: undefined, disposalAccountId: undefined, active: 1 },
   });
 
   const mutation = useMutation({
     mutationFn: (values: CategoryFormValues) => {
-      const payload = { ...values, depreciationExpenseAccountId: values.depreciationExpenseAccountId || null, accumulatedDepreciationAccountId: values.accumulatedDepreciationAccountId || null };
+      const payload = { ...values, depreciationExpenseAccountId: values.depreciationExpenseAccountId || null, accumulatedDepreciationAccountId: values.accumulatedDepreciationAccountId || null, assetAccountId: values.assetAccountId || null, disposalAccountId: values.disposalAccountId || null };
       if (category) return apiRequest("PATCH", `/api/asset-categories/${category.id}`, payload);
       return apiRequest("POST", "/api/asset-categories", payload);
     },
@@ -146,8 +152,28 @@ function CategoryFormDialog({ category, accounts, trigger }: { category?: AssetC
                   <FormMessage />
                 </FormItem>
               )} />
+              <FormField control={form.control} name="assetAccountId" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Asset cost account</FormLabel>
+                  <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
+                    <FormControl><SelectTrigger data-testid="select-category-cost-account"><SelectValue placeholder="System default" /></SelectTrigger></FormControl>
+                    <SelectContent>{assetAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="disposalAccountId" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Gain or loss on sale account</FormLabel>
+                  <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
+                    <FormControl><SelectTrigger data-testid="select-category-disposal-account"><SelectValue placeholder="System default" /></SelectTrigger></FormControl>
+                    <SelectContent>{expenseAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
             </div>
-            <p className="text-xs text-muted-foreground">Leave GL accounts blank to use the system default Depreciation Expense (6100) and Accumulated Depreciation (1600) accounts when running depreciation.</p>
+            <p className="text-xs text-muted-foreground">Leave these blank to use the system accounts: 6100 depreciation, 1600 accumulated depreciation, 1500 asset cost and 6110 gain or loss.</p>
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
                 <FormLabel>Status<Req /></FormLabel>
@@ -302,48 +328,6 @@ function AssetFormDialog({ asset, categories, trigger }: { asset?: Asset; catego
             )} />
             <DialogFooter>
               <Button type="submit" disabled={mutation.isPending} data-testid="button-save-asset">{mutation.isPending ? "Saving..." : "Save asset"}</Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DisposeAssetDialog({ asset, trigger }: { asset: Asset; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const disposeSchema = z.object({ disposalValue: z.coerce.number().min(0, "Can't be negative"), disposalNotes: z.string().optional() });
-  type DisposeFormValues = z.output<typeof disposeSchema>;
-  type DisposeFormInput = z.input<typeof disposeSchema>;
-  const form = useForm<DisposeFormInput, any, DisposeFormValues>({ resolver: zodResolver(disposeSchema), defaultValues: { disposalValue: 0, disposalNotes: "" } });
-
-  const mutation = useMutation({
-    mutationFn: (values: DisposeFormValues) => apiRequest("POST", `/api/assets/${asset.id}/dispose`, values),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assets"] });
-      toast({ title: "Asset disposed" });
-      setOpen(false);
-      form.reset();
-    },
-    onError: (err: Error) => toast({ title: "Could not dispose asset", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Dispose {asset.name}</DialogTitle></DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
-            <FormField control={form.control} name="disposalValue" render={({ field }) => (
-              <FormItem><FormLabel>Disposal value (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-dispose-value" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <FormField control={form.control} name="disposalNotes" render={({ field }) => (
-              <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-dispose-notes" /></FormControl><FormMessage /></FormItem>
-            )} />
-            <DialogFooter>
-              <Button type="submit" variant="destructive" disabled={mutation.isPending} data-testid="button-confirm-dispose">{mutation.isPending ? "Disposing..." : "Confirm disposal"}</Button>
             </DialogFooter>
           </form>
         </Form>
@@ -508,6 +492,7 @@ export default function Assets() {
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const canDelete = may(currentUser, "AST005");
+  const [dispose, setDispose] = useState<Asset | null>(null), [undo, setUndo] = useState<Asset | null>(null);
 
   const { data: assets = [], isLoading } = useQuery<Asset[]>({ queryKey: ["/api/assets"] });
   const { data: categories = [] } = useQuery<AssetCategory[]>({ queryKey: ["/api/asset-categories"] });
@@ -528,7 +513,7 @@ export default function Assets() {
   const categoryName = (id: number) => categories.find((c) => c.id === id)?.name ?? "—";
   const activeCount = assets.filter((a) => a.status === "active").length;
   const disposedCount = assets.filter((a) => a.status === "disposed").length;
-  const totalCost = assets.reduce((s, a) => s + a.acquisitionCost, 0);
+  const totalCost = assets.filter((a) => a.status !== "disposed").reduce((s, a) => s + a.acquisitionCost, 0);
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
@@ -540,8 +525,8 @@ export default function Assets() {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Active assets" value={String(activeCount)} icon={Boxes} accent="muted" testId="stat-assets-active" />
-        <StatCard label="Total acquisition cost" value={formatKES(totalCost)} icon={Wallet} accent="success" testId="stat-assets-cost" />
-        <StatCard label="Disposed" value={String(disposedCount)} icon={PackageX} accent="warning" testId="stat-assets-disposed" />
+        <StatCard label="Cost of assets held" value={formatKES(totalCost)} icon={Wallet} accent="success" testId="stat-assets-cost" />
+        <StatCard label="Sold or written off" value={String(disposedCount)} icon={PackageX} accent="warning" testId="stat-assets-disposed" />
         <StatCard label="Categories" value={String(categories.length)} icon={Tags} testId="stat-assets-categories" />
       </div>
 
@@ -582,7 +567,8 @@ export default function Assets() {
                         <TableCell>{categoryName(a.categoryId)}</TableCell>
                         <TableCell>{a.acquisitionDate}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatKES(a.acquisitionCost)}</TableCell>
-                        <TableCell><Badge variant={statusVariant[a.status] ?? "outline"}>{titleCase(a.status)}</Badge></TableCell>
+                        <TableCell><Badge variant={statusVariant[a.status] ?? "outline"}>{a.disposalKind === "sold" ? "Sold" : a.disposalKind === "written_off" ? "Written off" : titleCase(a.status)}</Badge>
+                          {a.status === "disposed" && a.disposalGain !== null && <div className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">{a.disposalGain < 0 ? "Loss" : "Gain"} {formatKES(Math.abs(a.disposalGain))}</div>}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
                             <AssetMaintenanceDialog asset={a} counts={mCounts[a.id]} />
@@ -591,7 +577,10 @@ export default function Assets() {
                               <AssetFormDialog asset={a} categories={categories} trigger={<Button size="icon" variant="ghost" data-testid={`button-edit-asset-${a.id}`}><Pencil className="h-4 w-4" /></Button>} />
                             )}
                             {a.status !== "disposed" && (
-                              <DisposeAssetDialog asset={a} trigger={<Button size="icon" variant="ghost" data-testid={`button-dispose-asset-${a.id}`}><PackageX className="h-4 w-4" /></Button>} />
+                              may(currentUser, "AST004") && <Button size="icon" variant="ghost" title="Sell or write off" onClick={() => setDispose(a)} data-testid={`button-dispose-asset-${a.id}`}><PackageX className="h-4 w-4" /></Button>
+                            )}
+                            {a.status === "disposed" && may(currentUser, "AST004") && (
+                              <Button size="icon" variant="ghost" title="Put back" onClick={() => setUndo(a)} data-testid={`button-undo-dispose-${a.id}`}><Undo2 className="h-4 w-4" /></Button>
                             )}
                             {canDelete && (
                               <AlertDialog>
@@ -640,7 +629,7 @@ export default function Assets() {
                         <TableCell>{c.defaultUsefulLifeMonths} months</TableCell>
                         <TableCell>{titleCase(c.defaultDepreciationMethod)}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {c.depreciationExpenseAccountId || c.accumulatedDepreciationAccountId ? "Custom" : "System default (6100 / 1600)"}
+                          {c.depreciationExpenseAccountId || c.accumulatedDepreciationAccountId || c.assetAccountId || c.disposalAccountId ? "Custom" : "System default"}
                         </TableCell>
                         <TableCell><Badge variant={c.active ? "secondary" : "outline"}>{c.active ? "Active" : "Inactive"}</Badge></TableCell>
                         <TableCell className="text-right">
@@ -666,6 +655,8 @@ export default function Assets() {
           </Card>
         </TabsContent>
       </Tabs>
+      {dispose && <DisposeDialog asset={dispose} onClose={() => setDispose(null)} />}
+      {undo && <ReverseDialog title={`Put ${undo.name} back?`} description="It returns to the asset register and its Finance entry is cancelled." endpoint={`/api/assets/${undo.id}/undo-disposal`} invalidate={["/api/assets"]} done="Asset put back" confirm="Put back" onClose={() => setUndo(null)} />}
     </div>
   );
 }

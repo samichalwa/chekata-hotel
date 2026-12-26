@@ -380,6 +380,7 @@ export const staff = pgTable("staff", {
   phone: text("phone"),
   status: text("status").notNull().default("active"), // active | inactive
   hireDate: text("hire_date"),
+  leavingDate: text("leaving_date"), // last day of work; part-month pay stops here
   notes: text("notes"),
   // ---- Phase 4 additions (additive-only) ----
   photoUrl: text("photo_url"),
@@ -522,6 +523,13 @@ export const payrollRuns = pgTable("payroll_runs", {
   cancelReason: text("cancel_reason"),
   createdBy: text("created_by").notNull(),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  // Net pay leaving the bank, recorded with Pay salaries.
+  paidOn: text("paid_on"),
+  paidBy: text("paid_by"),
+  paidMethod: text("paid_method"),
+  paidAccountId: integer("paid_account_id"),
+  paymentReference: text("payment_reference"),
+  paymentJournalId: integer("payment_journal_id"),
 });
 export const insertPayrollRunSchema = createInsertSchema(payrollRuns).omit({ id: true, runNumber: true, createdAt: true, status: true, totalGross: true, totalDeductions: true, totalNet: true, totalEmployerCost: true, journalEntryId: true, approvedBy: true, approvedAt: true, cancelReason: true });
 export type InsertPayrollRun = z.infer<typeof insertPayrollRunSchema>;
@@ -1696,6 +1704,8 @@ export const assetCategories = pgTable("asset_categories", {
   defaultDepreciationMethod: text("default_depreciation_method").notNull().default("straight_line"),
   depreciationExpenseAccountId: integer("depreciation_expense_account_id"), // Finance chart-of-accounts (expense type)
   accumulatedDepreciationAccountId: integer("accumulated_depreciation_account_id"), // Finance chart-of-accounts (asset/contra type)
+  assetAccountId: integer("asset_account_id"), // where the asset cost sits; 1500 when blank
+  disposalAccountId: integer("disposal_account_id"), // gain or loss when sold or written off; 6110 when blank
   active: integer("active").notNull().default(1),
 });
 export const insertAssetCategorySchema = createInsertSchema(assetCategories, { name: aName }).omit({ id: true });
@@ -1725,9 +1735,14 @@ export const assets = pgTable("assets", {
   disposedAt: bigint("disposed_at", { mode: "number" }),
   disposalValue: real("disposal_value"),
   disposalNotes: text("disposal_notes"),
+  disposalKind: text("disposal_kind"), // sold | written_off
+  disposalGain: real("disposal_gain"), // below zero is a loss
+  disposalJournalId: integer("disposal_journal_id"),
+  paymentMethod: text("payment_method"),
+  paymentReference: text("payment_reference"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 });
-export const insertAssetSchema = createInsertSchema(assets, { name: aName }).omit({ id: true, assetNumber: true, createdAt: true });
+export const insertAssetSchema = createInsertSchema(assets, { name: aName }).omit({ id: true, assetNumber: true, createdAt: true, disposedAt: true, disposalValue: true, disposalNotes: true, disposalKind: true, disposalGain: true, disposalJournalId: true, paymentMethod: true, paymentReference: true });
 export type InsertAsset = z.infer<typeof insertAssetSchema>;
 export type Asset = typeof assets.$inferSelect;
 

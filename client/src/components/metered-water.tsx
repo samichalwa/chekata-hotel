@@ -16,6 +16,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CloseWaterAccountDialog } from "@/components/money-route";
 import { RecordPaymentButton } from "@/components/record-payment-button";
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -510,7 +511,7 @@ function CustomersTab() {
       if (w) w.location.href = link; else window.location.href = link;
     } catch (e) { w?.close(); toast({ title: "Couldn't open WhatsApp", description: errMsg(e), variant: "destructive" }); }
   };
-  const [dep, setDep] = useState<Customer | null>(null);
+  const [dep, setDep] = useState<Customer | null>(null), [closing, setClosing] = useState<Customer | null>(null);
   const [search, setSearch] = useState("");
   const [del, setDel] = useState<Customer | null>(null);
   const { data: customers = [], isLoading } = useQuery<Customer[]>({ queryKey: ["/api/water-billing/customers"] });
@@ -542,12 +543,13 @@ function CustomersTab() {
                 <TableCell className="text-right tabular-nums text-sm">{c.lastReading ?? c.openingReading}<div className="text-xs text-muted-foreground">{c.lastMonth ? monthLabel(c.lastMonth) : "opening"}</div></TableCell>
                 <TableCell className={`text-right tabular-nums text-sm font-medium ${c.balance > 0.5 ? "text-destructive" : ""}`} data-testid={`text-balance-${c.id}`}>{c.balance < -0.5 ? `${formatKES(-c.balance)} cr` : formatKES(Math.max(0, c.balance))}<DepositStatus c={c} /></TableCell>
                 <TableCell className="text-right">
-                  <div className="flex justify-end flex-wrap gap-1">
+                  <div className="flex justify-end flex-wrap gap-1 lg:flex-nowrap">
                     <RecordPaymentButton allowAdvance endpoint={`/api/water-billing/customers/${c.id}/record-payment`} due={c.balance} guestName={`${c.name} (${c.accountNo})`} summary="Account balance — applied to the oldest bill first" invalidate={[["/api/water-billing/bills"], ["/api/water-billing/customers"], ["/api/water-billing/summary"]]} testId={`wc-${c.id}`} compact />
-                    <Button size="sm" variant="outline" title="Deposit" onClick={() => setDep(c)} data-testid={`button-deposit-${c.id}`}><PiggyBank className="h-4 w-4 mr-1" />Deposit</Button>
+                    <Button size="sm" variant="outline" className="px-2" title="Deposit" onClick={() => setDep(c)} data-testid={`button-deposit-${c.id}`}><PiggyBank className="h-4 w-4 mr-1" />Deposit</Button>
                     {c.noticeDate && <Button size="icon" variant="ghost" title="WhatsApp overdue notice with bill PDF" onClick={() => noticeWhatsApp(c)} data-testid={`button-notice-whatsapp-${c.id}`}><MessageCircle className="h-4 w-4" /></Button>}
                     <Button size="icon" variant="ghost" title="Statement" onClick={() => setStmt(c)} data-testid={`button-statement-${c.id}`}><FileText className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" title="Edit" onClick={() => setEdit(c)} data-testid={`button-edit-customer-${c.id}`}><Pencil className="h-4 w-4" /></Button>
+                    {c.status === "active" && may(me, "WAT010") && <Button size="icon" variant="ghost" title="Close account" onClick={() => setClosing(c)} data-testid={`button-close-account-${c.id}`}><Unplug className="h-4 w-4" /></Button>}
                     <Button size="icon" variant="ghost" title="Delete" onClick={() => setDel(c)} data-testid={`button-delete-customer-${c.id}`}><Trash2 className="h-4 w-4" /></Button>
                   </div>
                 </TableCell>
@@ -558,9 +560,10 @@ function CustomersTab() {
       )}
       {edit && <CustomerDialog customer={edit === "new" ? null : edit} tariffs={tariffs} onClose={() => setEdit(null)} />}
       {stmt && <StatementDialog customer={stmt} onClose={() => setStmt(null)} />}
+      {closing && <CloseWaterAccountDialog customer={closing} onDone={invalidateAll} onClose={() => setClosing(null)} />}
       {dep && <DepositDialog customer={dep} onClose={() => setDep(null)} />}
       <Dialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>
-        <DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Delete {del?.name}?</DialogTitle><DialogDescription>Only customers with no readings or payments can be deleted. Otherwise mark them disconnected.</DialogDescription></DialogHeader>
+        <DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Delete {del?.name}?</DialogTitle><DialogDescription>Only customers with no readings or payments can be deleted. Otherwise use Close account.</DialogDescription></DialogHeader>
           <DialogFooter><Button variant="outline" onClick={() => setDel(null)}>Cancel</Button><Button variant="destructive" disabled={remove.isPending} onClick={() => del && remove.mutate(del)} data-testid="button-confirm-delete-customer">Delete</Button></DialogFooter></DialogContent>
       </Dialog>
     </div>
@@ -1000,7 +1003,7 @@ function DepositDialog({ customer, onClose }: { customer: Customer; onClose: () 
                 <TableRow key={d.id} data-testid={`row-deposit-${d.id}`}>
                   <TableCell className="text-sm whitespace-nowrap">{d.paid_on}<div className="text-xs text-muted-foreground">{customer.accountNo}-D{d.id}</div></TableCell>
                   <TableCell className={`text-right tabular-nums text-sm ${d.status === "cancelled" ? "line-through text-muted-foreground" : ""}`}>{formatKES(d.amount)}</TableCell>
-                  <TableCell className="text-sm">{DEPOSIT_METHOD_LABEL[d.payment_method] ?? d.payment_method}{(d.payment_reference || d.void_reference) ? ` · ${d.payment_reference || d.void_reference}` : ""}<div className="text-xs text-muted-foreground">{d.bank_name}</div></TableCell>
+                  <TableCell className="text-sm">{d.amount < 0 && d.payment_method !== "applied" ? "Refund, " : ""}{DEPOSIT_METHOD_LABEL[d.payment_method] ?? d.payment_method}{(d.payment_reference || d.void_reference) ? ` · ${d.payment_reference || d.void_reference}` : ""}<div className="text-xs text-muted-foreground">{d.bank_name}</div></TableCell>
                   <TableCell className="hidden sm:table-cell text-xs">{d.entry_number}{d.status === "cancelled" ? <div className="text-muted-foreground">Cancelled{d.reversal_number ? ` (${d.reversal_number})` : ""}: {d.cancel_reason}</div> : null}</TableCell>
                   <TableCell className="text-right">{d.status === "posted" && d.payment_method !== "applied" && <Button size="sm" variant="ghost" onClick={() => setCancel(d)} data-testid={`button-cancel-deposit-${d.id}`}><Ban className="h-4 w-4 mr-1" />Cancel</Button>}</TableCell>
                 </TableRow>))}</TableBody>
