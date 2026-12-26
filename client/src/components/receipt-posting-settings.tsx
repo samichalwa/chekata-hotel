@@ -1,5 +1,5 @@
 import { postable } from "@shared/gl-account";
-// Settings → Receipts to Finance (configuration only; posting is in Finance → Receipts to post): where each payment method's money lands (cash / bank account)
+// Settings → Receipts to Finance (configuration only; posting is in Finance & Accounting → Receipts to post): where each payment method's money lands (cash / bank account)
 // and which income account each revenue stream credits. Nothing is hardcoded.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -70,9 +70,9 @@ export function ReceiptPostingSettingsTab() {
       <Card className="p-4 space-y-3">
         <div>
           <h3 className="font-semibold">Where the money lands</h3>
-          <p className="text-sm text-muted-foreground">Choose the cash or bank account (from Finance → Bank accounts) for each payment method. Paybill payments settle to your bank, so pick the bank account for M-Pesa.</p>
+          <p className="text-sm text-muted-foreground">Choose the cash or bank account (from Finance &amp; Accounting → Bank accounts) for each payment method. Paybill payments settle to your bank, so pick the bank account for M-Pesa.</p>
         </div>
-        {bankOpts.length === 0 && <p className="text-sm text-destructive">No bank or cash accounts yet — add them in Finance → Bank accounts first.</p>}
+        {bankOpts.length === 0 && <p className="text-sm text-destructive">No bank or cash accounts yet — add them in Finance &amp; Accounting → Bank accounts first.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           {RECEIPT_METHODS.map((m) => (
             <div key={m.key} className="space-y-1.5">
@@ -105,7 +105,7 @@ export function ReceiptPostingSettingsTab() {
       {missing && <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="text-receipt-posting-missing">Some methods or streams have no account yet — those receipts won't post until you choose one.</p>}
       <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-receipt-posting"><Save className="h-4 w-4 mr-1" /> {save.isPending ? "Saving…" : "Save"}</Button>
 
-      <p className="text-sm text-muted-foreground" data-testid="text-receipts-to-post-link">To see and post receipts that are waiting, go to Finance → Receipts to post.</p>
+      <p className="text-sm text-muted-foreground" data-testid="text-receipts-to-post-link">To see and post receipts that are waiting, go to Finance &amp; Accounting → Receipts to post.</p>
     </div>
   );
 }

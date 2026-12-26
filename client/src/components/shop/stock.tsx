@@ -23,7 +23,7 @@ export function Stock() {
   const asked = rows.filter((r) => Number(qty[r.id]) > 0), low = rows.filter((r) => r.low), shown = lowOnly ? low : rows;
   const order = useMutation({
     mutationFn: () => send("POST", "/api/shop/stock/reorder", { lines: asked.map((r) => ({ productId: r.id, quantity: Number(qty[r.id]) })) }),
-    onSuccess: (r) => { refreshShop(); setQty({}); toast({ title: `Request ${r.prNumber} created`, description: "Submit it for approval in Supply Chain → Purchase requisitions." }); },
+    onSuccess: (r) => { refreshShop(); setQty({}); toast({ title: `Request ${r.prNumber} created`, description: "Submit it for approval in Inventory & Procurement → Purchase requisitions." }); },
     onError: (e) => toast({ title: "Request not created", description: errText(e), variant: "destructive" }),
   });
   const links = NAV_GROUPS.flatMap((g) => g.items).filter((i, k, all) => STEPS.includes(i.url) && all.findIndex((x) => x.url === i.url) === k && canOpen(user, i)).sort((a, b) => STEPS.indexOf(a.url) - STEPS.indexOf(b.url));

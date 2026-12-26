@@ -125,7 +125,7 @@ async function card(req: Request, id: number): Promise<GlCard> {
     directPosting: !!a.direct_posting, control: a.control, taxGroup: a.tax_group, taxCode: a.tax_code, postingGroup: a.posting_group, subledger: a.subledger, costCentreRule: a.cost_centre_rule, costCentre: a.cost_centre, costCentreLabel: centres.find((x: any) => x.code === a.cost_centre)?.label ?? a.cost_centre,
     reconcile: !!a.reconcile, audit: !!a.audit, consolidationCode: a.consolidation_code, reportingLine: a.reporting_line, incomeStreamCode: a.income_stream_code,
     under: below.map((x) => { const v = sums.find((s: any) => s.account_id === x.id); return { id: x.id, code: x.code, name: x.name, kind: x.kind, balance: money ? r2(side * n(v?.v)) : null }; }), uses, changes: changes.map((c: any) => ({ at: Number(c.at), by: c.by_name, what: c.what })),
-    money: money ? { balance: run, month: net(today.slice(0, 7)), year: net(today.slice(0, 4)), months: list.reverse().slice(0, CARD_ROWS), entries: entries.map((e: any) => ({ entryId: e.entry_id, number: e.entry_number, date: e.entry_date, description: e.description, source: e.source_module ?? "", debit: r2(e.debit), credit: r2(e.credit), balance: r2(side * e.running) })) } : needs("Financial reports", MODULE_LABELS.finance),
+    money: money ? { balance: run, month: net(today.slice(0, 7)), year: net(today.slice(0, 4)), months: list.reverse().slice(0, CARD_ROWS), entries: entries.map((e: any) => ({ entryId: e.entry_id, number: e.entry_number, date: e.entry_date, description: e.description, source: e.source_module ?? "", debit: r2(e.debit), credit: r2(e.credit), balance: r2(side * e.running) })) } : needs("FIN032"),
   };
 }
 
@@ -216,7 +216,7 @@ export function registerGlAccountRoutes(app: Express) {
     send(res, `Chart of accounts ${hotelToday()}`, await book("Chart of accounts", `As at ${hotelToday()}. ${money ? "Balances are on each account's normal side." : ""}`, head, [10, 34, 30, 11, 18, 13, 10, 22, 20, 14, 10, 14, 20, 18, 16, 20, 18, 16, 20, 11, 9, 22, 24, 18], rows, money ? 23 : head.length));
   }));
   app.get(`${A}/entries/:id`, can, wrap(async (req, res) => {
-    if (!mayMoney(req)) throw new ShopError(`You can't see entries. ${needs("Financial reports", MODULE_LABELS.finance).needs}`, 403);
+    if (!mayMoney(req)) throw new ShopError(`${needs("FIN032").needs}`, 403);
     const [j] = await sql`SELECT * FROM journal_entries WHERE id = ${idOf(req)}` as any[]; if (!j) throw new ShopError("Entry not found", 404);
     const lines = await sql`SELECT a.code, a.name, l.debit::float8 AS debit, l.credit::float8 AS credit, COALESCE(l.description, '') AS description FROM journal_entry_lines l LEFT JOIN chart_of_accounts a ON a.id = l.account_id WHERE l.journal_entry_id = ${j.id} ORDER BY l.id`;
     res.json({ number: j.entry_number, date: j.entry_date, description: j.description, by: j.created_by, lines });

@@ -802,22 +802,18 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 // Every module key except "settings" must appear in exactly one group.
 export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: "Dashboard & daily close", keys: ["dashboard"] },
-  { label: "Front Office", keys: ["accommodation", "facilities", "movie-room"] },
-  { label: "Housekeeping", keys: ["housekeeping"] },
-  { label: "Inspections", keys: ["inspections"] },
+  { label: "Front Office", keys: ["accommodation", "facilities", "movie-room", "guest-reviews"] },
+  { label: "Housekeeping & Inspections", keys: ["housekeeping", "inspections"] },
   { label: "Food & Beverage", keys: ["bar-restaurant", "kitchen", "fnb-costing", "lists"] },
   { label: "Hotel Shop", keys: ["shop"] },
-  { label: "Internet Hotspot", keys: ["wifi"] },
-  { label: "Utilities Trade", keys: ["water-sales", "meter-readings"] },
   { label: "Tenants", keys: ["tenants"] },
-  { label: "Supply Chain", keys: ["internal-requisitions", "purchasing"] },
-  { label: "Inventory", keys: ["inventory"] },
-  { label: "Finance", keys: ["finance-daily", "documents", "expenses", "budgeting", "finance"] },
-  { label: "HR", keys: ["staff", "attendance", "leave", "payroll", "hr"] },
-  { label: "Maintenance & Assets", keys: ["maintenance", "assets", "expiry"] },
+  { label: "Utilities & Internet", keys: ["water-sales", "meter-readings", "wifi"] },
+  { label: "Inventory & Procurement", keys: ["internal-requisitions", "purchasing", "inventory"] },
+  { label: "Finance & Accounting", keys: ["finance", "budgeting", "finance-daily", "documents", "expenses"] },
+  { label: "HR & Payroll", keys: ["staff", "attendance", "leave", "hr", "payroll"] },
+  { label: "Maintenance & Assets", keys: ["maintenance", "expiry", "assets"] },
   { label: "Reports", keys: ["reports"] },
-  { label: "Guest Reviews", keys: ["guest-reviews"] },
-  { label: "Administration", keys: ["automations", "message-log", "integrity", "system-admin"] },
+  { label: "System Administration", keys: ["integrity", "message-log", "system-admin", "automations"] },
 ];
 
 // Tables that can be individually write-restricted per user via the System

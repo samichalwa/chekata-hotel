@@ -184,6 +184,9 @@ function Sidebar({
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+            // Opening the menu on a phone must not bring up the keyboard for the search box.
+            onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
+            tabIndex={-1}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"

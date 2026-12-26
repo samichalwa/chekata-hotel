@@ -368,7 +368,7 @@ export type Asked = { method: string; path: string; query?: Record<string, unkno
 type Line = { method: string; path: string; key: string; test: RegExp; cases: Case[] };
 const line = (key: string, v: string | Case[]): Line => {
   const [method, path] = key.split(" ");
-  return { method, path, key, test: new RegExp(`^${path.replace(/[.]/g, "\\.").replace(/:[A-Za-z]+/g, "[^/]+")}$`), cases: typeof v === "string" ? [{ codes: v }] : v };
+  return { method, path, key, test: new RegExp(`^${path.replace(/[.]/g, "\\.").replace(/:[A-Za-z]+/g, "[^/]+")}$`, "i"), cases: typeof v === "string" ? [{ codes: v }] : v };
 };
 // Fixed words come before ":id", so "users/new" is never taken for a user.
 export const ACCESS_LINES: Line[] = [
@@ -401,4 +401,11 @@ export const holdsCodes = (h: Held, needed: string | undefined) => needed !== un
 export function deniedMessage(needed: string | undefined): string {
   const code = (needed ?? "").split("|")[0].split("+")[0];
   return code ? `Access denied, ${AREA_OF.get(code)} and ${code} required` : "Access denied";
+}
+
+/** What the server sends with a refusal. `error` is the only wording a person sees. */
+export function deniedReply(needed: string | undefined, held?: Held) {
+  const permission = (needed ?? "").split("|")[0].split("+")[0], access = AREA_OF.get(permission) ?? "";
+  const missing = !held ? undefined : [!held.areas.has(access) && "access", !held.codes.has(permission) && "permission"].filter(Boolean);
+  return { error: deniedMessage(needed), code: "ACCESS_DENIED", required: { access, permission }, missing, screen: SCREEN_OF.get(permission) ?? permission };
 }

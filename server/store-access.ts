@@ -19,7 +19,7 @@ export async function readStoreAccess(v: unknown): Promise<string | null> {
 
 export async function storeRefusal(storeId: unknown) {
   const s = await storage.getStore(Number(storeId) || 0);
-  return `You don't have access to ${s ? `the store "${s.name}"` : "that store"}. Ask an administrator to tick it under Store access in Users & access.`;
+  return `Access denied, store ${s ? s.name : "access"} required`;
 }
 
 type Find = (req: Request) => unknown | Promise<unknown>;

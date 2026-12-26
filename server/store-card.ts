@@ -59,7 +59,7 @@ async function storeCard(req: Request, id: number): Promise<StoreCard> {
     byCategory: Array.from(groups.values()).sort((a, b) => b.value - a.value),
     recent: recent.map((r: any) => ({ type: r.transaction_type, in: r.direction === "in", entries: r.entries, value: r2(n(r.value)) })),
     items,
-    movements: !mayRead(req, "inventory", "/api/inventory/stock-ledger") ? needs("Stock ledger", MODULE_LABELS.inventory)
+    movements: !mayRead(req, "inventory", "/api/inventory/stock-ledger") ? needs("INV006")
       : { rows: moves.map((r: any) => ({ at: Number(r.created_at), item: r.name ?? "Deleted item", type: r.transaction_type, in: r.direction === "in", quantity: n(r.quantity), balance: n(r.balance_after), unitCost: n(r.unit_cost), by: r.created_by })) },
   };
 }

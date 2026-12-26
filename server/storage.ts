@@ -2851,7 +2851,7 @@ export class DatabaseStorage implements IStorage {
   }
   private async getAccountIdByCode(code: string): Promise<number> {
     const [acc] = await db.select().from(chartOfAccounts).where(eq(chartOfAccounts.code, code));
-    if (!acc) throw new Error(`Chart-of-accounts code ${code} is missing — re-run setup or add it in Finance → Chart of Accounts`);
+    if (!acc) throw new Error(`Chart-of-accounts code ${code} is missing — re-run setup or add it in Finance & Accounting → Chart of Accounts`);
     return acc.id;
   }
   async createPayrollRun(periodMonth: string, periodStart: string, periodEnd: string, createdBy: string) {

@@ -298,7 +298,7 @@ function PayDialog({ supplierId, supplier, billId, onClose }: { supplierId: numb
           <div className="min-w-0 space-y-1"><Label>Method</Label><Select value={f.paymentMethod} onValueChange={(paymentMethod) => setF({ ...f, paymentMethod })}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PAY_METHODS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select></div>
           <div className="col-span-2 min-w-0 space-y-1 sm:col-span-1"><Label>Pay from</Label><Select value={f.bankAccountId} onValueChange={(bankAccountId) => setF({ ...f, bankAccountId })}><SelectTrigger className="h-9" data-testid="select-pay-from"><SelectValue placeholder="Choose the account" /></SelectTrigger><SelectContent>{live.map((b) => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent></Select></div>
         </div>
-        {!live.length && <p className="text-sm text-destructive">Add a bank or cash account under Finance setup & reports first.</p>}
+        {!live.length && <p className="text-sm text-destructive">Add a bank or cash account in Finance &amp; Accounting → Bank accounts first.</p>}
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold tabular-nums" data-testid="text-pay-total">Total {kes(total)}</span><Button disabled={!picked.length || wrong || !f.bankAccountId || !f.voucherDate || save.isPending} onClick={() => save.mutate()} data-testid="button-send-payment">{save.isPending ? "Sending…" : "Send for approval"}</Button></div>
       </>}
     </DialogContent></Dialog>

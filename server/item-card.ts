@@ -1,5 +1,6 @@
 // Stock item card: identifiers, shelf and bin per store, levels, prices, GL accounts and the item's history.
 // The selling price and main barcode of an item on sale live on its Hotel Shop product; other items keep them here.
+import { deniedMessage } from "@shared/access-map";
 import { daysTo, nairobiToday } from "@shared/loans";
 import type { Express, Request } from "express";
 import { insertInventoryItemSchema, MODULE_LABELS } from "@shared/schema";
@@ -19,7 +20,7 @@ export const mayRead = (req: Request, module: "inventory" | "purchasing" | "inte
   return !!userOf(req)?.isAdmin || p.includes(module) || functionsAllow(p, { method: "GET", path });
 };
 
-export const needs = (title: string, menu: string) => ({ needs: `The right needed is "${title}"${title === menu ? "" : ` (${menu})`}.` });
+export const needs = (code: string) => ({ needs: deniedMessage(code) });
 
 /** Who already uses this barcode, SKU or other identifier? The till finds an item by any of them. */
 export async function codeOwner(code: string, itemId: number | null, productId = 0): Promise<string | null> {
@@ -41,7 +42,7 @@ async function takeOffSale(tx: any, req: Request, id: number, name: string) {
   if (waiting.length) throw new ShopError(`${name} is on shop order ${waiting.slice(0, 3).map((o) => o.order_no).join(", ")}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ""}, not paid yet. Finish or cancel it before marking the item for internal use.`, 409);
   const [p] = await tx`SELECT id FROM shop_products WHERE inventory_item_id = ${id} AND active = 1`;
   if (!p) return;
-  if (!holds(req, "products")) throw new ShopError(`${name} is on sale in the Hotel Shop, so you can't mark it for internal use. The right needed is "Shop products & services" (Hotel Shop).`, 403);
+  if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
   await tx`UPDATE shop_products SET active = 0, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${p.id}`;
 }
 
@@ -74,7 +75,7 @@ async function saveItem(req: Request, id: number) {
     if (bought) throw new ShopError("The purchase cost comes from the last goods receipt, so it can't be typed over.", 409);
   }
   if (product && d.sellingPrice !== undefined && Math.abs(n(d.sellingPrice) - n(product.price)) > 0.004) {
-    if (!holds(req, "products")) throw new ShopError(`You can't change the selling price of an item on sale in the Hotel Shop. The right needed is "Shop products & services" (Hotel Shop).`, 403);
+    if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
     if (!(d.sellingPrice > 0)) throw new ShopError("Enter the selling price. This item is on sale in the Hotel Shop.");
   }
 
@@ -149,14 +150,14 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
   ]) as any[];
 
   const purchasing = MODULE_LABELS.purchasing;
-  const purchaseOrders = !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", purchasing) : { rows: (await sql`SELECT o.po_number, o.created_at, o.status, ${orderDone("o")} AS done, s.name AS supplier, l.quantity, l.quantity_received, l.unit_cost
+  const purchaseOrders = !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("PUR005") : { rows: (await sql`SELECT o.po_number, o.created_at, o.status, ${orderDone("o")} AS done, s.name AS supplier, l.quantity, l.quantity_received, l.unit_cost
       FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id LEFT JOIN suppliers s ON s.id = o.supplier_id WHERE l.item_id = ${id} ORDER BY o.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.po_number, at: num(r.created_at)!, status: r.done ? "completed" : r.status, supplier: r.supplier, quantity: n(r.quantity), received: n(r.quantity_received), unitCost: n(r.unit_cost) })) };
-  const purchaseRequisitions = !mayRead(req, "purchasing", "/api/purchasing/requisitions") ? needs("Purchase requisitions", purchasing) : { rows: (await sql`SELECT r.pr_number, r.created_at, r.status, r.requested_by, l.quantity, l.estimated_unit_cost
+  const purchaseRequisitions = !mayRead(req, "purchasing", "/api/purchasing/requisitions") ? needs("PUR001") : { rows: (await sql`SELECT r.pr_number, r.created_at, r.status, r.requested_by, l.quantity, l.estimated_unit_cost
       FROM purchase_requisition_lines l JOIN purchase_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.pr_number, at: num(r.created_at)!, status: r.status, by: r.requested_by, quantity: n(r.quantity), unitCost: n(r.estimated_unit_cost) })) };
   const internalLabel = MODULE_LABELS["internal-requisitions"];
-  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs(internalLabel, internalLabel) : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.return_by, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued, l.quantity_returned,
+  const internal = !mayRead(req, "internal-requisitions", "/api/internal-requisitions") ? needs("REQ001") : { rows: (await sql`SELECT r.ir_number, r.created_at, r.status, r.type, r.return_by, r.requested_by, r.department, r.store_id, l.quantity_requested, l.quantity_issued, l.quantity_returned,
         (SELECT k.unit_cost FROM stock_ledger k WHERE k.reference_type = 'internal_requisition' AND k.reference_id = r.id AND k.item_id = l.item_id AND k.direction = 'out' ORDER BY k.id DESC LIMIT 1) AS unit_cost
       FROM internal_requisition_lines l JOIN internal_requisitions r ON r.id = l.requisition_id WHERE l.item_id = ${id} AND r.store_id IN ${sql(ids)} ORDER BY r.created_at DESC, l.id DESC LIMIT ${CARD_ROWS}` as any[])
     .map((r) => ({ number: r.ir_number, at: num(r.created_at)!, status: r.status, type: r.type, by: r.requested_by, department: r.department, store: storeName(r.store_id), requested: n(r.quantity_requested), issued: n(r.quantity_issued), returned: n(r.quantity_returned), returnBy: r.return_by, daysLeft: r.return_by ? daysTo(r.return_by) : null, unitCost: num(r.unit_cost) })) };
@@ -178,9 +179,9 @@ async function itemCard(req: Request, id: number): Promise<ItemCard> {
     gl: { assetId: i.gl_asset_account_id, expenseId: i.gl_expense_account_id, cogsId: i.gl_cogs_account_id, asset: account(i.gl_asset_account_id), expense: account(i.gl_expense_account_id), cogs: account(i.gl_cogs_account_id),
       shopCogs: account(shop.cogsAccountId), income: account(income.shop || income.default) },
     purchaseOrders, purchaseRequisitions, internal,
-    purchases: !mayRead(req, "purchasing", "/api/purchasing/goods-receipts") ? needs("Goods receipts", purchasing) : { rows: receipts.map((r: any) => ({ number: r.grn_number, at: Number(r.received_at), supplier: r.supplier, order: r.po_number, store: storeName(r.store_id), quantity: n(r.q), unitCost: n(r.unit_cost) })) },
-    sales: !mayRead(req, "shop", "/api/shop/sales") ? needs("Shop sales list", MODULE_LABELS.shop) : { rows: sales.map((r: any) => ({ number: r.order_no, at: Number(r.sold_at), voided: !!r.voided_at, customer: r.room_name || r.customer_name, quantity: n(r.quantity), price: n(r.unit_price), amount: n(r.amount), cost: n(r.unit_cost) })) },
-    movements: !mayRead(req, "inventory", "/api/inventory/stock-ledger") ? needs("Stock ledger", MODULE_LABELS.inventory) : { rows: moves.map((r: any) => ({ at: Number(r.created_at), store: storeName(r.store_id), type: r.transaction_type, in: r.direction === "in", quantity: n(r.quantity), balance: n(r.balance_after), unitCost: n(r.unit_cost), by: r.created_by, note: r.notes })) },
+    purchases: !mayRead(req, "purchasing", "/api/purchasing/goods-receipts") ? needs("PUR009") : { rows: receipts.map((r: any) => ({ number: r.grn_number, at: Number(r.received_at), supplier: r.supplier, order: r.po_number, store: storeName(r.store_id), quantity: n(r.q), unitCost: n(r.unit_cost) })) },
+    sales: !mayRead(req, "shop", "/api/shop/sales") ? needs("HSH001") : { rows: sales.map((r: any) => ({ number: r.order_no, at: Number(r.sold_at), voided: !!r.voided_at, customer: r.room_name || r.customer_name, quantity: n(r.quantity), price: n(r.unit_price), amount: n(r.amount), cost: n(r.unit_cost) })) },
+    movements: !mayRead(req, "inventory", "/api/inventory/stock-ledger") ? needs("INV006") : { rows: moves.map((r: any) => ({ at: Number(r.created_at), store: storeName(r.store_id), type: r.transaction_type, in: r.direction === "in", quantity: n(r.quantity), balance: n(r.balance_after), unitCost: n(r.unit_cost), by: r.created_by, note: r.notes })) },
   };
 }
 
