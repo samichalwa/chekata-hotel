@@ -1,5 +1,6 @@
 // Integrity checks: read-only reports that confirm the books, bookings, stock and payroll agree.
 // Daily checks run nightly and on demand; the tax check runs once a month (previous month) and on demand.
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -166,7 +167,7 @@ function Schedule() {
     <Card className="p-4 space-y-3">
       <h2 className="font-semibold text-sm">Automatic runs</h2>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5"><Label htmlFor="ic-time">Daily checks at (Nairobi)</Label><Input id="ic-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-36" data-testid="input-integrity-time" /></div>
+        <div className="space-y-1.5"><Label htmlFor="ic-time">Daily checks at (Nairobi)<Req /></Label><Input id="ic-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-36" data-testid="input-integrity-time" /></div>
         <div className="space-y-1.5"><Label htmlFor="ic-day">Tax check on day of month</Label><Input id="ic-day" type="number" min={1} max={28} value={day} onChange={(e) => setDay(e.target.value)} className="w-28" data-testid="input-integrity-tax-day" /></div>
         <Button size="sm" variant="outline" onClick={() => save.mutate()} disabled={save.isPending || !/^\d{2}:\d{2}$/.test(time)} data-testid="button-save-integrity-schedule"><Save className="h-3.5 w-3.5 mr-1.5" />Save</Button>
       </div>

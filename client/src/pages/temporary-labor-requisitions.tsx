@@ -1,3 +1,4 @@
+import { Req, StillNeeded } from "@/components/required";
 import { Fragment, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Trash2, ClipboardCheck, Send, CheckCircle2, Ban, Users } from "lucide-react";
@@ -46,7 +47,7 @@ function ReasonDialog({ trigger, title, label, onConfirm, confirmLabel = "Confir
       <DialogContent>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium">{label}</label>
+          <label className="text-sm font-medium">{label}<Req /></label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-tlr-reason" />
         </div>
         <DialogFooter>
@@ -102,21 +103,21 @@ function NewTlrDialog() {
         <DialogHeader><DialogTitle>New temporary labor requisition</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium">Purpose</label>
+            <label className="text-sm font-medium">Purpose<Req /></label>
             <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="e.g. Weekend event coverage" data-testid="input-tlr-purpose" />
           </div>
           <div className="space-y-3">
             {lines.map((line, idx) => (
               <div key={idx} className="rounded-md border border-border p-3 space-y-2">
                 <div className="grid grid-cols-[2fr_1fr_auto] gap-2 items-start">
-                  <Input placeholder="Role (e.g. Waiter, Mason)" value={line.role} onChange={(e) => updateLine(idx, { role: e.target.value })} data-testid={`input-tlr-line-role-${idx}`} />
-                  <Input type="number" min={1} placeholder="Headcount" value={line.headcount} onChange={(e) => updateLine(idx, { headcount: e.target.value })} data-testid={`input-tlr-line-headcount-${idx}`} />
+                  <Input aria-label="Role (required)" placeholder="Role * (e.g. Waiter, Mason)" value={line.role} onChange={(e) => updateLine(idx, { role: e.target.value })} data-testid={`input-tlr-line-role-${idx}`} />
+                  <Input type="number" min={1} aria-label="Headcount (required)" placeholder="Headcount *" value={line.headcount} onChange={(e) => updateLine(idx, { headcount: e.target.value })} data-testid={`input-tlr-line-headcount-${idx}`} />
                   <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-tlr-line-${idx}`}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <Input type="number" min={0} step="0.5" placeholder="Duration" value={line.durationValue} onChange={(e) => updateLine(idx, { durationValue: e.target.value })} data-testid={`input-tlr-line-duration-${idx}`} />
+                  <Input type="number" min={0} step="0.5" aria-label="Duration (required)" placeholder="Duration *" value={line.durationValue} onChange={(e) => updateLine(idx, { durationValue: e.target.value })} data-testid={`input-tlr-line-duration-${idx}`} />
                   <Select value={line.durationUnit} onValueChange={(v) => updateLine(idx, { durationUnit: v as "days" | "hours" })}>
                     <SelectTrigger data-testid={`select-tlr-line-unit-${idx}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -134,7 +135,8 @@ function NewTlrDialog() {
             </Button>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="gap-2">
+          <StillNeeded fields={[!purpose.trim() && "Purpose", !lines.some((l) => l.role.trim()) && "Role", !lines.some((l) => Number(l.headcount) > 0) && "Headcount", !lines.some((l) => Number(l.durationValue) > 0) && "Duration"]} />
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending} data-testid="button-save-tlr">
             {mutation.isPending ? "Saving..." : "Create draft requisition"}
           </Button>

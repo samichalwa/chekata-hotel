@@ -21,6 +21,8 @@ import type {
 import { usePageTab } from "@/lib/page-tab";
 import { SlipDialog, SlipsBanner, SlipsTab } from "@/components/picking-slips";
 import { lateText, loanDate, nairobiToday, type LoanDateChange } from "@shared/loans";
+import { qtyText, whyLess, type Available } from "@shared/available";
+import { Req, StillNeeded } from "@/components/required";
 import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 /** `onLoan`: quantity not back yet. `daysLeft`: days to the return-by date, negative once late. */
@@ -57,7 +59,7 @@ function ReasonDialog({ trigger, title, label, onConfirm, confirmLabel = "Confir
       <DialogContent>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium">{label}</label>
+          <label className="text-sm font-medium">{label}<Req /></label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-ir-reason" />
         </div>
         <DialogFooter>
@@ -83,6 +85,12 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
   const [returnBy, setReturnBy] = useState("");
   const [lines, setLines] = useState<IrLineForm[]>([{ itemId: "", quantityRequested: "", notes: "" }]);
   const { toast } = useToast();
+  // Asked again each time the form opens, so stock booked a moment ago counts.
+  const { data: stock, isError: noStock } = useQuery<Available[]>({ queryKey: ["/api/internal-requisitions/available"], enabled: open, staleTime: 0, refetchOnMount: "always" });
+  const unit = (itemId: string | number) => items.find((i) => String(i.id) === String(itemId))?.unitOfMeasure ?? "";
+  const canIssue = (itemId: string | number): Available | null => (!stock || !storeId ? null : stock.find((a) => String(a.storeId) === storeId && String(a.itemId) === String(itemId)) ?? { storeId: Number(storeId), itemId: Number(itemId), inStock: 0, booked: 0, shop: 0, available: 0 });
+  /** The same item can be on more than one line. */
+  const asked = (itemId: string) => lines.reduce((t, l) => t + (l.itemId === itemId ? Number(l.quantityRequested) || 0 : 0), 0);
 
   const updateLine = (idx: number, patch: Partial<IrLineForm>) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
 
@@ -101,7 +109,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
       })),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] });
+      queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") });
       toast({ title: "Internal requisition created as draft" });
       setOpen(false);
       setDepartment(""); setStoreId(""); setType("permanent"); setExpenseAccountId(""); setPurpose(""); setReturnBy("");
@@ -110,7 +118,12 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
     onError: (err: Error) => toast({ title: "Something went wrong", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const canSubmit = storeId && purpose && (type === "loan" ? returnBy >= nairobiToday() : expenseAccountId) && lines.some((l) => l.itemId && Number(l.quantityRequested) > 0);
+  const missing = [
+    !storeId && "Issuing store", !purpose.trim() && "Purpose",
+    type === "loan" ? !(returnBy >= nairobiToday()) && (returnBy ? "a Return by date from today" : "Return by") : !expenseAccountId && "Expense account",
+    !lines.some((l) => l.itemId) && "Item", (!lines.some((l) => l.itemId) || lines.some((l) => l.itemId && !(Number(l.quantityRequested) > 0))) && "Quantity",
+  ];
+  const canSubmit = !missing.some(Boolean);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -120,7 +133,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Type</label>
+              <label className="text-sm font-medium">Type<Req /></label>
               <Select value={type} onValueChange={(v) => { setType(v as "permanent" | "loan"); if (v === "loan") setLines((l) => l.map((x) => (items.find((i) => String(i.id) === x.itemId)?.loanable ? x : { ...x, itemId: "" }))); }}>
                 <SelectTrigger data-testid="select-ir-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -130,7 +143,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
               </Select>
             </div>
             <div>
-              <label className="text-sm font-medium">Issuing store</label>
+              <label className="text-sm font-medium">Issuing store<Req /></label>
               <Select value={storeId} onValueChange={setStoreId}>
                 <SelectTrigger data-testid="select-ir-store"><SelectValue placeholder="Select store" /></SelectTrigger>
                 <SelectContent>{stores.filter((s) => s.active).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
@@ -143,14 +156,14 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
               <Input value={department} onChange={(e) => setDepartment(e.target.value)} data-testid="input-ir-department" />
             </div>
             <div>
-              <label className="text-sm font-medium">Purpose</label>
+              <label className="text-sm font-medium">Purpose<Req /></label>
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="input-ir-purpose" />
             </div>
           </div>
           {type === "loan" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-sm font-medium" htmlFor="ir-return-by">Return by</label>
+                <label className="text-sm font-medium" htmlFor="ir-return-by">Return by<Req /></label>
                 <Input id="ir-return-by" type="date" min={nairobiToday()} value={returnBy} onChange={(e) => setReturnBy(e.target.value)} data-testid="input-ir-return-by" />
               </div>
               <p className="self-end rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="text-ir-loan-note">Stock goes out only after approval. The list shows items with <b>Can be loaned</b> ticked on their stock card.</p>
@@ -158,7 +171,7 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
           )}
           {type === "permanent" && (
             <div>
-              <label className="text-sm font-medium">Expense account</label>
+              <label className="text-sm font-medium">Expense account<Req /></label>
               <Select value={expenseAccountId} onValueChange={setExpenseAccountId}>
                 <SelectTrigger data-testid="select-ir-expense-account"><SelectValue placeholder="Select account" /></SelectTrigger>
                 <SelectContent>{accounts.filter((a) => a.type === "expense").map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
@@ -168,16 +181,28 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
           )}
           <div className="space-y-2">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[2fr_1fr_2fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[6rem_1fr_auto] sm:grid-cols-[2fr_1fr_2fr_auto] gap-2 items-start">
                 <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
-                  <SelectTrigger data-testid={`select-ir-line-item-${idx}`}><SelectValue placeholder="Item" /></SelectTrigger>
-                  <SelectContent>{items.filter((i) => type !== "loan" || i.loanable).map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}</SelectContent>
+                  <SelectTrigger className="col-span-full min-w-0 sm:col-span-1 [&>span]:text-left" data-testid={`select-ir-line-item-${idx}`}><SelectValue placeholder="Item *" /></SelectTrigger>
+                  <SelectContent>{items.filter((i) => type !== "loan" || i.loanable).map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}{canIssue(i.id) ? ` · ${qtyText(canIssue(i.id)!.available)} available` : ""}</SelectItem>)}</SelectContent>
                 </Select>
-                <Input type="number" placeholder="Qty" value={line.quantityRequested} onChange={(e) => updateLine(idx, { quantityRequested: e.target.value })} data-testid={`input-ir-line-qty-${idx}`} />
+                <Input type="number" min={0} aria-label="Quantity (required)" placeholder="Qty *" value={line.quantityRequested} onChange={(e) => updateLine(idx, { quantityRequested: e.target.value })} data-testid={`input-ir-line-qty-${idx}`} />
                 <Input placeholder="Notes (optional)" value={line.notes} onChange={(e) => updateLine(idx, { notes: e.target.value })} data-testid={`input-ir-line-notes-${idx}`} />
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-ir-line-${idx}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
+                {line.itemId && (() => {
+                  const a = canIssue(line.itemId), over = !!a && asked(line.itemId) > a.available + 0.0001;
+                  return (
+                    <p className="col-span-full -mt-1 px-1 text-sm" data-testid={`text-ir-line-available-${idx}`}>
+                      {!storeId ? <span className="text-muted-foreground">Choose the issuing store to see what is available.</span>
+                        : noStock ? <span className="text-destructive">The available quantity could not be loaded. Close this form and open it again.</span>
+                        : !a ? <span className="text-muted-foreground">Checking what is available…</span>
+                        : <><span className={over ? "font-medium text-destructive" : "font-medium"}>{over && a.available > 0 ? "Only " : ""}{a.available > 0 ? `${qtyText(a.available)} ${unit(line.itemId)} available to issue` : "None available to issue"}</span>
+                          {whyLess(a) && <span className="text-muted-foreground"> · {whyLess(a)}</span>}</>}
+                    </p>
+                  );
+                })()}
               </div>
             ))}
             <Button variant="outline" size="sm" onClick={() => setLines((prev) => [...prev, { itemId: "", quantityRequested: "", notes: "" }])} data-testid="button-add-ir-line">
@@ -185,7 +210,8 @@ function NewIrDialog({ items, stores, accounts }: { items: InventoryItem[]; stor
             </Button>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="gap-2">
+          <StillNeeded fields={missing} />
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending} data-testid="button-save-ir">
             {mutation.isPending ? "Saving..." : "Create draft requisition"}
           </Button>
@@ -211,7 +237,7 @@ function LoanReturnDialog({ line, trigger }: { line: InternalRequisitionLine; tr
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/internal-requisitions/${line.requisitionId}/lines`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] });
+      queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/items"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-balances"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory/stock-ledger"] });
@@ -228,7 +254,7 @@ function LoanReturnDialog({ line, trigger }: { line: InternalRequisitionLine; tr
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">Outstanding on loan: <strong className="tabular-nums">{outstanding}</strong></p>
           <div>
-            <label className="text-sm font-medium">Quantity returned</label>
+            <label className="text-sm font-medium">Quantity returned<Req /></label>
             <Input type="number" max={outstanding} value={quantityReturned} onChange={(e) => setQuantityReturned(e.target.value)} data-testid="input-return-qty" />
           </div>
           <div>
@@ -278,11 +304,11 @@ function ReturnByDialog({ ir }: { ir: Ir }) {
         <div className="space-y-4">
           {!draft && <p className="text-sm text-muted-foreground">Only the final approver or an administrator can change this now.</p>}
           <div>
-            <label className="text-sm font-medium" htmlFor="new-return-by">Return by</label>
+            <label className="text-sm font-medium" htmlFor="new-return-by">Return by<Req /></label>
             <Input id="new-return-by" type="date" min={nairobiToday()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-new-return-by" />
           </div>
           <div>
-            <label className="text-sm font-medium" htmlFor="return-by-reason">{draft ? "Reason (optional)" : "Reason"}</label>
+            <label className="text-sm font-medium" htmlFor="return-by-reason">{draft ? "Reason (optional)" : <>Reason<Req /></>}</label>
             <Input id="return-by-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-return-by-reason" />
           </div>
         </div>
@@ -310,8 +336,12 @@ function LoanDates({ ir }: { ir: Ir }) {
   );
 }
 
+/** Not issued yet, so what the store can still give out matters. */
+const OPEN_IR = ["draft", "pending_review", "pending_approval", "approved"];
+
 function IrLinesPreview({ ir, items }: { ir: Ir; items: InventoryItem[] }) {
-  const { data: lines = [] } = useQuery<InternalRequisitionLine[]>({ queryKey: [`/api/internal-requisitions/${ir.id}/lines`] });
+  const { data: lines = [] } = useQuery<(InternalRequisitionLine & { stock: Available })[]>({ queryKey: [`/api/internal-requisitions/${ir.id}/lines`], staleTime: 0, refetchOnMount: "always" });
+  const open = OPEN_IR.includes(ir.status);
   const itemName = (id: number) => { const it = items.find((i) => i.id === id); return it ? `${it.code} — ${it.name}` : `#${id}`; };
   if (lines.length === 0) return <div className="text-sm text-muted-foreground p-3">No lines.</div>;
   return (
@@ -319,7 +349,7 @@ function IrLinesPreview({ ir, items }: { ir: Ir; items: InventoryItem[] }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Item</TableHead><TableHead className="text-right">Requested</TableHead>
+            <TableHead>Item</TableHead><TableHead className="text-right">Requested</TableHead><TableHead className="text-right">Available now</TableHead>
             <TableHead className="text-right">Issued</TableHead><TableHead className="text-right">Returned</TableHead>
             {ir.type === "loan" && ir.status === "issued" && <TableHead className="text-right">Actions</TableHead>}
           </TableRow>
@@ -331,6 +361,10 @@ function IrLinesPreview({ ir, items }: { ir: Ir; items: InventoryItem[] }) {
               <TableRow key={l.id} data-testid={`row-ir-line-${l.id}`}>
                 <TableCell>{itemName(l.itemId)}</TableCell>
                 <TableCell className="text-right tabular-nums">{l.quantityRequested}</TableCell>
+                <TableCell className="text-right tabular-nums" data-testid={`text-ir-available-${l.id}`}>
+                  <div><span className={open && l.stock.available < l.quantityRequested ? "font-medium text-destructive" : ""}>{qtyText(l.stock.available)}</span>
+                  {whyLess(l.stock) && <span className="block text-xs text-muted-foreground">{whyLess(l.stock)}</span>}</div>
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{l.quantityIssued}</TableCell>
                 <TableCell className="text-right tabular-nums">{l.quantityReturned}</TableCell>
                 {ir.type === "loan" && ir.status === "issued" && (
@@ -365,28 +399,28 @@ function InternalRequisitionsTab({ canCancel }: { canCancel: boolean }) {
 
   const submitIr = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/internal-requisitions/${id}/submit`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition submitted for approval" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") }); toast({ title: "Requisition submitted for approval" }); },
     onError: (err: Error) => toast({ title: "Couldn't submit requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const reviewIr = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/internal-requisitions/${id}/review`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition marked as reviewed" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") }); toast({ title: "Requisition marked as reviewed" }); },
     onError: (err: Error) => toast({ title: "Couldn't review requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const approveIr = useMutation({
     mutationFn: (id: number) => apiRequest("POST", `/api/internal-requisitions/${id}/approve`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition approved" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") }); toast({ title: "Requisition approved" }); },
     onError: (err: Error) => toast({ title: "Couldn't approve requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const rejectIr = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/internal-requisitions/${id}/reject`, { reason }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition rejected" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") }); toast({ title: "Requisition rejected" }); },
     onError: (err: Error) => toast({ title: "Couldn't reject requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
   const [slipId, setSlipId] = useState<number | null>(null);
   const cancelIr = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => apiRequest("POST", `/api/internal-requisitions/${id}/cancel`, { reason }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/internal-requisitions"] }); toast({ title: "Requisition cancelled" }); },
+    onSuccess: () => { queryClient.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/api/internal-requisitions") }); toast({ title: "Requisition cancelled" }); },
     onError: (err: Error) => toast({ title: "Couldn't cancel requisition", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { postable } from "@shared/gl-account";
 import { useEffect, useState } from "react";
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
@@ -87,7 +88,7 @@ function ShopFormDialog({ shop, trigger }: { shop?: Shop; trigger: React.ReactNo
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="shopNumber" render={({ field }) => (
-                <FormItem><FormLabel>Shop number</FormLabel><FormControl><Input placeholder="e.g. SH-01" {...field} data-testid="input-shop-number" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Shop number<Req /></FormLabel><FormControl><Input placeholder="e.g. SH-01" {...field} data-testid="input-shop-number" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="sizeSqm" render={({ field }) => (
                 <FormItem><FormLabel>Size (sqm, optional)</FormLabel><FormControl><Input type="number" step="0.1" {...field} value={field.value as any} data-testid="input-shop-size" /></FormControl><FormMessage /></FormItem>
@@ -101,7 +102,7 @@ function ShopFormDialog({ shop, trigger }: { shop?: Shop; trigger: React.ReactNo
             )} />
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-shop-active"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -226,7 +227,7 @@ function TenantFormDialog({ tenant, trigger }: { tenant?: Tenant; trigger: React
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
-                <FormItem><FormLabel>Tenant / business name</FormLabel><FormControl><Input {...field} data-testid="input-tenant-name" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Tenant / business name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-tenant-name" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="contactPerson" render={({ field }) => (
                 <FormItem><FormLabel>Contact person (optional)</FormLabel><FormControl><Input {...field} value={field.value ?? ""} data-testid="input-tenant-contact" /></FormControl><FormMessage /></FormItem>
@@ -248,7 +249,7 @@ function TenantFormDialog({ tenant, trigger }: { tenant?: Tenant; trigger: React
             )} />
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-tenant-active"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
@@ -385,7 +386,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
               <FormField control={form.control} name="shopId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Shop</FormLabel>
+                  <FormLabel>Shop<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                     <FormControl><SelectTrigger data-testid="select-lease-shop"><SelectValue placeholder="Select shop" /></SelectTrigger></FormControl>
                     <SelectContent>{shops.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.shopNumber}</SelectItem>)}</SelectContent>
@@ -395,7 +396,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
               )} />
               <FormField control={form.control} name="tenantId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Tenant</FormLabel>
+                  <FormLabel>Tenant<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                     <FormControl><SelectTrigger data-testid="select-lease-tenant"><SelectValue placeholder="Select tenant" /></SelectTrigger></FormControl>
                     <SelectContent>{tenants.map((t) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent>
@@ -406,10 +407,10 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             </fieldset>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="monthlyRent" render={({ field }) => (
-                <FormItem><FormLabel>Monthly rent (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} disabled={linked} data-testid="input-lease-rent" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Monthly rent (KES)<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} disabled={linked} data-testid="input-lease-rent" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="electricityRatePerUnit" render={({ field }) => (
-                <FormItem><FormLabel>Electricity rate (KES/unit)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-lease-electricity-rate" /></FormControl><FormDescription>Leave 0 to use the standard rate (Meter Readings → Automatic billing settings).</FormDescription><FormMessage /></FormItem>
+                <FormItem><FormLabel>Electricity rate (KES/unit)<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-lease-electricity-rate" /></FormControl><FormDescription>Leave 0 to use the standard rate (Meter Readings → Automatic billing settings).</FormDescription><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="meterNumber" render={({ field }) => (
@@ -418,7 +419,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             )} />
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
               <FormField control={form.control} name="leaseStart" render={({ field }) => (
-                <FormItem><FormLabel>Lease start</FormLabel><FormControl><Input type="date" {...field} data-testid="input-lease-start" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Lease start<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-lease-start" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="leaseEnd" render={({ field }) => (
                 <FormItem><FormLabel>Lease end (optional)</FormLabel><FormControl><Input type="date" {...field} value={field.value ?? ""} data-testid="input-lease-end" /></FormControl><FormMessage /></FormItem>
@@ -426,7 +427,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             </fieldset>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="dueDayOfMonth" render={({ field }) => (
-                <FormItem><FormLabel>Rent due day of month</FormLabel><FormControl><Input type="number" min={1} max={28} {...field} value={field.value as any} disabled={linked} data-testid="input-lease-due-day" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Rent due day of month<Req /></FormLabel><FormControl><Input type="number" min={1} max={28} {...field} value={field.value as any} disabled={linked} data-testid="input-lease-due-day" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="reminderDaysBefore" render={({ field }) => (
                 <FormItem><FormLabel>Remind (days before due)</FormLabel><FormControl><Input type="number" min={0} max={28} {...field} value={field.value as any} data-testid="input-lease-reminder-days" /></FormControl><FormMessage /></FormItem>
@@ -435,7 +436,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             <fieldset disabled={linked} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
               <FormField control={form.control} name="receivableAccountId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Receivable (GL asset account)</FormLabel>
+                  <FormLabel>Receivable (GL asset account)<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                     <FormControl><SelectTrigger data-testid="select-lease-receivable-account"><SelectValue placeholder="Select account" /></SelectTrigger></FormControl>
                     <SelectContent>{receivableAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
@@ -445,7 +446,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
               )} />
               <FormField control={form.control} name="incomeAccountId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Income (GL income account)</FormLabel>
+                  <FormLabel>Income (GL income account)<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                     <FormControl><SelectTrigger data-testid="select-lease-income-account"><SelectValue placeholder="Select account" /></SelectTrigger></FormControl>
                     <SelectContent>{incomeAccounts.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
@@ -456,7 +457,7 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
             </fieldset>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem className={linked ? "pointer-events-none opacity-60" : undefined}>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-lease-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="ended">Ended</SelectItem></SelectContent>
@@ -588,14 +589,14 @@ function GenerateInvoiceDialog({ trigger }: { trigger: React.ReactNode }) {
         <div className="space-y-4">
           <FormDescription>Invoices normally generate automatically each hour for the current period. Use this to generate a specific period on demand.</FormDescription>
           <div>
-            <label className="text-sm font-medium">Lease</label>
+            <label className="text-sm font-medium">Lease<Req /></label>
             <Select onValueChange={(v) => setLeaseId(Number(v))} value={leaseId ? String(leaseId) : undefined}>
               <SelectTrigger data-testid="select-generate-invoice-lease"><SelectValue placeholder="Select lease" /></SelectTrigger>
               <SelectContent>{leases.filter((l) => l.status === "active").map((l) => <SelectItem key={l.id} value={String(l.id)}>{shopName(l.shopId)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div>
-            <label className="text-sm font-medium">Period (YYYY-MM)</label>
+            <label className="text-sm font-medium">Period (YYYY-MM)<Req /></label>
             <Input value={periodMonth} onChange={(e) => setPeriodMonth(e.target.value)} placeholder="2026-09" data-testid="input-generate-invoice-period" />
           </div>
         </div>
@@ -646,18 +647,18 @@ function RecordPaymentDialog({ invoice, trigger }: { invoice: RentInvoice; trigg
             setSmsAccount(d.account);
           }} />
           <div>
-            <label className="text-sm font-medium">Amount (KES)</label>
+            <label className="text-sm font-medium">Amount (KES)<Req /></label>
             <Input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-payment-amount" />
           </div>
           <div>
-            <label className="text-sm font-medium">Bank/cash account</label>
+            <label className="text-sm font-medium">Bank/cash account<Req /></label>
             <Select onValueChange={(v) => setBankAccountId(Number(v))} value={bankAccountId ? String(bankAccountId) : ""}>
               <SelectTrigger data-testid="select-payment-bank-account"><SelectValue placeholder="Select account" /></SelectTrigger>
               <SelectContent>{bankAccounts.map((b) => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div>
-            <label className="text-sm font-medium">Payment method</label>
+            <label className="text-sm font-medium">Payment method<Req /></label>
             <Select onValueChange={setPaymentMethod} value={paymentMethod}>
               <SelectTrigger data-testid="select-payment-method"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -702,7 +703,7 @@ function CancelInvoiceDialog({ invoice, trigger }: { invoice: RentInvoice; trigg
       <DialogContent>
         <DialogHeader><DialogTitle>Cancel invoice {invoice.invoiceNumber}?</DialogTitle></DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium">Reason</label>
+          <label className="text-sm font-medium">Reason<Req /></label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-reason" />
         </div>
         <DialogFooter>

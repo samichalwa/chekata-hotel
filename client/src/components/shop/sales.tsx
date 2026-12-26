@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -64,7 +65,7 @@ export function Sales() {
           <div className="flex justify-between border-t border-border pt-1 font-semibold"><span>{open.voidedAt ? "Total (voided)" : SHOP_METHOD_LABEL[open.payMethod ?? ""]}</span><span className="tabular-nums">{kes(open.total)}</span></div>
           {open.voidedAt && <p className="text-destructive">Voided by {open.voidedBy}, {when(open.voidedAt)}: {open.voidReason}</p>}</div>
         {!voiding ? <div className="flex flex-wrap gap-2">{!open.voidedAt && <ReceiptButtons o={open} setup={setup} />}{!open.voidedAt && canVoid && <Button variant="outline" onClick={() => setVoiding(true)} data-testid="button-void-sale">Void sale</Button>}</div>
-          : <div className="space-y-3"><div className="space-y-1.5"><Label htmlFor="v-reason">Why is this sale being voided?</Label><Textarea id="v-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-void-reason" /></div>
+          : <div className="space-y-3"><div className="space-y-1.5"><Label htmlFor="v-reason">Why is this sale being voided?<Req /></Label><Textarea id="v-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-void-reason" /></div>
             {open.paymentReference && <label className="flex items-start gap-2 text-sm"><Checkbox checked={free} onCheckedChange={(v) => setFree(v === true)} className="mt-0.5" data-testid="checkbox-free-reference" /><span>Entered by mistake: let {open.paymentReference} be used on the correct sale.</span></label>}
             <DialogFooter className="gap-2"><Button variant="outline" onClick={() => setVoiding(false)}>Back</Button><Button variant="destructive" disabled={reason.trim().length < 3 || doVoid.isPending} onClick={() => doVoid.mutate()} data-testid="button-void-confirm">Void {kes(open.total)}</Button></DialogFooter></div>}
       </>}</DialogContent></Dialog>

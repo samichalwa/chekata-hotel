@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -46,7 +47,7 @@ function FormDialog({ title, fields, start, url, onClose, actions, done }: { tit
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(actions[0].extra ?? {}); }}>
           <div className="grid gap-3 sm:grid-cols-2">
-            {fields.map((f) => <div key={f.k} className="space-y-1"><Label htmlFor={`hk-${f.k}`}>{f.label}{f.required ? "" : " (optional)"}</Label>
+            {fields.map((f) => <div key={f.k} className="space-y-1"><Label htmlFor={`hk-${f.k}`}>{f.label}{f.required ? "" : " (optional)"}{f.required && <Req />}</Label>
               {f.choose && <Select value={v[f.k] ?? ""} onValueChange={(x) => setV({ ...v, [f.k]: x })}>
                 <SelectTrigger id={`hk-${f.k}`} data-testid={`select-hk-${f.k}`}><SelectValue placeholder={f.placeholder} /></SelectTrigger>
                 <SelectContent>{f.choose.filter((g) => g.items.length > 0).map((g, i) => <SelectGroup key={i}>{g.label && <SelectLabel>{g.label}</SelectLabel>}{g.items.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectGroup>)}

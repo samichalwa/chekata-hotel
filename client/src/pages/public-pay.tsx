@@ -1,6 +1,7 @@
 // Public "pay your bill" page (no login): https://hms.thechekata.com/#/pay/<token>
 // Staff share the link from a bar/restaurant bill. The guest pays by M-Pesa, pastes the SMS,
 // and the bill stays open until staff verify the payment under Online bookings & payments.
+import { Req } from "@/components/required";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Loader2, AlertCircle, CheckCircle2, Clock } from "lucide-react";
@@ -112,8 +113,8 @@ export default function PublicPayPage({ token, onBack }: { token: string; onBack
               <Card className="p-4 space-y-4">
                 <PayInstructions info={info} amount={bill.total} />
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5"><Label htmlFor="pay-name">Your name</Label><Input id="pay-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" data-testid="input-pay-name" /></div>
-                  <div className="space-y-1.5"><Label htmlFor="pay-phone">Mobile number</Label><Input id="pay-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" data-testid="input-pay-phone" /></div>
+                  <div className="space-y-1.5"><Label htmlFor="pay-name">Your name<Req /></Label><Input id="pay-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" data-testid="input-pay-name" /></div>
+                  <div className="space-y-1.5"><Label htmlFor="pay-phone">Mobile number<Req /></Label><Input id="pay-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" data-testid="input-pay-phone" /></div>
                 </div>
                 <MpesaPaste value={msg} onChange={setMsg} amountDue={bill.total} mpesa={info.mpesa} />
                 {err && <p className="flex items-start gap-1 text-sm text-destructive" data-testid="text-pay-submit-error"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {err}</p>}

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
@@ -108,7 +109,7 @@ function SlipBody({ id, onClose }: { id: number; onClose: () => void }) {
         </>}
         {s && reversing && <>
           <p className="text-sm">The stock goes back to {s.store}{s.type === "loan" ? "." : " and the cost is taken off the expense account."}</p>
-          <div className="space-y-1"><label className="text-sm font-medium" htmlFor="slip-reason">Reason</label><Textarea id="slip-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-slip-reason" /></div>
+          <div className="space-y-1"><label className="text-sm font-medium" htmlFor="slip-reason">Reason<Req /></label><Textarea id="slip-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-slip-reason" /></div>
           <div className="space-y-1"><label className="text-sm font-medium" htmlFor="slip-again">After reversing</label>
             <Select value={again} onValueChange={setAgain}><SelectTrigger id="slip-again" data-testid="select-slip-again"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Create a new slip to pick again</SelectItem><SelectItem value="no">Cancel the requisition</SelectItem></SelectContent></Select></div>
         </>}

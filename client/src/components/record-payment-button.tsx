@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Banknote, ShieldCheck } from "lucide-react";
@@ -79,12 +80,12 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
             setPaid(d.code && d.paidOn ? { code: d.code, on: d.paidOn } : null);
           }} />
           <div className="space-y-1.5">
-            <Label htmlFor="rp-amount">Amount received (KES)</Label>
+            <Label htmlFor="rp-amount">Amount received (KES)<Req /></Label>
             <Input id="rp-amount" type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-record-payment-amount" />
             {amt > due + 0.5 && <p className="text-xs text-destructive">More than the balance due.</p>}
           </div>
           <div className="space-y-1.5">
-            <Label>Payment method</Label>
+            <Label>Payment method<Req /></Label>
             <Select value={method} onValueChange={setMethod}>
               <SelectTrigger data-testid="select-record-payment-method"><SelectValue placeholder="How did the guest pay?" /></SelectTrigger>
               <SelectContent>
@@ -96,7 +97,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="rp-ref">{method === "mpesa" ? "M-Pesa code" : "Payment reference (optional)"}</Label>
+            <Label htmlFor="rp-ref">{method === "mpesa" ? "M-Pesa code" : "Payment reference (optional)"}{method === "mpesa" && <Req />}</Label>
             <Input id="rp-ref" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={method === "mpesa" ? "e.g. SJR7AB12CD" : "Slip #, bank ref…"} data-testid="input-record-payment-reference" />
           </div>
         </div>

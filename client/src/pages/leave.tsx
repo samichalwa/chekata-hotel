@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -87,15 +88,15 @@ function LeaveTypeFormDialog({ leaveType, trigger }: { leaveType?: LeaveType; tr
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Name</FormLabel><FormControl><Input {...field} data-testid="input-leavetype-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-leavetype-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="entitlementDaysPerYear" render={({ field }) => (
-                <FormItem><FormLabel>Entitlement days/year</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-leavetype-entitlement" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Entitlement days/year<Req /></FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-leavetype-entitlement" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="accrualMethod" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Accrual method</FormLabel>
+                  <FormLabel>Accrual method<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-leavetype-accrual"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent><SelectItem value="annual">Annual</SelectItem><SelectItem value="monthly">Monthly</SelectItem></SelectContent>
@@ -248,7 +249,7 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="staffId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Staff member</FormLabel>
+                <FormLabel>Staff member<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                   <FormControl><SelectTrigger data-testid="select-leaverequest-staff"><SelectValue placeholder="Select staff" /></SelectTrigger></FormControl>
                   <SelectContent>{staff.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
@@ -258,7 +259,7 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
             )} />
             <FormField control={form.control} name="leaveTypeId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Leave type</FormLabel>
+                <FormLabel>Leave type<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                   <FormControl><SelectTrigger data-testid="select-leaverequest-type"><SelectValue placeholder="Select leave type" /></SelectTrigger></FormControl>
                   <SelectContent>{leaveTypes.filter((lt) => lt.active).map((lt) => <SelectItem key={lt.id} value={String(lt.id)}>{lt.name}</SelectItem>)}</SelectContent>
@@ -268,10 +269,10 @@ function NewLeaveRequestDialog({ staff, leaveTypes }: { staff: StaffMember[]; le
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="startDate" render={({ field }) => (
-                <FormItem><FormLabel>Start date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-leaverequest-start" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Start date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-leaverequest-start" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="endDate" render={({ field }) => (
-                <FormItem><FormLabel>End date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-leaverequest-end" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>End date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-leaverequest-end" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <p className="text-sm text-muted-foreground">Total: <span className="font-medium">{days} day{days === 1 ? "" : "s"}</span> (inclusive of start and end date)</p>
@@ -423,7 +424,7 @@ function LeaveBalancesTab() {
     <Card>
       <div className="p-4 flex flex-wrap items-end justify-between gap-4 border-b">
         <div>
-          <label className="text-sm font-medium">Year</label>
+          <label className="text-sm font-medium">Year<Req /></label>
           <Input type="number" value={year} onChange={(e) => setYear(e.target.value)} className="w-28" data-testid="input-balances-year" />
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
@@ -432,14 +433,14 @@ function LeaveBalancesTab() {
             <DialogHeader><DialogTitle>Add or update a leave balance</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div>
-                <label className="text-sm font-medium">Staff member</label>
+                <label className="text-sm font-medium">Staff member<Req /></label>
                 <Select value={form.staffId} onValueChange={(v) => setForm((f) => ({ ...f, staffId: v }))}>
                   <SelectTrigger data-testid="select-balance-staff"><SelectValue placeholder="Select staff" /></SelectTrigger>
                   <SelectContent>{staff.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
-                <label className="text-sm font-medium">Leave type</label>
+                <label className="text-sm font-medium">Leave type<Req /></label>
                 <Select value={form.leaveTypeId} onValueChange={(v) => setForm((f) => ({ ...f, leaveTypeId: v }))}>
                   <SelectTrigger data-testid="select-balance-type"><SelectValue placeholder="Select leave type" /></SelectTrigger>
                   <SelectContent>{leaveTypes.map((lt) => <SelectItem key={lt.id} value={String(lt.id)}>{lt.name}</SelectItem>)}</SelectContent>

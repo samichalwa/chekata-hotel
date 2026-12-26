@@ -5,6 +5,7 @@
 // 400 if no billing document exists yet for the record) and is gated purely by
 // that record's existing operational module permission (requireModule), matching
 // the confirmed design: no separate "Credit Notes" permission checkbox anywhere.
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Undo2, MessageCircle, CheckCircle2 } from "lucide-react";
@@ -125,7 +126,7 @@ export function CreditNoteDialog({ endpoint, invalidateKeys, maxAmount, recipien
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="credit-note-amount">Amount (KES)</Label>
+                <Label htmlFor="credit-note-amount">Amount (KES)<Req /></Label>
                 <Input
                   id="credit-note-amount"
                   type="number"

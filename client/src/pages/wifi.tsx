@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -170,13 +171,13 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Sell Wi-Fi voucher</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="space-y-1.5"><Label htmlFor="wifi-amount">Amount paid (KES)</Label>
+            <div className="space-y-1.5"><Label htmlFor="wifi-amount">Amount paid (KES)<Req /></Label>
               <Input id="wifi-amount" type="number" min="1" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} data-testid="input-wifi-amount" />
               <p className="text-xs text-muted-foreground" data-testid="text-wifi-mb">{amt > 0 ? `Gives ${mb.toLocaleString()} MB at KES ${rate} per MB, to use within ${days} days of first sign-in.` : `KES ${rate} per MB.`}</p>
             </div>
-            <div className="space-y-1.5"><Label htmlFor="wifi-phone">Phone number</Label><Input id="wifi-phone" inputMode="tel" placeholder="07…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="input-wifi-phone" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wifi-phone">Phone number<Req /></Label><Input id="wifi-phone" inputMode="tel" placeholder="07…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="input-wifi-phone" /></div>
             <>
-              <div className="space-y-1.5"><Label>Paid by</Label>
+              <div className="space-y-1.5"><Label>Paid by<Req /></Label>
                 <Select value={f.paymentMethod} onValueChange={(v) => setF({ ...f, paymentMethod: v })}>
                   <SelectTrigger data-testid="select-wifi-method"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="cash">Cash</SelectItem><SelectItem value="mpesa">M-Pesa</SelectItem><SelectItem value="card">Card</SelectItem></SelectContent>
@@ -216,7 +217,7 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
         <DialogContent>
           <DialogHeader><DialogTitle>Cancel voucher {cancel?.code}?</DialogTitle></DialogHeader>
           <p className="text-sm">The code stops working at once and any device using it loses access when it next checks in. If money is being refunded, issue a credit note on its receipt in Invoices &amp; Receipts.</p>
-          <div className="space-y-1.5"><Label htmlFor="wifi-cancel-reason">Reason</Label><Input id="wifi-cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-wifi-cancel-reason" /></div>
+          <div className="space-y-1.5"><Label htmlFor="wifi-cancel-reason">Reason<Req /></Label><Input id="wifi-cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-wifi-cancel-reason" /></div>
           <DialogFooter><Button variant="outline" onClick={() => setCancel(null)}>Keep</Button><Button variant="destructive" disabled={reason.trim().length < 3 || doCancel.isPending} onClick={() => doCancel.mutate()} data-testid="button-wifi-cancel-confirm">Cancel voucher</Button></DialogFooter>
         </DialogContent>
       </Dialog>

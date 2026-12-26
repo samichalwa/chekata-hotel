@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -66,7 +67,7 @@ function ExpenseFormDialog({ expense, trigger }: { expense?: Expense; trigger: R
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="description" render={({ field }) => (
               <FormItem>
-                <FormLabel>Description</FormLabel>
+                <FormLabel>Description<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Generator servicing" {...field} data-testid="input-expense-description" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -74,7 +75,7 @@ function ExpenseFormDialog({ expense, trigger }: { expense?: Expense; trigger: R
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="category" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Category</FormLabel>
+                  <FormLabel>Category<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-expense-category"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -86,7 +87,7 @@ function ExpenseFormDialog({ expense, trigger }: { expense?: Expense; trigger: R
               )} />
               <FormField control={form.control} name="amount" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Amount (KES)</FormLabel>
+                  <FormLabel>Amount (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-expense-amount" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -95,7 +96,7 @@ function ExpenseFormDialog({ expense, trigger }: { expense?: Expense; trigger: R
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="date" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Date</FormLabel>
+                  <FormLabel>Date<Req /></FormLabel>
                   <FormControl><Input type="date" {...field} data-testid="input-expense-date" /></FormControl>
                   <FormMessage />
                 </FormItem>

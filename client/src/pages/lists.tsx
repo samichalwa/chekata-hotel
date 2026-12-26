@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -70,7 +71,7 @@ function TableFormDialog({ table, trigger }: { table?: TableEntity; trigger: Rea
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
               <FormItem>
-                <FormLabel>Table name</FormLabel>
+                <FormLabel>Table name<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Table 1, Bar Stool 3" {...field} data-testid="input-table-name" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -78,7 +79,7 @@ function TableFormDialog({ table, trigger }: { table?: TableEntity; trigger: Rea
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="outlet" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Outlet</FormLabel>
+                  <FormLabel>Outlet<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-table-outlet"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -244,7 +245,7 @@ function MenuItemFormDialog({ item, trigger }: { item?: MenuItem; trigger: React
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
               <FormItem>
-                <FormLabel>Item name</FormLabel>
+                <FormLabel>Item name<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Tusker Lager" {...field} data-testid="input-menu-item-name" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -252,7 +253,7 @@ function MenuItemFormDialog({ item, trigger }: { item?: MenuItem; trigger: React
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="category" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Outlet</FormLabel>
+                  <FormLabel>Outlet<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-menu-category"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -265,7 +266,7 @@ function MenuItemFormDialog({ item, trigger }: { item?: MenuItem; trigger: React
               )} />
               <FormField control={form.control} name="price" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Price (KES)</FormLabel>
+                  <FormLabel>Price (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-menu-item-price" /></FormControl>
                   <FormMessage />
                 </FormItem>

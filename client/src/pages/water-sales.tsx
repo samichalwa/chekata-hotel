@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -129,15 +130,15 @@ function BucketPriceFormDialog({ price, trigger }: { price?: WaterBucketPrice; t
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="sizeLitres" render={({ field }) => (
-                <FormItem><FormLabel>Bucket size (litres)</FormLabel><FormControl><Input type="number" step="0.1" {...field} value={field.value as any} data-testid="input-bucket-size" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Bucket size (litres)<Req /></FormLabel><FormControl><Input type="number" step="0.1" {...field} value={field.value as any} data-testid="input-bucket-size" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="price" render={({ field }) => (
-                <FormItem><FormLabel>Price (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-bucket-price" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Price (KES)<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-bucket-price" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-bucket-active"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
@@ -233,7 +234,7 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="saleType" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Sale type</FormLabel>
+                  <FormLabel>Sale type<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-sale-type"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -245,7 +246,7 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
                 </FormItem>
               )} />
               <FormField control={form.control} name="saleDate" render={({ field }) => (
-                <FormItem><FormLabel>Sale date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-sale-date" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Sale date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-sale-date" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
 
@@ -253,7 +254,7 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField control={form.control} name="bucketSizeLitres" render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Bucket size</FormLabel>
+                    <FormLabel>Bucket size<Req /></FormLabel>
                     <Select onValueChange={(v) => field.onChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                       <FormControl><SelectTrigger data-testid="select-bucket-size"><SelectValue placeholder="Select size" /></SelectTrigger></FormControl>
                       <SelectContent>
@@ -265,16 +266,16 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
                   </FormItem>
                 )} />
                 <FormField control={form.control} name="bucketCount" render={({ field }) => (
-                  <FormItem><FormLabel>Number of buckets</FormLabel><FormControl><Input type="number" min={1} {...field} value={field.value as any} data-testid="input-bucket-count" /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Number of buckets<Req /></FormLabel><FormControl><Input type="number" min={1} {...field} value={field.value as any} data-testid="input-bucket-count" /></FormControl><FormMessage /></FormItem>
                 )} />
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField control={form.control} name="meterStart" render={({ field }) => (
-                  <FormItem><FormLabel>Meter start reading</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-meter-start" /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Meter start reading<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-meter-start" /></FormControl><FormMessage /></FormItem>
                 )} />
                 <FormField control={form.control} name="meterEnd" render={({ field }) => (
-                  <FormItem><FormLabel>Meter end reading</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-meter-end" /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Meter end reading<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-meter-end" /></FormControl><FormMessage /></FormItem>
                 )} />
               </div>
             )}
@@ -287,7 +288,7 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
             )}
 
             <FormField control={form.control} name="customerName" render={({ field }) => (
-              <FormItem><FormLabel>Customer name</FormLabel><FormControl><Input {...field} data-testid="input-customer-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Customer name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-customer-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="customerPhone" render={({ field }) => (

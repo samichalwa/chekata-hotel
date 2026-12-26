@@ -1,5 +1,6 @@
 // Tenants → Payments and Tenants → SHPMS link. Tenant payments declared in SHPMS wait here for staff to Confirm or Query;
 // payments recorded here go to SHPMS first. Admins set up the link (address, shared key, accounts).
+import { Req } from "@/components/required";
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -160,8 +161,8 @@ function ConfirmDialog({ decl, defaultBank, onClose }: { decl: Decl; defaultBank
           <DialogDescription>Check that {formatKES(decl.amount)}{decl.reference ? ` (${decl.reference})` : ""} reached the bank before you confirm. SHPMS issues the tenant's receipt.</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="text-sm"><span className="text-muted-foreground">From:</span> {decl.shop_number ?? ""} — {decl.tenant_name ?? ""}</div>
-          <div className="space-y-1.5"><Label>Paid into</Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-confirm-bank" /></div>
-          <div className="space-y-1.5"><Label htmlFor="shpms-paid-on">Date received</Label><Input id="shpms-paid-on" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} data-testid="input-shpms-confirm-date" /></div>
+          <div className="space-y-1.5"><Label>Paid into<Req /></Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-confirm-bank" /></div>
+          <div className="space-y-1.5"><Label htmlFor="shpms-paid-on">Date received<Req /></Label><Input id="shpms-paid-on" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} data-testid="input-shpms-confirm-date" /></div>
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={() => m.mutate()} disabled={!bank || !paidOn || m.isPending} data-testid="button-shpms-confirm-save">{m.isPending ? "Confirming…" : "Confirm payment"}</Button></DialogFooter>
@@ -222,12 +223,12 @@ function RecordDialog({ defaultBank, onClose }: { defaultBank: number | null; on
             if (d.paidOn && d.paidOn <= todayISO()) setPaidOn(d.paidOn);
             setSmsAccount(d.account);
           }} />
-          <div className="space-y-1.5"><Label>Lease</Label>
+          <div className="space-y-1.5"><Label>Lease<Req /></Label>
             <Select value={leaseId || undefined} onValueChange={setLeaseId}><SelectTrigger data-testid="select-shpms-record-lease"><SelectValue placeholder="Select lease" /></SelectTrigger>
               <SelectContent>{linked.map((l) => <SelectItem key={l.id} value={String(l.id)}>{label(l)}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label htmlFor="shpms-amt">Amount (KES)</Label><Input id="shpms-amt" type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-shpms-record-amount" /></div>
-            <div className="space-y-1.5"><Label htmlFor="shpms-date">Date received</Label><Input id="shpms-date" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} data-testid="input-shpms-record-date" /></div>
+            <div className="space-y-1.5"><Label htmlFor="shpms-amt">Amount (KES)<Req /></Label><Input id="shpms-amt" type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-shpms-record-amount" /></div>
+            <div className="space-y-1.5"><Label htmlFor="shpms-date">Date received<Req /></Label><Input id="shpms-date" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} data-testid="input-shpms-record-date" /></div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Method</Label>
@@ -235,7 +236,7 @@ function RecordDialog({ defaultBank, onClose }: { defaultBank: number | null; on
                 <SelectContent><SelectItem value="mpesa">M-Pesa</SelectItem><SelectItem value="bank_transfer">Bank transfer</SelectItem><SelectItem value="cash">Cash</SelectItem><SelectItem value="cheque">Cheque</SelectItem></SelectContent></Select></div>
             <div className="space-y-1.5"><Label htmlFor="shpms-ref">Reference</Label><Input id="shpms-ref" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="M-Pesa code / slip no." data-testid="input-shpms-record-ref" /></div>
           </div>
-          <div className="space-y-1.5"><Label>Paid into</Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-record-bank" /></div>
+          <div className="space-y-1.5"><Label>Paid into<Req /></Label><BankSelect value={bank} onChange={setBank} testId="select-shpms-record-bank" /></div>
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={() => m.mutate()} disabled={!leaseId || !(Number(amount) > 0) || !bank || !paidOn || m.isPending} data-testid="button-shpms-record-save">{m.isPending ? "Recording…" : "Record payment"}</Button></DialogFooter>

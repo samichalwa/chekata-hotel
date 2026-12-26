@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Save, Send } from "lucide-react";
@@ -79,7 +80,7 @@ export function DailyReportSettingsTab() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="dr-time">Send time (Nairobi)</Label>
+            <Label htmlFor="dr-time">Send time (Nairobi)<Req /></Label>
             <Input id="dr-time" type="time" value={form.time} onChange={(e) => setForm((f) => ({ ...f, time: e.target.value }))} data-testid="input-daily-time" />
             <p className="text-xs text-muted-foreground">Sent once a day at or after this time. Live environment only.</p>
           </div>

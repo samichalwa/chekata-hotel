@@ -1,4 +1,5 @@
 // Take a payment for a shop sale or online order, and the receipt buttons shown afterwards.
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Banknote, BedDouble, CreditCard, FileText, Loader2, MessageCircle, Printer, Smartphone } from "lucide-react";
@@ -62,11 +63,11 @@ export function PaymentDialog({ total, order, allowRoom, busy, onPay, onClose }:
         {method === "mpesa" && (
           <div className="space-y-3">
             <PaymentSmsPaste value={sms} onChange={(v) => { setSms(v); if (!v.trim()) setSmsAmount(null); }} onRead={(d) => { if (d.code) setRef(d.code); setSmsAmount(d.amount); }} testId="shop-sms" />
-            <div className="space-y-1.5"><Label htmlFor="pay-ref">M-Pesa code</Label><Input id="pay-ref" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} className="h-11 uppercase" autoComplete="off" data-testid="input-pay-ref" /></div>
+            <div className="space-y-1.5"><Label htmlFor="pay-ref">M-Pesa code<Req /></Label><Input id="pay-ref" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} className="h-11 uppercase" autoComplete="off" data-testid="input-pay-ref" /></div>
             {smsShort && <p className="text-sm text-destructive">The message shows {kes(smsAmount!)}, but {kes(total)} is due.</p>}
           </div>
         )}
-        {method === "card" && <div className="space-y-1.5"><Label htmlFor="pay-ref">Card slip number</Label><Input id="pay-ref" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} className="h-11" autoComplete="off" data-testid="input-pay-ref" /></div>}
+        {method === "card" && <div className="space-y-1.5"><Label htmlFor="pay-ref">Card slip number<Req /></Label><Input id="pay-ref" value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} className="h-11" autoComplete="off" data-testid="input-pay-ref" /></div>}
         {method === "room" && (order ? <p className="text-sm">Goes on the bill of <b>{order.roomName}</b> ({order.customerName}).</p> : guestList(false))}
         {!order && method !== "room" && guestList(true)}
         {!order && (

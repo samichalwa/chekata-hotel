@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -65,7 +66,7 @@ function CodeList({ kind, canEdit }: { kind: "areas" | "permissions" | "prefixes
       <Dialog open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }}>{edit && <DialogContent>
         <DialogHeader><DialogTitle>Edit {edit.code}</DialogTitle><DialogDescription>The code stays the same. Menu names don't change.</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          <div><Label htmlFor="code-name">Name</Label><Input id="code-name" value={edit.name} maxLength={80} onChange={(e) => setEdit({ ...edit, name: e.target.value })} data-testid="input-code-name" /></div>
+          <div><Label htmlFor="code-name">Name<Req /></Label><Input id="code-name" value={edit.name} maxLength={80} onChange={(e) => setEdit({ ...edit, name: e.target.value })} data-testid="input-code-name" /></div>
           <div><Label htmlFor="code-about">Description (optional)</Label><Input id="code-about" value={edit.description} maxLength={200} onChange={(e) => setEdit({ ...edit, description: e.target.value })} data-testid="input-code-description" /></div>
         </div>
         <DialogFooter><Button disabled={save.isPending || edit.name.trim().length < 2} onClick={() => save.mutate(edit)} data-testid="button-save-name">Save</Button></DialogFooter>
@@ -101,8 +102,8 @@ function LookupList({ listKey, canEdit }: { listKey: string; canEdit: boolean })
       <Dialog open={!!form} onOpenChange={(o) => { if (!o) setForm(null); }}>{form && <DialogContent>
         <DialogHeader><DialogTitle>{form.id === null ? "Add" : `Edit ${form.code}`}</DialogTitle><DialogDescription>{form.id === null ? "The code can't be changed later." : "Records already using it keep it."}</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          {form.id === null && <div><Label htmlFor="option-code">Code</Label><Input id="option-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} data-testid="input-option-code" /></div>}
-          <div><Label htmlFor="option-name">Name</Label><Input id="option-name" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} data-testid="input-option-name" /></div>
+          {form.id === null && <div><Label htmlFor="option-code">Code<Req /></Label><Input id="option-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} data-testid="input-option-code" /></div>}
+          <div><Label htmlFor="option-name">Name<Req /></Label><Input id="option-name" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} data-testid="input-option-name" /></div>
           {form.id !== null && <label className="flex items-center gap-2 text-sm"><Switch checked={form.active} onCheckedChange={(active) => setForm({ ...form, active })} data-testid="switch-option-active" />Active. When off, it isn't offered on new records.</label>}
         </div>
         <DialogFooter><Button disabled={save.isPending || !form.label.trim() || !form.code.trim()} onClick={() => save.mutate(form)} data-testid="button-save-option">Save</Button></DialogFooter>

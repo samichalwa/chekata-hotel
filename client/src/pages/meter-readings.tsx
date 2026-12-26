@@ -2,6 +2,7 @@
 // leases with a meter number or electricity rate). Both follow the same rules. Units only: no tariffs, charges or
 // balances are shown here; Tenants → Electricity readings uses the same sheet with amounts and invoicing. Saved readings
 // are billed by the system automatically once the review window (Settings below, admin only) has passed.
+import { Req } from "@/components/required";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Gauge, Droplets, Zap, Save, Camera, ScanLine, ImageIcon, Settings2, Clock, CheckCircle2, Wallet, Send, Receipt, Trash2 } from "lucide-react";
@@ -213,7 +214,7 @@ export function ReaderSheet({ kind, settings, office = false }: { kind: Kind; se
     <div className="space-y-4">
       <Card className="p-4 flex flex-wrap items-end gap-3">
         <div className="space-y-1.5"><Label htmlFor={`mr-month-${kind}`}>Month</Label><Input id={`mr-month-${kind}`} type="month" className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid={`input-month-${kind}`} /></div>
-        <div className="space-y-1.5"><Label htmlFor={`mr-date-${kind}`}>Date read</Label><Input id={`mr-date-${kind}`} type="date" className="w-44" value={readingDate} onChange={(e) => setReadingDate(e.target.value)} data-testid={`input-date-${kind}`} /></div>
+        <div className="space-y-1.5"><Label htmlFor={`mr-date-${kind}`}>Date read<Req /></Label><Input id={`mr-date-${kind}`} type="date" className="w-44" value={readingDate} onChange={(e) => setReadingDate(e.target.value)} data-testid={`input-date-${kind}`} /></div>
         <div className="flex-1" />
         {vision && <Button variant="outline" onClick={() => openCamera(null)} disabled={!rows.length} data-testid={`button-scan-${kind}`}><ScanLine className="h-4 w-4 mr-1" />Scan a meter</Button>}
         <Button disabled={!changed.length || blocking || save.isPending} onClick={() => save.mutate()} data-testid={`button-save-${kind}`}><Save className="h-4 w-4 mr-1" />{save.isPending ? "Saving…" : `Save readings${changed.length ? ` (${changed.length})` : ""}`}</Button>
@@ -377,11 +378,11 @@ function BillingSettingsCard({ settings }: { settings: ReaderSettings }) {
     <Card className="p-4 space-y-4" data-testid="card-meter-billing-settings">
       <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">Automatic billing settings</h2><Badge variant="outline">Admin only</Badge></div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="space-y-1.5"><Label htmlFor="mr-delay">Review window (hours)</Label><Input id="mr-delay" type="number" min="0" max="720" value={delay} onChange={(e) => setDelay(e.target.value)} data-testid="input-review-hours" />
+        <div className="space-y-1.5"><Label htmlFor="mr-delay">Review window (hours)<Req /></Label><Input id="mr-delay" type="number" min="0" max="720" value={delay} onChange={(e) => setDelay(e.target.value)} data-testid="input-review-hours" />
           <p className="text-xs text-muted-foreground">Time after a reading is saved before it bills. 0 = bill at the next run (every 15 minutes).</p></div>
-        <div className="space-y-1.5"><Label htmlFor="mr-rate">Electricity rate (KES per kWh)</Label><Input id="mr-rate" type="number" min="0" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} data-testid="input-electricity-rate" />
+        <div className="space-y-1.5"><Label htmlFor="mr-rate">Electricity rate (KES per kWh)<Req /></Label><Input id="mr-rate" type="number" min="0" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} data-testid="input-electricity-rate" />
           <p className="text-xs text-muted-foreground">Used for every shop, unless its lease has its own rate.</p></div>
-        <div className="space-y-1.5"><Label htmlFor="mr-due">Electricity due (days)</Label><Input id="mr-due" type="number" min="0" max="90" value={due} onChange={(e) => setDue(e.target.value)} data-testid="input-electricity-due-days" />
+        <div className="space-y-1.5"><Label htmlFor="mr-due">Electricity due (days)<Req /></Label><Input id="mr-due" type="number" min="0" max="90" value={due} onChange={(e) => setDue(e.target.value)} data-testid="input-electricity-due-days" />
           <p className="text-xs text-muted-foreground">Water bills use the due days in Water Sales → Tariffs.</p></div>
         <div className="space-y-1.5"><Label>Electricity income account</Label>
           <Select value={acct} onValueChange={setAcct}><SelectTrigger data-testid="select-electricity-income"><SelectValue /></SelectTrigger>
@@ -435,7 +436,7 @@ function PaymentsSheet() {
           <p className="text-sm text-muted-foreground">The system checks the message, then the office confirms it and posts the payment. Payment reminders to the customer stop while the office checks it.</p></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="pc-find">Find customer</Label><Input id="pc-find" placeholder="Name, account or meter no." value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-claim-find" /></div>
-          <div className="space-y-1.5"><Label>Customer</Label>
+          <div className="space-y-1.5"><Label>Customer<Req /></Label>
             <Select value={customerId} onValueChange={setCustomerId}><SelectTrigger data-testid="select-claim-customer"><SelectValue placeholder="Choose customer" /></SelectTrigger>
               <SelectContent>{customers.map((r) => <SelectItem key={r.id} value={String(r.id)}>{r.name} · {r.ref}</SelectItem>)}{customers.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No match</div>}</SelectContent></Select></div>
         </div>

@@ -1,4 +1,5 @@
 // Shared building blocks for the public booking page (#/book).
+import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Smartphone, AlertCircle, XCircle, ClipboardPaste } from "lucide-react";
@@ -127,8 +128,8 @@ export function usePhoneLimit(phone: string): string | null {
 export function GuestFields({ g, set, limit }: { g: Guest; set: (k: keyof Guest, v: string) => void; limit: string | null }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="g-name">Full name</Label><Input id="g-name" value={g.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" data-testid="input-guest-name" /></div>
-      <div className="space-y-1.5"><Label htmlFor="g-phone">Mobile number</Label><Input id="g-phone" inputMode="tel" value={g.phone} onChange={(e) => set("phone", e.target.value)} placeholder="0712 345 678" autoComplete="tel" data-testid="input-guest-phone" /></div>
+      <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="g-name">Full name<Req /></Label><Input id="g-name" value={g.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" data-testid="input-guest-name" /></div>
+      <div className="space-y-1.5"><Label htmlFor="g-phone">Mobile number<Req /></Label><Input id="g-phone" inputMode="tel" value={g.phone} onChange={(e) => set("phone", e.target.value)} placeholder="0712 345 678" autoComplete="tel" data-testid="input-guest-phone" /></div>
       <div className="space-y-1.5"><Label htmlFor="g-email">Email (optional)</Label><Input id="g-email" type="email" value={g.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" data-testid="input-guest-email" /></div>
       {limit && <p className="text-sm text-destructive flex items-start gap-1 sm:col-span-2" data-testid="text-phone-limit"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{limit}</p>}
     </div>
