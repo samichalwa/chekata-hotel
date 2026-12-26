@@ -1,6 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
 import { rm, readFile, cp } from "node:fs/promises";
+import { checkCodes } from "./check-codes";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -32,6 +33,7 @@ const allowlist = [
 ];
 
 async function buildAll() {
+  checkCodes();
   await rm("dist", { recursive: true, force: true });
 
   console.log("building client...");
