@@ -172,7 +172,7 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
         <p className="text-xs text-muted-foreground">Levels are hotel-wide. Automatic reordering tops up to the maximum.</p>
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <Field label="Purchase cost (KES)" id="item-lastUnitCost" hint={card?.costLocked ? "Set by the last goods receipt." : "Internal issues use this. Goods receipts update it."}>{number("lastUnitCost", "input-item-unit-cost", card?.costLocked)}</Field>
-          <Field label="Selling price (KES)" id="item-sellingPrice" hint={f.internalUse ? "For internal use, so it is never sold." : card && !card.mayPrice ? "On sale in the Hotel Shop. Changing it needs the right \"Shop products & services\"." : card?.inShop ? "This is the Hotel Shop price." : "Used when the item is put on sale in the Hotel Shop."}>{number("sellingPrice", "input-item-selling-price", !!f.internalUse || (card ? !card.mayPrice : false))}</Field>
+          <Field label="Selling price (KES)" id="item-sellingPrice" hint={f.internalUse ? "For internal use, so it is never sold." : card && !card.mayPrice ? "On sale in the Hotel Shop. Access denied, HSHOP and HSH010 required to change it." : card?.inShop ? "This is the Hotel Shop price." : "Used when the item is put on sale in the Hotel Shop."}>{number("sellingPrice", "input-item-selling-price", !!f.internalUse || (card ? !card.mayPrice : false))}</Field>
         </div>
         </>}
         {step === "codes" && <>

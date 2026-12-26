@@ -362,7 +362,7 @@ export type Asked = { method: string; path: string; query?: Record<string, unkno
 type Line = { method: string; path: string; key: string; test: RegExp; cases: Case[] };
 const line = (key: string, v: string | Case[]): Line => {
   const [method, path] = key.split(" ");
-  return { method, path, key, test: new RegExp(`^${path.replace(/[.]/g, "\\.").replace(/:[A-Za-z]+/g, "[^/]+")}$`), cases: typeof v === "string" ? [{ codes: v }] : v };
+  return { method, path, key, test: new RegExp(`^${path.replace(/[.]/g, "\\.").replace(/:[A-Za-z]+/g, "[^/]+")}$`, "i"), cases: typeof v === "string" ? [{ codes: v }] : v };
 };
 // Fixed words come before ":id", so "users/new" is never taken for a user.
 export const ACCESS_LINES: Line[] = [

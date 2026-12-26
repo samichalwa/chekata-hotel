@@ -18,7 +18,7 @@ const TEXT: [key: string, column: string, max: number][] = [["code", "code", 30]
   ["address", "address", 300], ["kraPin", "kra_pin", 20], ["paymentTerms", "payment_terms", 60], ["notes", "notes", 1000]];
 const BANK: [key: string, column: string, label: string][] = [["bankName", "bank_name", "bank"], ["bankBranch", "bank_branch", "branch"], ["bankAccountName", "bank_account_name", "account name"], ["bankAccountNumber", "bank_account_number", "account number"]];
 const mayMoney = (req: Request) => mayRead(req, "finance-daily", "/api/finance/supplier-bills");
-const moneyRight = () => needs("Supplier bills", MODULE_LABELS["finance-daily"]);
+const moneyRight = () => needs("FIN013");
 
 /** Bank details never leave the card, so no list or save reply carries them. */
 const open = <T extends Record<string, any>>(s: T | undefined) => { if (!s) return s; const o: any = { ...s }; for (const [k] of BANK) delete o[k]; return o as T; };
@@ -63,7 +63,7 @@ async function saveSupplier(req: Request, id: number) {
   }
 
   const sent = BANK.filter(([k]) => b[k] !== undefined), changed = sent.filter(([k, c]) => (str(b[k], 120) || null) !== (cur?.[c] ?? null));
-  if (changed.length && !mayMoney(req)) throw new ShopError(`You can't change bank details. ${moneyRight().needs}`, 403);
+  if (changed.length && !mayMoney(req)) throw new ShopError(moneyRight().needs, 403);
   for (const [k, c] of changed) row[c] = str(b[k], 120) || null;
 
   let items: { itemId: number; sku: string | null }[] | null = null;
@@ -120,7 +120,7 @@ async function supplierCard(req: Request, id: number): Promise<SupplierCard> {
     expenseAccountId: s.expense_account_id, payableAccountId: s.payable_account_id, expenseAccount: account(s.expense_account_id), payableAccount: account(s.payable_account_id),
     bank: money ? { details: { name: s.bank_name, branch: s.bank_branch, accountName: s.bank_account_name, accountNumber: s.bank_account_number } } : moneyRight(),
     money: money ? { balance: r2(bills.open.reduce((t: number, x: any) => t + x.balance, 0)), overdue: r2(bills.open.filter((x: any) => x.daysLate > 0).reduce((t: number, x: any) => t + x.balance, 0)), year: r2(n(spend.year) - n(spend.later) - credits.filter((c: any) => new Date(c.at + 3 * 3600e3).getUTCFullYear() === year).reduce((t: number, c: any) => t + c.amount, 0)), total: r2(n(spend.total) - credits.reduce((t: number, c: any) => t + c.amount, 0)), credit: r2(credits.reduce((t: number, c: any) => t + (c.status === "awaiting" ? c.expected : c.left), 0)) } : moneyRight(),
-    orders: !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("Purchase orders", MODULE_LABELS.purchasing)
+    orders: !mayRead(req, "purchasing", "/api/purchasing/orders") ? needs("PUR005")
       : { rows: orders.map((o: any) => ({ number: o.po_number, at: Number(o.created_at), type: o.type, status: o.done ? "completed" : o.status, amount: r2(n(o.total_amount)), received: r2(o.type === "direct" && o.status === "received" && !o.came ? n(o.total_amount) : n(o.got)) })) },
     bills: money ? { rows: bills.all.map((x: any) => ({ number: x.number, invoice: x.invoiceNumber, date: x.invoiceDate, due: x.dueDate, status: billStatus(x), total: x.total, balance: x.balance })) } : moneyRight(),
     items: [...linked.map((x: any) => item(x, true)), ...bought.filter((x: any) => !own.has(x.item_id)).map((x: any) => item(x, false)).sort((a: any, b: any) => a.name.localeCompare(b.name))],

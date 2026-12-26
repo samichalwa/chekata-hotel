@@ -99,7 +99,7 @@ function ReviewAlerts() {
         <div className="space-y-1"><Label htmlFor="ra-sms">Also send an SMS to (optional)</Label><Input id="ra-sms" placeholder="07…, separate with commas" value={f.phones} disabled={off} onChange={(e) => set({ phones: e.target.value })} /></div>
         <label className="flex items-center gap-2 text-sm"><Checkbox checked={f.office} disabled={off} onCheckedChange={(v) => set({ office: !!v })} />{f.officeEmails ? `Also email the office (${f.officeEmails})` : "Also email the office (no office alert email is set in Settings)"}</label>
       </>}
-      {off ? <p className="text-sm text-muted-foreground">You can view this but not change it. The right needed is "Guest Reviews — Handle reviews and settings" in Table Permissions.</p>
+      {off ? <p className="text-sm text-muted-foreground">Access denied, REVWS and REV004 required</p>
         : <div className="flex items-center gap-3"><Button size="sm" disabled={save.isPending || (f.on && chosen && f.users.length === 0)} onClick={() => save.mutate()} data-testid="button-save-alerts">Save</Button>{f.on && chosen && f.users.length === 0 && <span className="text-xs text-muted-foreground">Tick at least one person.</span>}</div>}
     </Card>
   );
