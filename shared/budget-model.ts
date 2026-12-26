@@ -13,6 +13,15 @@ export const COST_CODES = ["utilities", "maintenance", "marketing", "insurance",
 export type CostCode = (typeof COST_CODES)[number];
 const cost = z.object({ annual: three, before: money });
 
+/** assumption -> month -> the value entered for that month alone, in place of the one the starting figures give. */
+const monthlySchema = z.record(z.string().max(90), z.record(month, money));
+export type Monthly = z.infer<typeof monthlySchema>;
+const PERCENT = /^(occupancy|dayUse|dayUseRate|restaurant\.(share|foodCost)|payroll\.benefits|commission\.(rate|share)|streams\..+\.costPct)$/;
+const SMALL: Record<string, number> = { "restaurant.sittings": 20, "restaurant.perNight": 20, "bar.markup": 1000, "movie.shows": 20, "conference.events": 100 };
+const COUNT = /^(restaurant\.seats|bar\.patrons|movie\.seatsSold|conference\.(delegates|minimum)|(rooms|staff)\..+\.count|streams\..+\.volume)$/;
+/** The largest value allowed, the same as in the starting figures. */
+export const maxOf = (key: string) => (PERCENT.test(key) ? 100 : SMALL[key] ?? (COUNT.test(key) ? 100000 : 1e10));
+
 export const assumptionsSchema = z.object({
   startMonth: month,
   openingMonth: month,
@@ -33,7 +42,10 @@ export const assumptionsSchema = z.object({
   commission: z.object({ rate: pct, share: pct }),
   assets: z.array(z.object({ id, name, cost: money, years: z.number().min(1).max(50) })).max(20),
   loan: z.object({ amount: money, rate: z.number().min(0).max(100), years: z.number().min(0.5).max(40) }),
+  /** Missing from budgets made before months could be set one by one. */
+  monthly: monthlySchema.optional(),
 }).superRefine((a, ctx) => {
+  for (const [key, by] of Object.entries(a.monthly ?? {})) if (Object.values(by).some((v) => v > maxOf(key))) ctx.addIssue({ code: "custom", path: ["monthly"], message: `A monthly value is above the highest allowed, ${maxOf(key).toLocaleString("en-KE")}.` });
   if (a.openingMonth < a.startMonth || a.openingMonth > addMonths(a.startMonth, BUDGET_MONTHS - 1)) ctx.addIssue({ code: "custom", path: ["openingMonth"], message: "The opening month must fall inside the 36 budget months." });
   for (const k of ["rooms", "staff", "shops", "streams", "assets"] as const) if (new Set(a[k].map((x) => x.id)).size !== a[k].length) ctx.addIssue({ code: "custom", path: [k], message: "Two rows have the same reference. Remove one and add it again." });
 });
@@ -94,61 +106,123 @@ export const COST_LINES: { code: string; name: string }[] = [
 
 export type Totals = { income: number; direct: number; operating: number; ebitda: number; below: number; profit: number; cash: number };
 export type BudgetLineRow = LineDef & { calculated: number[]; amounts: number[]; byHand: boolean[] };
-export type Budget = { months: string[]; lines: BudgetLineRow[]; totals: Totals[]; people: number[] };
+export type Budget = { months: string[]; lines: BudgetLineRow[]; totals: Totals[]; people: number[]; drivers: Driver[] };
 
-/** What is worked out for one month. Kept apart from adjustments so a hand change can always be undone. */
-export function calculateBudget(a: Assumptions, adjustments: Adjustments = {}): Budget {
-  const months = monthsFrom(a.startMonth), defs = budgetLinesOf(a);
-  const out: Record<string, number[]> = Object.fromEntries(defs.map((d) => [d.code, months.map(() => 0)])), people: number[] = [];
+export type DriverSection = "staff" | "rooms" | "food" | "shops" | "streams" | "costs";
+/** How months are put together: added up, averaged, or the figure at the end (people in post). */
+export type DriverKind = "sum" | "avg" | "end";
+/** One assumption, month by month. `closed`: the hotel isn't open that month, so it doesn't apply. */
+export type Driver = { key: string; section: DriverSection; group: string; name: string; unit: "KES" | "%" | ""; kind: DriverKind; values: number[]; byHand: boolean[]; closed: boolean[] };
+
+const COST_NAMES: Record<CostCode, string> = { utilities: "Utilities", maintenance: "Maintenance", marketing: "Marketing", insurance: "Insurance and licences", admin: "Administration" };
+
+/** Every assumption that can differ from month to month. The calculation and the screen both read these. */
+export function driversOf(a: Assumptions): Driver[] {
+  const months = monthsFrom(a.startMonth), at = months.map((m) => monthsBetween(a.openingMonth, m)), out: Driver[] = [];
   const seasonOf = (m: string) => a.season[Number(m.slice(5, 7)) - 1];
-
   // Occupancy follows the season but keeps the yearly average that was entered. Years run from opening.
-  const base = Array.from({ length: 36 }, (_, i) => { const y = a.occupancy[Math.floor(i / 12)]; return (y.from + ((i % 12) * (y.to - y.from)) / 11) / 100; });
+  const base = (i: number) => { const y = a.occupancy[Math.floor(i / 12)]; return y.from + ((i % 12) * (y.to - y.from)) / 11; };
   const seasonal = (value: (i: number) => number, i: number) => {
     const first = Math.floor(i / 12) * 12, year = Array.from({ length: 12 }, (_, k) => first + k);
     const plain = year.reduce((s, k) => s + value(k), 0), shaped = year.reduce((s, k) => s + value(k) * seasonOf(addMonths(a.openingMonth, k)), 0);
     return shaped ? (value(i) * seasonOf(addMonths(a.openingMonth, i)) * plain) / shaped : 0;
   };
+  /** `whenOpen`: applies only from the opening month. */
+  const add = (section: DriverSection, group: string, key: string, name: string, unit: Driver["unit"], kind: DriverKind, whenOpen: boolean, value: (m: string, i: number, year: number) => number) => {
+    const own = a.monthly?.[key] ?? {}, closed = at.map((i) => whenOpen && i < 0);
+    out.push({ key, section, group, name, unit, kind, closed, byHand: months.map((m, n) => !closed[n] && own[m] !== undefined), values: months.map((m, n) => (closed[n] ? 0 : own[m] ?? value(m, at[n], at[n] >= 0 ? Math.floor(at[n] / 12) : 0))) });
+  };
+  const from = (start: string | null, m: string, v: number) => (start && start <= m ? v : 0);
 
-  const roomCount = a.rooms.reduce((s, r) => s + r.count, 0), roomValue = a.rooms.reduce((s, r) => s + r.count * r.rate, 0);
+  for (const p of a.staff) add("staff", "People in post", `staff.${p.id}.count`, p.position, "", "end", false, (m) => from(p.start ?? a.openingMonth, m, p.count));
+  for (const p of a.staff) add("staff", "Monthly salary each", `staff.${p.id}.salary`, p.position, "KES", "avg", false, (_m, _i, y) => p.salary * Math.pow(1 + a.payroll.raise / 100, y));
+  add("staff", "On top of salaries", "payroll.benefits", "Employer contributions", "%", "avg", false, () => a.payroll.benefits);
+  add("staff", "On top of salaries", "payroll.nita", "NITA levy per person", "KES", "avg", false, () => a.payroll.nita);
+
+  add("rooms", "Occupancy", "occupancy", "Rooms occupied", "%", "avg", true, (_m, i) => seasonal(base, i));
+  add("rooms", "Occupancy", "dayUse", "Day-use", "%", "avg", true, (_m, i) => seasonal((k) => a.dayUse[Math.floor(k / 12)], i));
+  for (const r of a.rooms) add("rooms", "Rooms available", `rooms.${r.id}.count`, r.name, "", "end", true, () => r.count);
+  for (const r of a.rooms) add("rooms", "Rate a night", `rooms.${r.id}.rate`, r.name, "KES", "avg", true, () => r.rate);
+  add("rooms", "Rate a night", "dayUseRate", "Day-use rate, % of room rate", "%", "avg", true, () => a.dayUseRate);
+
+  const food = (group: string, k: "restaurant" | "bar" | "movie" | "conference", rows: [string, string, Driver["unit"], DriverKind?][]) => { for (const [f, name, unit, kind] of rows) add("food", group, `${k}.${f}`, name, unit, kind ?? "avg", true, () => (a[k] as Record<string, number>)[f]); };
+  food("Restaurant", "restaurant", [["seats", "Seats", ""], ["sittings", "Sittings a day", ""], ["share", "Seats filled", "%"], ["perNight", "Meals per occupied room-night", ""], ["spend", "Spend per meal", "KES"], ["foodCost", "Food cost, % of sales", "%"]]);
+  food("Bar", "bar", [["patrons", "Customers a day", ""], ["spend", "Spend each", "KES"], ["markup", "Markup on cost", "%"]]);
+  food("Movie room", "movie", [["seatsSold", "Seats sold per show", ""], ["shows", "Shows per weekend day", ""], ["price", "Ticket price", "KES"]]);
+  food("Conference", "conference", [["events", "Events", "", "sum"], ["delegates", "Guests per event", ""], ["minimum", "Minimum guests charged", ""], ["rate", "Rate per guest", "KES"]]);
+
+  // Rent and the other streams count from their own start month, before or after the hotel opens.
+  for (const x of a.shops) add("shops", "Rent", `shops.${x.id}.rent`, x.name, "KES", "sum", false, (m) => from(x.start, m, x.rent));
+  for (const x of a.streams) add("streams", "Units sold", `streams.${x.id}.volume`, x.name, "", "sum", false, (m) => from(x.start, m, x.volume ?? 0));
+  for (const x of a.streams) add("streams", "Price per unit", `streams.${x.id}.price`, x.name, "KES", "avg", false, () => x.price ?? 0);
+  for (const x of a.streams) add("streams", "Direct cost, % of sales", `streams.${x.id}.costPct`, x.name, "%", "avg", false, () => x.costPct);
+
+  for (const c of COST_CODES) add("costs", "Running costs", `costs.${c}`, COST_NAMES[c], "KES", "sum", false, (_m, i, y) => (i >= 0 ? a.costs[c].annual[y] / 12 : a.costs[c].before));
+  add("costs", "Booking commission", "commission.rate", "Commission", "%", "avg", true, () => a.commission.rate);
+  add("costs", "Booking commission", "commission.share", "Rooms booked through agents", "%", "avg", true, () => a.commission.share);
+  return out;
+}
+
+/** Months counted for a chosen month `i`: the month, its budget year so far, and the whole budget year. */
+export const yearStart = (i: number) => Math.floor(i / 12) * 12;
+export type Period = { month: number; ytd: number; year: number };
+const over = (i: number, f: (a: number, z: number) => number): Period => ({ month: f(i, i + 1), ytd: f(yearStart(i), i + 1), year: f(yearStart(i), yearStart(i) + 12) });
+export const periodSum = (v: number[], i: number): Period => over(i, (a, z) => v.slice(a, z).reduce((s, x) => s + x, 0));
+export const periodOf = (d: Driver, i: number): Period => (d.kind === "sum" ? periodSum(d.values, i) : over(i, (a, z) => {
+  if (d.kind === "end") return d.values[z - 1];
+  const v = d.values.slice(a, z).filter((_, k) => !d.closed[a + k]);
+  return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0;
+}));
+
+/** Only monthly values for assumptions and months the budget still has are kept. */
+export function tidyMonthly(a: Assumptions): Assumptions {
+  if (!a.monthly) return a;
+  const keys = new Set(driversOf(a).map((d) => d.key)), months = new Set(monthsFrom(a.startMonth)), monthly: Monthly = {};
+  for (const [k, by] of Object.entries(a.monthly)) if (keys.has(k)) { const kept = Object.fromEntries(Object.entries(by).filter(([m]) => months.has(m))); if (Object.keys(kept).length) monthly[k] = kept; }
+  return { ...a, monthly };
+}
+
+/** Assumptions to monthly lines. Kept apart from adjustments so a hand change can always be undone. */
+export function calculateBudget(a: Assumptions, adjustments: Adjustments = {}): Budget {
+  const months = monthsFrom(a.startMonth), defs = budgetLinesOf(a), drivers = driversOf(a), by = new Map(drivers.map((d) => [d.key, d.values]));
+  const out: Record<string, number[]> = Object.fromEntries(defs.map((d) => [d.code, months.map(() => 0)])), people: number[] = [];
   const monthlyRate = a.loan.rate / 1200, loanMonths = Math.round(a.loan.years * 12);
   const payment = !a.loan.amount ? 0 : monthlyRate ? (a.loan.amount * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -loanMonths)) : a.loan.amount / loanMonths;
   let owed = a.loan.amount;
 
   months.forEach((m, n) => {
-    const i = monthsBetween(a.openingMonth, m), open = i >= 0, y = open ? Math.floor(i / 12) : 0, days = daysIn(m), set = (code: string, v: number) => { out[code][n] = v; };
-    if (open) {
-      const occupied = seasonal((k) => base[k], i), dayUse = seasonal((k) => a.dayUse[Math.floor(k / 12)] / 100, i);
+    const i = monthsBetween(a.openingMonth, m), days = daysIn(m), set = (code: string, v: number) => { out[code][n] = v; }, g = (key: string) => by.get(key)![n];
+    if (i >= 0) {
+      const roomCount = a.rooms.reduce((s, r) => s + g(`rooms.${r.id}.count`), 0), roomValue = a.rooms.reduce((s, r) => s + g(`rooms.${r.id}.count`) * g(`rooms.${r.id}.rate`), 0), occupied = g("occupancy") / 100;
       set("rooms", occupied * days * roomValue);
-      set("day_use", dayUse * days * roomValue * (a.dayUseRate / 100));
-      const r = a.restaurant, food = (r.seats * r.sittings * (r.share / 100) * days + r.perNight * occupied * roomCount * days) * r.spend;
-      set("restaurant", food); set("food_cost", food * (r.foodCost / 100));
-      const bar = a.bar.patrons * days * a.bar.spend;
-      set("bar", bar); set("bar_cost", bar / (1 + a.bar.markup / 100));
-      set("movie", a.movie.seatsSold * weekendDays(m) * a.movie.shows * a.movie.price);
-      set("conference", Math.max(a.conference.minimum, Math.ceil(a.conference.delegates)) * a.conference.events * a.conference.rate);
+      set("day_use", (g("dayUse") / 100) * days * roomValue * (g("dayUseRate") / 100));
+      const food = (g("restaurant.seats") * g("restaurant.sittings") * (g("restaurant.share") / 100) * days + g("restaurant.perNight") * occupied * roomCount * days) * g("restaurant.spend");
+      set("restaurant", food); set("food_cost", food * (g("restaurant.foodCost") / 100));
+      const bar = g("bar.patrons") * days * g("bar.spend");
+      set("bar", bar); set("bar_cost", bar / (1 + g("bar.markup") / 100));
+      set("movie", g("movie.seatsSold") * weekendDays(m) * g("movie.shows") * g("movie.price"));
+      set("conference", Math.max(g("conference.minimum"), Math.ceil(g("conference.delegates"))) * g("conference.events") * g("conference.rate"));
       set("depreciation", a.assets.reduce((s, x) => s + (i < Math.round(x.years * 12) ? x.cost / x.years / 12 : 0), 0));
       if (i < loanMonths && owed > 0) { const interest = owed * monthlyRate, principal = Math.min(owed, payment - interest); owed -= principal; set("interest", interest); set("principal", principal); }
     }
-    // Rent and the other streams count from their own start month, before or after the hotel opens.
-    set("shop_rent", a.shops.reduce((s, x) => s + (x.start && x.start <= m ? x.rent : 0), 0));
+    set("shop_rent", a.shops.reduce((s, x) => s + g(`shops.${x.id}.rent`), 0));
     let direct = 0;
-    for (const s of a.streams) if (s.start && s.start <= m && s.price && s.volume) { const v = s.price * s.volume; set(`s_${s.id}`, v); direct += v * (s.costPct / 100); }
+    for (const s of a.streams) { const v = g(`streams.${s.id}.price`) * g(`streams.${s.id}.volume`); set(`s_${s.id}`, v); direct += v * (g(`streams.${s.id}.costPct`) / 100); }
     set("other_direct", direct);
 
     let pay = 0, heads = 0;
-    for (const p of a.staff) if ((p.start ?? a.openingMonth) <= m) { pay += p.count * p.salary; heads += p.count; }
+    for (const p of a.staff) { const c = g(`staff.${p.id}.count`); pay += c * g(`staff.${p.id}.salary`); heads += c; }
     people.push(heads);
-    set("payroll", pay * Math.pow(1 + a.payroll.raise / 100, y) * (1 + a.payroll.benefits / 100) + heads * a.payroll.nita);
-    for (const c of COST_CODES) set(c, open ? a.costs[c].annual[y] / 12 : a.costs[c].before);
-    out.marketing[n] += (out.rooms[n] + out.day_use[n]) * (a.commission.rate / 100) * (a.commission.share / 100);
+    set("payroll", pay * (1 + g("payroll.benefits") / 100) + heads * g("payroll.nita"));
+    for (const c of COST_CODES) set(c, g(`costs.${c}`));
+    out.marketing[n] += (out.rooms[n] + out.day_use[n]) * (g("commission.rate") / 100) * (g("commission.share") / 100);
   });
 
   const lines = defs.map((d): BudgetLineRow => {
     const hand = adjustments[d.code] ?? {}, calculated = out[d.code].map((v) => Math.round(v * 100) / 100);
     return { ...d, calculated, amounts: calculated.map((v, i) => hand[months[i]] ?? v), byHand: months.map((m) => hand[m] !== undefined) };
   });
-  return { months, lines, totals: totalsOf(lines, months.length), people };
+  return { months, lines, totals: totalsOf(lines, months.length), people, drivers };
 }
 
 export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number): Totals[] {

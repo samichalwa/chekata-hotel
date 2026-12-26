@@ -8,7 +8,7 @@ interface StatCardProps {
   label: string;
   value: string;
   icon: LucideIcon;
-  hint?: string;
+  hint?: React.ReactNode;
   accent?: "primary" | "success" | "warning" | "muted";
   testId?: string;
 }

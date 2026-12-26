@@ -1,12 +1,12 @@
 import { Fragment, useState } from "react";
-import type { Adjustments, Budget, BudgetLineRow, Group } from "@shared/budget-model";
+import { periodSum, yearStart, type Adjustments, type Budget, type BudgetLineRow, type Group } from "@shared/budget-model";
 import { monthName, NumberField, plainAmount } from "@/components/budget-fields";
+import { ViewPicker } from "@/components/budget-monthly";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 type Total = keyof Budget["totals"][number];
@@ -18,26 +18,24 @@ const PARTS: { group: Group; title: string; totals: [Total, string][] }[] = [
   { group: "cash", title: "Cash", totals: [["cash", "Cash after loan payments"]] },
 ];
 
-export function BudgetTable({ budget, editable, adjustments, onChange }: { budget: Budget; editable: boolean; adjustments: Adjustments; onChange: (a: Adjustments) => void }) {
-  const [shown, setShown] = useState("0"), [cell, setCell] = useState<null | { line: BudgetLineRow; i: number }>(null);
-  const years = [0, 1, 2].map((y) => ({ a: y * 12, z: y * 12 + 12, name: `${monthName(budget.months[y * 12])} – ${monthName(budget.months[y * 12 + 11])}` })), all = shown === "all", at = all ? null : years[Number(shown)];
-  const sum = (v: number[], a: number, z: number) => v.slice(a, z).reduce((s, x) => s + x, 0);
-  const heads = at ? [...budget.months.slice(at.a, at.z).map(monthName), "Total"] : [...years.map((y) => y.name), "36 months"];
-  const values = (v: number[]) => (at ? [...v.slice(at.a, at.z), sum(v, at.a, at.z)] : [...years.map((y) => sum(v, y.a, y.z)), sum(v, 0, 36)]);
+export function BudgetTable({ budget, at, editable, adjustments, onChange }: { budget: Budget; at: number; editable: boolean; adjustments: Adjustments; onChange: (a: Adjustments) => void }) {
+  const [view, setView] = useState("period"), [cell, setCell] = useState<null | { line: BudgetLineRow; i: number }>(null);
+  const start = yearStart(at), months = budget.months.slice(start, start + 12), all = view === "all";
+  const heads = view === "period" ? [monthName(budget.months[at]), "YTD", "Full year"] : all ? [...[0, 12, 24].map((y) => `${monthName(budget.months[y])} – ${monthName(budget.months[y + 11])}`), "36 months"] : [...months.map(monthName), "Full year"];
+  const values = (v: number[]) => { const p = periodSum(v, at); return view === "period" ? [p.month, p.ytd, p.year] : all ? [...[0, 12, 24].map((y) => periodSum(v, y).year), v.reduce((s, x) => s + x, 0)] : [...v.slice(start, start + 12), p.year]; };
+  /** The month a column stands for, or -1 for a column of totals. */
+  const monthAt = (k: number) => (view === "period" ? (k ? -1 : at) : !all && k < 12 ? start + k : -1);
   const first = "sticky left-0 z-10 bg-card px-3 py-2 text-left", number = "px-3 py-2 text-right tabular-nums whitespace-nowrap";
   const hasHand = budget.lines.some((l) => l.byHand.some(Boolean));
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-card-border p-3">
-        <Select value={shown} onValueChange={setShown}>
-          <SelectTrigger className="w-full sm:w-64" aria-label="Months shown" data-testid="select-budget-year"><SelectValue /></SelectTrigger>
-          <SelectContent>{years.map((y, i) => <SelectItem key={i} value={String(i)}>{y.name}</SelectItem>)}<SelectItem value="all">All 36 months, by year</SelectItem></SelectContent>
-        </Select>
+        <ViewPicker all value={view} onChange={setView} testId="select-budget-view" />
         <span className="text-xs text-muted-foreground">KES.{editable && !all ? " Select an amount to set it by hand." : ""}{hasHand ? " Highlighted amounts were set by hand." : ""}</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-sm" data-testid="table-budget">
-          <thead><tr className="text-xs text-muted-foreground"><th className={cn(first, "min-w-36 max-w-36 border-b border-border font-medium sm:min-w-56 sm:max-w-none")}>Line</th>{heads.map((h, i) => <th key={i} className={cn(number, "border-b border-border font-medium")}>{h}</th>)}</tr></thead>
+          <thead><tr className="text-xs text-muted-foreground"><th className={cn(first, "min-w-36 max-w-36 border-b border-border font-medium sm:min-w-56 sm:max-w-none")}>Line</th>{heads.map((h, i) => <th key={i} className={cn(number, "border-b border-border font-medium", view === "months" && monthAt(i) === at && "text-foreground")}>{h}</th>)}</tr></thead>
           <tbody>
             {PARTS.map((p) => (
               <Fragment key={p.group}>
@@ -46,7 +44,7 @@ export function BudgetTable({ budget, editable, adjustments, onChange }: { budge
                   <tr key={l.code} data-testid={`row-budget-${l.code}`}>
                     <th scope="row" className={cn(first, "font-normal")}>{l.name}</th>
                     {values(l.amounts).map((v, k) => {
-                      const i = at && k < 12 ? at.a + k : -1, hand = i >= 0 ? l.byHand[i] : false;
+                      const i = monthAt(k), hand = i >= 0 ? l.byHand[i] : false;
                       return i >= 0 && editable ? (
                         <td key={k} className="p-0"><button type="button" onClick={() => setCell({ line: l, i })} aria-label={`${l.name}, ${monthName(budget.months[i])}: ${plainAmount(v)}${hand ? ", set by hand" : ""}`} className={cn(number, "w-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", hand && "bg-accent font-medium")} data-testid={`cell-${l.code}-${budget.months[i]}`}>{plainAmount(v)}</button></td>
                       ) : <td key={k} className={cn(number, hand && "bg-accent font-medium", k === heads.length - 1 && "font-medium")}>{plainAmount(v)}</td>;

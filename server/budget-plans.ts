@@ -2,13 +2,14 @@
 import ExcelJS from "exceljs";
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
-import type { ActualRow, BudgetActuals, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
+import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
+import type { ActualRow, BudgetActuals, BudgetFileCheck, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
 import { requireCanApproveBudget, requireCanEditBudget, requireModule } from "./auth";
 import { getCurrentEnvironment } from "./db-context";
 import { sql } from "./storage";
 import { ShopError, r2, who, wrap } from "./shop";
 import { sendWorkbook } from "./area-reports";
+import { budgetFile, readBudgetFile } from "./budget-file";
 import { addTitleBlock, styleHeaderRow, styleTotalsRow } from "./reports-excel";
 
 /** Where budget planning may be used. Add "live" to release it there. The screen reads `planning` from the sign-in environment in client/src/pages/budgeting.tsx. */
@@ -192,6 +193,17 @@ export function budgetWorkbook(p: BudgetPlan, b: Budget): ExcelJS.Workbook {
   as.eachRow((r, n) => { if (n > 3) r.eachCell((c, i) => { if (i > 1) { c.alignment = { horizontal: "right" }; if (typeof c.value === "number") c.numFmt = "#,##0.##"; } }); });
   // "#,##0.##" leaves a bare point after whole numbers.
   as.eachRow((r) => r.eachCell((c) => { if (typeof c.value === "number") c.numFmt = Number.isInteger(c.value) ? "#,##0" : "#,##0.00"; }));
+
+  const mo = wb.addWorksheet("Monthly assumptions", { views: [{ state: "frozen", xSplit: 1, ySplit: 4 }], pageSetup: page });
+  addTitleBlock(mo, "The Chekata", title, undefined, undefined, "H"); mo.getCell("A2").value = "Assumptions month by month. Shaded values were set for that month. A dash means the hotel isn't open yet.";
+  styleHeaderRow(mo.addRow(["Assumption", ...b.months.map(monthName)]));
+  let head = "";
+  for (const d of b.drivers) {
+    if (head !== `${d.section} ${d.group}`) { head = `${d.section} ${d.group}`; mo.addRow([d.group]).font = { bold: true }; }
+    const r = mo.addRow([d.unit && !d.name.includes("%") ? `${d.name} (${d.unit})` : d.name, ...d.values.map((v, i) => (d.closed[i] ? "–" : r2(v)))]);
+    r.eachCell((c, i) => { if (i < 2) return; c.alignment = { horizontal: "right" }; if (typeof c.value === "number") c.numFmt = Number.isInteger(c.value) ? "#,##0" : "#,##0.00"; if (d.byHand[i - 2]) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF2CC" } }; });
+  }
+  mo.getColumn(1).width = 44; for (let c = 2; c <= last + 1; c++) mo.getColumn(c).width = 11;
   return wb;
 }
 
@@ -212,7 +224,7 @@ export function registerBudgetPlanRoutes(app: Express) {
   }));
   app.get("/api/budget-plans/:id", view, run(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
   app.patch("/api/budget-plans/:id", view, requireCanEditBudget, run(async (req, res) => {
-    const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments);
+    const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments); b.assumptions = tidyMonthly(b.assumptions);
     await sql.begin(async (tx: any) => {
       const r = await find(String(req.params.id), tx, true);
       if (r.status !== "draft") fail("An approved budget can't be changed. Revise it to make a new draft.", 409);
@@ -250,6 +262,27 @@ export function registerBudgetPlanRoutes(app: Express) {
   app.get("/api/budget-plans/:id/excel", view, run(async (req, res) => {
     const p = plan(await find(String(req.params.id)));
     await sendWorkbook(res, budgetWorkbook(p, calculateBudget(p.assumptions, p.adjustments)), (/budget/i.test(p.name) ? p.name : `Budget ${p.name}`).replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, ""), { start: 0, end: 0 });
+  }));
+  // The file to fill in, holding a budget's figures or, without `from`, the starting ones.
+  app.get("/api/budget-file", view, run(async (req, res) => {
+    const p = req.query.from ? plan(await find(String(req.query.from))) : null;
+    await sendWorkbook(res, budgetFile(p ? `${p.name} – new`.slice(0, 80) : "New budget", p?.assumptions ?? startingAssumptions(), p?.adjustments ?? {}), "Budget-File", { start: 0, end: 0 } as any);
+  }));
+  // Reads a filled-in file. With `create` it becomes a new draft; without, only the check is returned.
+  app.post("/api/budget-file", view, requireCanEditBudget, run(async (req, res) => {
+    const data = String(req.body?.dataBase64 ?? ""), buf = Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
+    if (!buf.length) fail("Choose a file to upload.");
+    if (buf.length > 5 * 1024 * 1024) fail("The file is larger than 5 MB.");
+    const f = await readBudgetFile(buf), a = f.assumptions;
+    if (!a) { res.json({ name: f.name, problems: f.problems } satisfies BudgetFileCheck); return; }
+    if (req.body?.create !== true) {
+      const b = calculateBudget(a, f.adjustments), year = (k: "income" | "ebitda" | "profit" | "cash") => r2(b.totals.slice(0, 12).reduce((s, t) => s + t[k], 0)), cells = (x: Record<string, object>) => Object.values(x).reduce((s, by) => s + Object.keys(by).length, 0);
+      res.json({ name: f.name, problems: [], preview: { startMonth: a.startMonth, openingMonth: a.openingMonth, income: year("income"), ebitda: year("ebitda"), profit: year("profit"), cash: year("cash"), people: b.people[11], monthly: cells(a.monthly ?? {}), byHand: cells(f.adjustments) } } satisfies BudgetFileCheck); return;
+    }
+    const name = read(newPlan, { name: req.body?.name }).name, by = who(req), now = Date.now();
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, created_by, created_at, updated_by, updated_at)
+      VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-actuals", view, run(async (req: Request, res) => {
     const { from, to } = req.query as Record<string, string>;
