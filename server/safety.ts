@@ -13,7 +13,7 @@ export function registerRecordNumbers(app: Express) {
   });
 }
 
-const TECHNICAL = /^Failed query|invalid input syntax|out of range for type|violates [\w-]+( [\w-]+)? constraint|duplicate key value|column .* does not exist|relation .* does not exist|syntax error at|Cannot read propert|is not (a function|iterable|defined)|Invalid time value|No values to set|ECONNREFUSED|ENOENT/i;
+const TECHNICAL = /^Failed query|invalid input syntax|out of range for type|violates [\w-]+( [\w-]+)? constraint|duplicate key value|column .* does not exist|relation .* does not exist|syntax error at|Cannot read propert|is not (a function|iterable|defined)|Invalid time value|ECONNREFUSED|ENOENT/i;
 const PLAIN = "Something went wrong. Please try again.";
 
 const MISSING = "Some details are missing or not valid. Check the form and try again.";
@@ -41,7 +41,8 @@ export function plainErrors(req: Request, res: Response, next: NextFunction) {
       const said = typeof body.error === "string" ? body.error : typeof body.message === "string" ? body.message : null;
       if (said !== null) {
         let shown = formProblem(said) ?? said;
-        if (TECHNICAL.test(said)) { console.error(`${req.method} ${req.path} ${res.statusCode}:`, said.slice(0, 500)); shown = /duplicate key value/.test(said) ? "That already exists." : PLAIN; }
+        if (said === "No values to set") { res.status(400); shown = "There is nothing to change."; }
+        else if (TECHNICAL.test(said)) { console.error(`${req.method} ${req.path} ${res.statusCode}:`, said.slice(0, 500)); shown = /duplicate key value/.test(said) ? "That already exists." : PLAIN; }
         body = { ...body, error: shown, message: shown };
       }
     }
