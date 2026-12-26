@@ -13,7 +13,7 @@ export async function rentIncome(from?: string, to?: string): Promise<{ amount: 
   const b = to ? Date.parse(`${nextDay(to)}T00:00:00+03:00`) : null;
   const [[own], payments] = await Promise.all([
     sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count FROM rent_invoice_payments
-      WHERE TRUE ${a !== null ? sql`AND paid_at >= ${a}` : sql``} ${b !== null ? sql`AND paid_at < ${b}` : sql``}`,
+      WHERE reversed_at IS NULL ${a !== null ? sql`AND paid_at >= ${a}` : sql``} ${b !== null ? sql`AND paid_at < ${b}` : sql``}`,
     sql`SELECT amount, allocation_json FROM shpms_payments WHERE status = 'posted'
       ${from ? sql`AND paid_on >= ${from}` : sql``} ${to ? sql`AND paid_on <= ${to}` : sql``}`,
   ]) as any[][];

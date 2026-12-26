@@ -9,6 +9,8 @@
 //   S-<national ID> password = last name          staff (active staff record)
 //   V-<voucher>     password = phone (9 digits)   anyone else, with a voucher sold in CHAIMS
 // Last names are compared lower-case with only the letters kept, so "O'Neil" = "oneil".
+import { openEntriesFor, reverseMoney, saleCancelled } from "./reversals";
+import { oneAtATime } from "./guards";
 import type { Express, Request, Response } from "express";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sql, storage } from "./storage";
@@ -349,10 +351,20 @@ export function registerWifiRoutes(app: Express) {
     try {
       const reason = String(req.body?.reason ?? "").trim();
       if (reason.length < 3) throw new WifiError("Give a reason for cancelling.");
-      const [v] = await sql`UPDATE wifi_vouchers SET status = 'cancelled', cancelled_by = ${who(req)}, cancelled_at = ${Date.now()}, cancel_reason = ${reason}
-        WHERE id = ${Number(req.params.id)} AND status = 'active' RETURNING *` as any[];
-      if (!v) throw new WifiError("That voucher is already cancelled.", 409);
+      const v = await oneAtATime(async () => {
+        const [cur] = await sql`SELECT * FROM wifi_vouchers WHERE id = ${Number(req.params.id)}` as any[];
+        if (!cur || cur.status !== "active") throw new WifiError("That voucher is already cancelled.", 409);
+        const docs = cur.document_id ? [Number(cur.document_id)] : [], entries = await openEntriesFor(docs);
+        const free = req.body?.freeReference === true && !!cur.payment_reference;
+        await sql.begin(async (tx: any) => {
+          await tx`UPDATE wifi_vouchers SET status = 'cancelled', cancelled_by = ${who(req)}, cancelled_at = ${Date.now()}, cancel_reason = ${reason},
+            void_reference = ${free ? cur.payment_reference : null}, payment_reference = ${free ? null : cur.payment_reference} WHERE id = ${cur.id}`;
+          await reverseMoney(tx, docs, entries, who(req), reason, `Wi-Fi voucher ${cur.code} cancelled`);
+        });
+        return cur;
+      });
       await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)}, online = 0 WHERE subject_key = ${`V:${v.id}`} AND ended_at IS NULL`;
+      void saleCancelled("wifi", `Wi-Fi voucher ${v.code}`, Number(v.amount) || 0, who(req), reason, "/wifi");
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
   });

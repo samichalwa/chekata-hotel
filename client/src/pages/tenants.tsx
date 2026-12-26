@@ -6,7 +6,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, Store, Users, FileSignature, Receipt, Ban, Send, CircleDollarSign } from "lucide-react";
+import { ReverseDialog } from "@/components/reverse-dialog";
+import { may, useCurrentUser } from "@/hooks/use-auth";
+import { History, Plus, Pencil, Trash2, Store, Users, FileSignature, Receipt, Ban, Send, CircleDollarSign } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,7 +29,7 @@ import { fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { ShpmsTab } from "./shpms-link";
 import type { JSX } from "react";
 import { ReaderSheet } from "@/pages/meter-readings";
-import type { Shop, Tenant, TenancyLease, RentInvoice, ChartOfAccount, BankAccount } from "@shared/schema";
+import type { RentInvoicePayment, Shop, Tenant, TenancyLease, RentInvoice, ChartOfAccount, BankAccount } from "@shared/schema";
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -736,6 +738,38 @@ function ViewInvoicePdfButton({ invoiceId }: { invoiceId: number }) {
   );
 }
 
+/** Payments recorded on an invoice, with Reverse for one entered in error. */
+function PaymentsDialog({ invoice, trigger }: { invoice: RentInvoice; trigger: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [rev, setRev] = useState<RentInvoicePayment | null>(null);
+  const { data: user } = useCurrentUser();
+  const { data: rows = [], isLoading } = useQuery<RentInvoicePayment[]>({ queryKey: [`/api/rent-invoices/${invoice.id}/payments`], enabled: open });
+  return (
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Payments on {invoice.invoiceNumber}</DialogTitle></DialogHeader>
+          {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : rows.length === 0 ? <p className="text-sm text-muted-foreground">{invoice.shpmsInvoiceId ? "Payments on this invoice are recorded in Seanes Homes." : "No payments yet."}</p> : (
+            <ul className="divide-y divide-border">
+              {rows.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 text-sm" data-testid={`row-rent-payment-${p.id}`}>
+                  <div className="min-w-0"><p className={`font-medium tabular-nums ${p.reversedAt ? "text-muted-foreground line-through" : ""}`}>{formatKES(p.amount)}</p>
+                    <p className="text-xs text-muted-foreground">{new Date(p.paidAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" })} · {(p.paymentMethod === "mpesa" ? "M-Pesa" : titleCase(p.paymentMethod ?? "payment"))}{p.paymentReference || p.voidReference ? ` · ${p.paymentReference ?? p.voidReference}` : ""} · {p.recordedBy}</p>
+                    {p.reversedAt && <p className="text-xs text-destructive">Reversed by {p.reversedBy}: {p.reverseReason}</p>}</div>
+                  {!p.reversedAt && !invoice.shpmsInvoiceId && may(user, "TEN012") && <Button size="sm" variant="outline" onClick={() => setRev(p)} data-testid={`button-reverse-rent-payment-${p.id}`}>Reverse</Button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
+      {rev && <ReverseDialog title={`Reverse ${formatKES(rev.amount)}?`} description={`The invoice is owed again, and the receipt and Finance entry are reversed.${rev.paymentReference ? ` ${rev.paymentReference} can then be used on the right invoice.` : ""}`}
+        endpoint={`/api/rent-invoices/${invoice.id}/payments/${rev.id}/reverse`} invalidate={["/api/rent-invoices", `/api/rent-invoices/${invoice.id}/payments`, "/api/shpms/payments", "/api/tenants/overview"]} done="Payment reversed" confirm="Reverse payment" onClose={() => setRev(null)} />}
+    </>
+  );
+}
+
 function RentInvoicesTab() {
   const { toast } = useToast();
   const { data: invoices = [], isLoading } = useQuery<RentInvoice[]>({ queryKey: ["/api/rent-invoices"] });
@@ -802,6 +836,7 @@ function RentInvoicesTab() {
                           {inv.status !== "paid" && inv.status !== "cancelled" && (
                             <RecordPaymentDialog invoice={inv} trigger={<Button size="icon" variant="ghost" title="Record payment" data-testid={`button-pay-invoice-${inv.id}`}><CircleDollarSign className="h-4 w-4" /></Button>} />
                           )}
+                          {inv.amountPaid > 0 && !inv.shpmsInvoiceId && <PaymentsDialog invoice={inv} trigger={<Button size="icon" variant="ghost" title="Payments" data-testid={`button-invoice-payments-${inv.id}`}><History className="h-4 w-4" /></Button>} />}
                           <ViewInvoicePdfButton invoiceId={inv.id} />
                           {!inv.shpmsInvoiceId && inv.status !== "paid" && <Button size="icon" variant="ghost" title="Resend invoice email" onClick={() => resend.mutate(inv.id)} data-testid={`button-resend-invoice-${inv.id}`}><Send className="h-4 w-4" /></Button>}
                           {inv.status !== "cancelled" && !inv.shpmsInvoiceId && (

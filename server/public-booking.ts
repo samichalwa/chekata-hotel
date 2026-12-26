@@ -17,6 +17,8 @@ import { issueOrderReceipt } from "./order-receipt";
 import { randomBytes } from "crypto";
 import { customerBill, customerByNo, customerByToken, ensureCustomerToken, getCustomer, hasPendingCustomerPayment, applyCustomerPayment, timeLabel } from "./pos";
 import type { PosCustomer } from "@shared/schema";
+import { billDue, holdDeposit, settleDeposit } from "./guest-deposits";
+import { officeAlert } from "./director";
 import { firstName } from "@shared/names";
 import { oneAtATime } from "./guards";
 import { runWithEnvironment } from "./db-context";
@@ -231,19 +233,19 @@ const outletName = (o: string) => (o === "bar" ? "Bar" : "Restaurant");
 async function publicCustomerList(list: PosCustomer[]) {
   const bills = [];
   for (const c of list) {
-    const b = await customerBill(c);
-    if (!(b.balance > 0)) continue;
+    const b = await customerBill(c), owed = await billDue(c, b.balance);
+    if (!(owed.due > 0)) continue;
     const items = b.orders.flatMap((o) => o.items);
     const summary = items.slice(0, 3).map((i) => `${i.itemName} × ${i.quantity}`).join(", ") + (items.length > 3 ? ` +${items.length - 3} more` : "");
     const outlets = Array.from(new Set(b.orders.filter((o) => o.net > 0).map((o) => outletName(o.outlet))));
-    bills.push({ token: await ensureCustomerToken(c), ref: c.customerNo, outletName: outlets.join(" & ") || "Bar & Restaurant", total: b.balance,
+    bills.push({ token: await ensureCustomerToken(c), ref: c.customerNo, outletName: outlets.join(" & ") || "Bar & Restaurant", total: owed.due,
       orderDate: new Date(c.createdAt + 3 * 3600_000).toISOString().slice(0, 10), createdAt: c.createdAt, pending: await hasPendingCustomerPayment(c),
       label: String(c.name ?? "").trim().split(/\s+/)[0] || null, itemsSummary: summary });
   }
   return bills;
 }
 async function publicCustomerBill(c: PosCustomer) {
-  const b = await customerBill(c);
+  const b = await customerBill(c), owed = await billDue(c, b.balance);
   const pendingRows = await sql`SELECT mpesa_code, amount FROM online_payments WHERE kind = 'bill' AND target_ref = ${c.customerNo} AND status = 'pending' ORDER BY created_at DESC LIMIT 1` as any[];
   const shown = b.orders.filter((o) => o.net > 0);
   const outlets = Array.from(new Set(shown.map((o) => outletName(o.outlet))));
@@ -251,7 +253,7 @@ async function publicCustomerBill(c: PosCustomer) {
     ref: c.customerNo, outlet: "both", outletName: outlets.join(" & ") || "Bar & Restaurant", reference: c.tableName,
     orderDate: new Date(c.createdAt + 3 * 3600_000).toISOString().slice(0, 10),
     status: c.status === "open" ? "open" : c.status === "settled" ? "paid" : "closed",
-    total: b.balance, billTotal: b.total, paid: b.paid,
+    total: owed.due, billTotal: b.total, paid: b.paid, deposit: owed.deposit,
     items: shown.flatMap((o) => o.items.map((i) => ({ name: i.itemName, quantity: i.quantity, subtotal: i.subtotal }))),
     orders: shown.map((o) => ({ orderNo: o.orderNo, outletName: outletName(o.outlet), time: timeLabel(o.orderedAt ?? o.createdAt), servedBy: o.servedByName, total: o.net,
       items: o.items.map((i) => ({ name: i.itemName, quantity: i.quantity, subtotal: i.subtotal })) })),
@@ -340,14 +342,14 @@ export function registerPublicBookingRoutes(app: Express) {
       if (cust) {
         if (cust.status === "settled") return res.status(409).json({ error: "This bill has already been paid. Thank you." });
         if (cust.status !== "open") return res.status(409).json({ error: "This bill is closed. Please ask our staff." });
-        const bill = await customerBill(cust);
-        if (!(bill.balance > 0)) return res.status(409).json({ error: "This bill has nothing to pay right now. Please ask our staff." });
+        const bill = await billDue(cust);
+        if (!(bill.due > 0)) return res.status(409).json({ error: "This bill has nothing to pay right now. Please ask our staff." });
         if (await hasPendingCustomerPayment(cust)) return res.status(409).json({ error: "A payment for this bill is already waiting for our staff to confirm." });
         const guestName = str(b.guestName, 80) || cust.name || "";
         const guestPhone = cleanPhone(b.guestPhone);
         if (guestName.length < 2) return res.status(400).json({ error: "Enter your name." });
         if (!PHONE_RE.test(guestPhone)) return res.status(400).json({ error: "Enter a valid Kenyan mobile number, e.g. 0712 345 678." });
-        const c = await checkMpesa(b.mpesaMessage, bill.balance);
+        const c = await checkMpesa(b.mpesaMessage, bill.due);
         if (!c.ok) return res.status(400).json({ error: c.error });
         lockedCode = c.code;
         inFlight.add(lockedCode);
@@ -802,7 +804,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const billCustomer = p.kind === "bill" ? await customerByNo(p.targetRef) : undefined;
       if (billCustomer) {
         if (billCustomer.status !== "open") return res.status(409).json({ error: "This bill is already closed. Reject the payment instead and refund the guest if needed." });
-        const bal = (await customerBill(billCustomer)).balance;
+        const bal = (await billDue(billCustomer)).due;
         if (p.amount + 0.5 < bal) return res.status(409).json({ error: `The bill is now ${kes(bal)} but the guest paid ${kes(p.amount)}. Collect the balance in Bar & Restaurant, or reject this payment.` });
       } else if (p.kind === "bill") {
         billOrder = (await storage.getOrder(Number(p.targetRef.replace(/^ORD-/, "")))) ?? null;
@@ -822,6 +824,8 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       }
       const s = await storage.getSettings();
       let docResult: any = null;
+      // Whatever was paid above the amount due is held for the guest, never lost.
+      const keepExtra = async (extra: number) => { if (extra > 0.5) await holdDeposit({ guestName: p.guestName, phone: p.guestPhone, email: p.guestEmail, source: "overpaid", sourceRef: p.targetRef, about: p.summary || p.targetRef || p.kind, amount: extra, method: "mpesa", reference: p.mpesaCode, by: who }); };
       if (p.kind === "movie") {
         const seats = (await storage.listMovieSeatBookings()).filter((b) => b.bookingRef === p.targetRef && b.status !== "cancelled");
         let remaining = p.amount;
@@ -840,11 +844,14 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
             totalAmount: total, amountPaid: paid, balance: total - paid, paymentMethod: "mpesa", paymentReference: p.mpesaCode,
           });
           docResult = { status: doc.status, id: doc.id, publicToken: doc.publicToken };
+          await keepExtra(p.amount - paid);
         }
         void sendSms({ source: "Online booking", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your Movie Room booking ${p.targetRef} is CONFIRMED: ${p.summary}. M-Pesa ${p.mpesaCode} received. Enjoy the show! - ${s.hotelName}` }).catch(() => {});
       } else if (p.kind === "bill" && billCustomer) {
+        await settleDeposit(billCustomer, who);
         const r = await applyCustomerPayment(billCustomer, { amount: p.amount, method: "mpesa", reference: p.mpesaCode, by: who, note: `Paid online — M-Pesa ${p.mpesaCode} verified by ${who}` });
         docResult = r.receipts[0] ?? null;
+        await keepExtra(p.amount - r.paid);
         void sendSms({ source: "Online payment", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your payment for ${p.summary} is CONFIRMED. M-Pesa ${p.mpesaCode} received. Thank you! - ${s.hotelName}` }).catch(() => {});
       } else if (p.kind === "bill" && billOrder) {
         const updated = await storage.updateOrder(billOrder.id, {
@@ -853,6 +860,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
           notes: [billOrder.notes, `Paid online — M-Pesa ${p.mpesaCode} verified by ${who}`].filter(Boolean).join(" | "),
         } as any);
         if (updated) docResult = await issueOrderReceipt(storage, updated);
+        await keepExtra(p.amount - billOrder.totalAmount);
         void sendSms({ source: "Online payment", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your payment for ${p.summary} is CONFIRMED. M-Pesa ${p.mpesaCode} received. Thank you! - ${s.hotelName}` }).catch(() => {});
       } else if (p.kind === "room") {
         const bk = (await storage.listAccommodationBookings()).find((x) => x.bookingRef === p.targetRef && x.status !== "cancelled");
@@ -871,11 +879,14 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
             totalAmount: bk.totalAmount, amountPaid: paid, balance: bk.totalAmount - paid, paymentMethod: "mpesa", paymentReference: p.mpesaCode,
           });
           docResult = { status: doc.status, id: doc.id, publicToken: doc.publicToken, bookingId: updated?.id };
+          await keepExtra((bk.amountPaid ?? 0) + p.amount - bk.totalAmount);
           const bal = bk.totalAmount - paid;
           void sendSms({ source: "Online booking", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your room booking ${p.targetRef} is CONFIRMED: ${p.summary}. M-Pesa ${p.mpesaCode} received.${bal > 0.5 ? ` Balance ${kes(bal)} payable at check-in.` : ""} Check-in from ${s.publicRoomCheckInTime || "14:00"}. - ${s.hotelName}` }).catch(() => {});
         }
       } else {
         await sql`UPDATE table_reservations SET status = 'confirmed', deposit_paid = ${p.amount}, payment_reference = ${p.mpesaCode} WHERE reservation_ref = ${p.targetRef} AND status = 'awaiting_verification'`;
+        const held = await holdDeposit({ guestName: p.guestName, phone: p.guestPhone, email: p.guestEmail, source: "table", sourceRef: p.targetRef, about: p.summary || p.targetRef || p.kind, amount: p.amount, method: "mpesa", reference: p.mpesaCode, by: who });
+        docResult = held?.document ?? null;
         void sendSms({ source: "Online booking", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your table reservation ${p.targetRef} is CONFIRMED: ${p.summary}. Deposit ${kes(p.amount)} (M-Pesa ${p.mpesaCode}) will be deducted from your bill. - ${s.hotelName}` }).catch(() => {});
       }
       res.json({ ok: true, _document: docResult });
@@ -943,6 +954,10 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const r = rowToReservation(updated[0]);
       if (status === "cancelled" && cur.status === "awaiting_verification") {
         await sql`UPDATE online_payments SET status = 'rejected', reviewed_by = ${(req as any).user?.fullName ?? "staff"}, reviewed_at = ${Date.now()}, review_note = 'Reservation cancelled by staff' WHERE target_ref = ${cur.reservationRef} AND status = 'pending'`;
+      }
+      if (status === "cancelled" && cur.status !== "cancelled") {
+        const [d] = await sql`SELECT id, amount - used - refunded AS remaining FROM guest_deposits WHERE source = 'table' AND source_ref = ${cur.reservationRef}` as any[];
+        if (d && Number(d.remaining) > 0.004) void officeAlert("bar-restaurant", { category: "payment", title: `Refund a table deposit: ${kes(Number(d.remaining))}`, body: `${cur.guestName}'s reservation ${cur.reservationRef} was cancelled. Refund the deposit under Online bookings & payments, Deposits held.`, linkPath: "/online-bookings" });
       }
       res.json(r);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Update failed" }); }

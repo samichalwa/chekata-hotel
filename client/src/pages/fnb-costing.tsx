@@ -5,6 +5,7 @@ import { z } from "zod";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Pencil, Trash2, ChefHat, TrendingUp, Percent } from "lucide-react";
+import { FnbStockCard } from "@/components/fnb-stock-card";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -234,6 +235,8 @@ export default function FnbCosting() {
         <p className="text-sm text-muted-foreground max-w-2xl">Costs recompute automatically whenever an ingredient's unit cost changes on a goods receipt — nothing needs recalculating manually.</p>
         <RecipeFormDialog trigger={<Button size="sm" data-testid="button-new-recipe"><Plus className="h-4 w-4 mr-1" /> Add recipe</Button>} />
       </div>
+
+      <FnbStockCard />
 
       <Card>
         {isLoading ? (

@@ -1552,6 +1552,32 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("settings", "water_disconnect_day", "INTEGER NOT NULL DEFAULT 25");
   await ensureColumn("settings", "water_deposit_months", "INTEGER NOT NULL DEFAULT 3");
   await ensureColumn("water_bill_payments", "journal_entry_id", "INTEGER");
+  // Deposits held for guests (server/guest-deposits.ts): table deposits and money paid above what was owed.
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS guest_deposits (
+    id SERIAL PRIMARY KEY, guest_name TEXT NOT NULL, phone TEXT, email TEXT, source TEXT NOT NULL, source_ref TEXT, about TEXT,
+    amount REAL NOT NULL, used REAL NOT NULL DEFAULT 0, refunded REAL NOT NULL DEFAULT 0, payment_method TEXT NOT NULL, payment_reference TEXT,
+    document_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS guest_deposit_moves (
+    id SERIAL PRIMARY KEY, deposit_id INTEGER NOT NULL REFERENCES guest_deposits(id), kind TEXT NOT NULL, amount REAL NOT NULL, target TEXT,
+    journal_entry_id INTEGER, payment_reference TEXT, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS idx_guest_deposit_moves ON guest_deposit_moves(deposit_id)`);
+  // Bar and restaurant sales take ingredients out of stock (server/fnb-stock.ts).
+  await ensureColumn("orders", "stock_used_at", "BIGINT");
+  await ensureColumn("settings", "bar_store_id", "INTEGER");
+  await ensureColumn("settings", "restaurant_store_id", "INTEGER");
+  await ensureColumn("settings", "fnb_cogs_account_id", "INTEGER");
+  await ensureColumn("settings", "fnb_stock_from", "BIGINT");
+  // Expenses post to Finance (server/expenses.ts).
+  await ensureColumn("expenses", "bank_account_id", "INTEGER");
+  await ensureColumn("expenses", "account_id", "INTEGER");
+  await ensureColumn("expenses", "journal_entry_id", "INTEGER");
+  // Cancelled sales and reversed payments (server/reversals.ts).
+  await ensureColumn("water_sales", "void_reference", "TEXT");
+  await ensureColumn("wifi_vouchers", "void_reference", "TEXT");
+  await ensureColumn("rent_invoice_payments", "void_reference", "TEXT");
+  await ensureColumn("rent_invoice_payments", "reversed_at", "BIGINT");
+  await ensureColumn("rent_invoice_payments", "reversed_by", "TEXT");
+  await ensureColumn("rent_invoice_payments", "reverse_reason", "TEXT");
   // ---- Hotel Shop (server/shop.ts). Stock, suppliers, purchase orders and goods receipts stay in Inventory and Purchasing. ----
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT, updated_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS shop_products (
@@ -2469,6 +2495,7 @@ export interface IStorage {
   approveInternalRequisition(id: number, actor: ApprovalActor, approvedBy: string): Promise<InternalRequisition | undefined>;
   rejectInternalRequisition(id: number, actor: ApprovalActor, reason: string): Promise<InternalRequisition | undefined>;
   assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }): Promise<void>;
+  assertNotOwnRequest(actor: { id: number; isAdmin: number }, requestedBy: string | null | undefined, staffId?: number | null): Promise<void>;
   assertFinalApprover(ruleId: number | null, actor: { id: number; isAdmin: number }, what: string): Promise<void>;
   returnLoanItem(lineId: number, data: { quantityReturned: number; returnedBy: string; condition?: string; notes?: string }): Promise<LoanReturn>;
   cancelInternalRequisition(id: number, reason: string): Promise<InternalRequisition | undefined>;
@@ -2811,6 +2838,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "pending_review") throw new Error(`Cannot review a leave request that is ${current.status.replace("_", " ")}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
+    await this.assertNotOwnRequest(actor, null, current.staffId);
     return (await db.update(leaveRequests).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(leaveRequests.id, id)).returning())[0];
   }
   async decideLeaveRequest(id: number, actor: ApprovalActor, status: "approved" | "rejected", decidedBy: string, reason?: string) {
@@ -2825,6 +2853,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
+    if (status === "approved") await this.assertNotOwnRequest(actor, null, current.staffId);
     const updated = (await db.update(leaveRequests).set(
       status === "approved"
         ? { status, approvedBy: decidedBy, approvedAt: Date.now() }
@@ -3441,6 +3470,13 @@ export class DatabaseStorage implements IStorage {
     const name = rule?.approverPosition?.trim() ? `someone in the "${rule.approverPosition.trim()}" position` : person ? `the final approver, ${person.fullName ?? person.username},` : "";
     throw Object.assign(new Error(`Only ${name ? `${name} or ` : ""}an administrator can ${what}.`), { status: 403 });
   }
+  /** Nobody reviews or approves their own request. Administrators may, so a request never gets stuck. */
+  async assertNotOwnRequest(actor: { id: number; isAdmin: number }, requestedBy: string | null | undefined, staffId?: number | null) {
+    if (actor.isAdmin) return;
+    const [u] = await db.select().from(users).where(eq(users.id, actor.id));
+    const by = (requestedBy ?? "").trim().toLowerCase(), names = [u?.fullName, u?.username].map((x) => (x ?? "").trim().toLowerCase()).filter(Boolean);
+    if ((by && names.includes(by)) || (staffId != null && u?.staffId === staffId)) throw Object.assign(new Error("You raised this request, so someone else must approve it. An administrator can."), { status: 403 });
+  }
   async assertApprovalActor(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", actor: { id: number; isAdmin: number }) {
     if (actor.isAdmin) return;
     if (!rule) throw new Error("No approval rule is linked to this request — an administrator must reconfigure the Approval Matrix");
@@ -3835,6 +3871,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "pending_review") throw new Error(`Cannot review a purchase requisition that is ${current.status.replace("_", " ")}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     return (await db.update(purchaseRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
   async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string }) {
@@ -3845,6 +3882,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     const lines = await this.getPurchaseRequisitionLines(id);
     if (lines.length === 0) throw new Error("Cannot approve a purchase requisition with no lines");
     // The approver settles the GL expense account of each direct line. It is recorded now and charged when the line is received.
@@ -4020,6 +4058,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "pending_review") throw new Error(`Cannot review a purchase order that is ${poPlain(current.status)}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
+    await this.assertNotOwnRequest(actor, (await this.getPurchaseRequisition(current.requisitionId))?.requestedBy); // the order itself is made by the requisition's approver
     return (await db.update(purchaseOrders).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
   async approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string) {
@@ -4032,6 +4071,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
+    await this.assertNotOwnRequest(actor, (await this.getPurchaseRequisition(current.requisitionId))?.requestedBy); // the order itself is made by the requisition's approver
     await this.mustSupply(current.supplierId, await this.getPurchaseOrderLines(id));
     return (await db.update(purchaseOrders).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
@@ -4256,6 +4296,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "pending_review") throw new Error(`Cannot review an internal requisition that is ${current.status.replace("_", " ")}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     return (await db.update(internalRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(internalRequisitions.id, id)).returning())[0];
   }
   async approveInternalRequisition(id: number, actor: ApprovalActor, approvedBy: string) {
@@ -4266,6 +4307,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     // Approval and its picking slip are saved together. Stock moves later, when the slip is posted.
     await sql.begin(async (tx: any) => {
       const [r] = await tx`UPDATE internal_requisitions SET status = 'approved', approved_by = ${approvedBy}, approved_at = ${Date.now()} WHERE id = ${id} AND status = 'pending_approval' RETURNING store_id`;
@@ -4399,6 +4441,7 @@ export class DatabaseStorage implements IStorage {
     if (current.status !== "pending_review") throw new Error(`Cannot review a temporary labor requisition that is ${current.status.replace("_", " ")}`);
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "review", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     return (await db.update(temporaryLaborRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(temporaryLaborRequisitions.id, id)).returning())[0];
   }
   // Approving creates one blank placeholder staff record per headcount unit per
@@ -4413,6 +4456,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
+    await this.assertNotOwnRequest(actor, current.requestedBy);
     const lines = await this.getTemporaryLaborRequisitionLines(id);
     if (lines.length === 0) throw new Error("Cannot approve a temporary labor requisition with no lines");
     return db.transaction(async (tx) => {

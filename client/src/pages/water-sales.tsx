@@ -1,3 +1,4 @@
+import { ReverseDialog } from "@/components/reverse-dialog";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
@@ -356,34 +357,12 @@ function NewSaleDialog({ bucketPrices }: { bucketPrices: WaterBucketPrice[] }) {
 
 function CancelSaleDialog({ sale, trigger }: { sale: WaterSale; trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const { toast } = useToast();
-  const mutation = useMutation({
-    mutationFn: () => apiRequest("POST", `/api/water-sales/${sale.id}/cancel`, { reason }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/water-sales"] });
-      toast({ title: "Sale cancelled" });
-      setOpen(false);
-      setReason("");
-    },
-    onError: (err: Error) => toast({ title: "Could not cancel sale", description: extractErrorMessage(err.message), variant: "destructive" }),
-  });
-
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Cancel sale {sale.saleNumber}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <Textarea placeholder="Reason for cancellation" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-reason" />
-          <DialogFooter>
-            <Button variant="destructive" disabled={!reason || mutation.isPending} onClick={() => mutation.mutate()} data-testid="button-confirm-cancel-sale">
-              {mutation.isPending ? "Cancelling..." : "Confirm cancellation"}
-            </Button>
-          </DialogFooter>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      <span onClick={() => setOpen(true)}>{trigger}</span>
+      {open && <ReverseDialog title={`Cancel sale ${sale.saleNumber}?`} description="The receipt and its Finance entry are reversed. If the customer paid, return the money." endpoint={`/api/water-sales/${sale.id}/cancel`}
+        reference={sale.paymentReference} invalidate={["/api/water-sales"]} done="Sale cancelled" confirm="Cancel sale" onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

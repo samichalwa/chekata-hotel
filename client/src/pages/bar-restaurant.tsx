@@ -39,7 +39,7 @@ const time = (ms?: number | null) => ms ? new Date(ms).toLocaleString("en-GB", {
 const outletLabel = (o: string) => (o === "bar" ? "Bar" : "Restaurant");
 
 type BillOrder = Order & { items: OrderItem[]; net: number; owed: number };
-type CustomerView = PosCustomer & { orders: BillOrder[]; total: number; paid: number; balance: number; unpaidClosed: number; roomPosted: number; pending: boolean };
+type CustomerView = PosCustomer & { orders: BillOrder[]; total: number; paid: number; balance: number; unpaidClosed: number; depositHeld: number; due: number; roomPosted: number; pending: boolean };
 interface Server { id: number; name: string; role: string; department: string }
 interface RoomGuest { id: number; guestName: string; guestPhone: string | null; status: string; checkIn: string; checkOut: string; roomName: string | null }
 
@@ -230,6 +230,11 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
     onSuccess: () => { setDetails(null); invalidatePos(); toast({ title: "Saved" }); },
     onError: (e) => toast({ title: "Couldn't save", description: errMsg(e), variant: "destructive" }),
   });
+  const payFromDeposit = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/pos/customers/${c!.id}/use-deposit`, {}),
+    onSuccess: () => { for (const k of ["/api/pos/customers", "/api/orders", "/api/documents", "/api/guest-deposits"]) queryClient.invalidateQueries({ queryKey: [k] }); toast({ title: "Settled with the deposit" }); },
+    onError: (e: any) => toast({ title: "Couldn't use the deposit", description: e?.message, variant: "destructive" }),
+  });
   const newOrder = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/pos/customers/${customerId}/orders`, { outlet, servedByStaffId: Number(serverId) })).json() as Promise<Order>,
     onSuccess: (o) => { invalidatePos(); toast({ title: `Order ${o.orderNo} started` }); setOutlet(""); },
@@ -325,6 +330,10 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
                 {c.roomPosted > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Posted to room bill</span><span className="tabular-nums">{formatKES(c.roomPosted - c.orders.filter((o) => o.status === "room_posted").reduce((s, o) => s + (o.amountPaid ?? 0), 0))}</span></div>}
                 {c.unpaidClosed > 0 && <div className="flex justify-between text-destructive"><span>Closed unpaid</span><span className="tabular-nums">{formatKES(c.unpaidClosed)}</span></div>}
                 <div className="flex justify-between border-t border-border pt-1 font-semibold"><span>Balance</span><span className="tabular-nums" data-testid="text-bill-balance">{formatKES(c.balance)}</span></div>
+                {c.depositHeld > 0 && <>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Deposit held</span><span className="tabular-nums" data-testid="text-bill-deposit">−{formatKES(c.depositHeld)}</span></div>
+                  <div className="flex justify-between font-semibold"><span>To collect</span><span className="tabular-nums" data-testid="text-bill-due">{formatKES(c.due)}</span></div>
+                </>}
                 {c.closeReason && <p className="pt-1 text-xs text-muted-foreground">Close reason: {c.closeReason}</p>}
               </div>
 
@@ -341,8 +350,9 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
 
               {/* Actions */}
               <div className="flex flex-wrap gap-2">
-                {isOpen && (c.balance > 0.5 || pending) && (
-                  <RecordPaymentButton endpoint={`/api/pos/customers/${c.id}/payments`} due={c.balance} guestName={c.name || c.customerNo}
+                {isOpen && !pending && c.depositHeld > 0 && !(c.due > 0) && <Button size="sm" onClick={() => payFromDeposit.mutate()} disabled={payFromDeposit.isPending} data-testid="button-use-deposit">Settle with deposit</Button>}
+                {isOpen && (c.due > 0.5 || pending) && (
+                  <RecordPaymentButton endpoint={`/api/pos/customers/${c.id}/payments`} due={c.due} guestName={c.name || c.customerNo}
                     summary={`Bill ${c.customerNo}${c.tableName ? ` · ${c.tableName}` : ""}`} invalidate={[["/api/pos/customers"], ["/api/orders"]]} pending={pending} testId={`customer-${c.id}`} />
                 )}
                 <Button size="sm" variant="outline" onClick={printBill} disabled={!hasItems || bill.isPending} data-testid="button-print-bill"><Printer className="h-4 w-4 mr-1" /> Print bill</Button>
@@ -358,7 +368,7 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
                 <div className="space-y-2 rounded-md border border-border p-3" data-testid="box-bill-pay-link">
                   <div className="flex flex-col items-center gap-1">
                     <QrCode text={qrUrl} size={176} testId="img-bill-qr" />
-                    <p className="text-xs text-muted-foreground">The guest scans this, pays {formatKES(c.balance)} by M-Pesa and pastes the SMS. You then confirm it.</p>
+                    <p className="text-xs text-muted-foreground">The guest scans this, pays {formatKES(c.due)} by M-Pesa and pastes the SMS. You then confirm it.</p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(qrUrl); toast({ title: "Link copied" }); }}><Copy className="h-4 w-4 mr-1" /> Copy link</Button>

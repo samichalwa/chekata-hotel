@@ -25,7 +25,7 @@ const ALL_TENANTS = "TEN001+TEN002+TEN004+TEN006+TEN009+TEN013+TEN015+TEN016+TEN
 
 const WRITES: Record<string, string | Case[]> = {
   // General
-  "POST online-payments/:id/verify": "GEN005", "POST online-payments/:id/reject": "GEN005",
+  "POST online-payments/:id/verify": "GEN005", "POST online-payments/:id/reject": "GEN005", "POST guest-deposits/:id/refund": "GEN005",
   // Accommodation
   "POST accommodation/uploads": "ACC002", "POST accommodation-bookings": "ACC002", "POST accommodation-bookings/:bookingId/identity-documents": "ACC002",
   "PATCH accommodation-bookings/:id": by("status", "ACC002", { checked_in: "ACC004", checked_out: "ACC005", cancelled: "ACC006" }),
@@ -49,12 +49,12 @@ const WRITES: Record<string, string | Case[]> = {
   "POST order-items": "FNB002", "DELETE order-items/:id": "FNB005",
   "POST outlets/:outlet/pay-qr": "FNB001|DEF009", "POST tables/:id/pay-qr": "FNB001|DEF009",
   "POST pos/customers": "FNB002|FNB008", "PATCH pos/customers/:id": "FNB002", "POST pos/customers/:id/orders": "FNB002|FNB008", "POST pos/customers/:id/send-order": "FNB002|FNB008",
-  "POST pos/customers/:id/payments": "FNB003", "POST pos/customers/:id/close": "FNB002", "POST pos/customers/:id/post-to-room": "FNB004", "POST pos/customers/:id/bill": "FNB002", "POST pos/customers/:id/pay-link": "FNB002",
+  "POST pos/customers/:id/payments": "FNB003", "POST pos/customers/:id/use-deposit": "FNB003", "POST pos/customers/:id/close": "FNB002", "POST pos/customers/:id/post-to-room": "FNB004", "POST pos/customers/:id/bill": "FNB002", "POST pos/customers/:id/pay-link": "FNB002",
   "POST kitchen/items/status": "FNB010", "PATCH table-reservations/:id": "FNB012",
   "POST menu-items": "FNB014|DEF012", "PATCH menu-items/:id": "FNB014|DEF012", "DELETE menu-items/:id": "FNB014|DEF012",
   "POST menu/dishes": "FNB014|DEF012", "PUT menu/dishes/:id": "FNB014|DEF012", "DELETE menu/dishes/:id": "FNB014|DEF012",
   "POST tables": "DEF010", "PATCH tables/:id": "DEF010", "DELETE tables/:id": "DEF010",
-  "POST recipes": "FNB016", "PATCH recipes/:id": "FNB016", "DELETE recipes/:id": "FNB016",
+  "POST recipes": "FNB016", "PUT fnb-stock/setup": "FNB016", "PATCH recipes/:id": "FNB016", "DELETE recipes/:id": "FNB016",
   // Hotel Shop
   "POST shop/sales": "HSH004", "POST shop/sales/:id/void": "HSH002", "POST shop/orders/:id/stage": "HSH006", "PATCH shop/orders/:id/lines": "HSH006",
   "POST shop/orders/:id/confirm-payment": "HSH007", "POST shop/orders/:id/reject-payment": "HSH007", "POST shop/orders/:id/collect-payment": "HSH007", "POST shop/orders/:id/cancel": "HSH008",
@@ -63,7 +63,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST tenants/uploads": "TEN003|TEN007", "POST tenants-list": "TEN003", "PATCH tenants-list/:id": "TEN003", "DELETE tenants-list/:id": "TEN003",
   "POST shops": "TEN005", "PATCH shops/:id": "TEN005", "DELETE shops/:id": "TEN005",
   "POST tenancy-leases": "TEN007", "PATCH tenancy-leases/:id": "TEN007", "POST tenancy-leases/:id/end": "TEN008",
-  "POST rent-invoices/generate": "TEN010", "POST rent-invoices/:id/resend": "TEN010", "POST tenants/run-billing-cycle": ALL_TENANTS, "POST rent-invoices/:id/payments": "TEN011", "POST rent-invoices/:id/cancel": "TEN012",
+  "POST rent-invoices/generate": "TEN010", "POST rent-invoices/:id/resend": "TEN010", "POST tenants/run-billing-cycle": ALL_TENANTS, "POST rent-invoices/:id/payments": "TEN011", "POST rent-invoices/:id/payments/:pid/reverse": "TEN012", "POST rent-invoices/:id/cancel": "TEN012",
   "POST shpms/declarations/:id/confirm": "TEN014", "POST shpms/declarations/:id/query": "TEN014", "POST shpms/payments": "TEN014",
   "POST meter-readings": ALL_TENANTS, "PUT tenants/electricity-readings": "TEN017", "POST tenants/electricity-readings/scan": "TEN016", "DELETE tenants/electricity-readings/:id": "TEN017", "POST tenants/electricity-readings/:id/invoice": "TEN018",
   "PATCH shpms/settings": "TEN020", "POST shpms/generate-secret": "TEN020", "POST shpms/test": "TEN020", "POST shpms/pull": "TEN020",
@@ -172,6 +172,9 @@ const READS: Record<string, string> = {
   "documents": "FIN027",
   "documents/:id/pdf": "FIN026|FIN027",
   "expenses": "RPT006|RPT001|FIN029",
+  "expenses/choices": "FIN029",
+  "fnb-stock/setup": "FNB015",
+  "guest-deposits": "GEN004",
   "expiry": "MNT008",
   "facilities": "RPT003|RPT001|EVT001",
   "facility-bookings": "RPT003|RPT001|EVT001",
