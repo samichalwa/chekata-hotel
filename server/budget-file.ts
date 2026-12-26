@@ -1,6 +1,6 @@
 // The budget file: a workbook with every assumption to fill in, uploaded again as a new draft. Column A (hidden) holds each row's reference, so rows can be moved or renamed.
 import ExcelJS from "exceljs";
-import { COST_CODES, addMonths, assumptionsSchema, budgetLinesOf, driversOf, financialYears, maxOf, monthsFrom, type Adjustments, type Assumptions, type Monthly } from "@shared/budget-model";
+import { COST_CODES, addMonths, assumptionsSchema, budgetLines, driversOf, financialYears, incomeParts, matchIncomeLines, maxOf, monthsFrom, type Adjustments, type Assumptions, type Monthly } from "@shared/budget-model";
 import { addTitleBlock, styleHeaderRow } from "./reports-excel";
 
 type Kind = "text" | "unit" | "number" | "optional" | "month" | "monthOrBlank";
@@ -13,7 +13,7 @@ const LISTS: Record<ListKey, { sheet: string; note: string; prefix: string; fiel
   staff: { sheet: "Staffing", note: "One row per position. Leave Start month blank to start when the hotel opens.", prefix: "p", fields: ["position", "count", "salary", "start"], cols: [{ head: "Position", kind: "text", width: 44 }, { head: "Number", kind: "number", max: COUNT }, { head: "Monthly salary (KES)", kind: "number" }, { head: "Start month", kind: "monthOrBlank" }] },
   rooms: { sheet: "Rooms", note: "One row per room type.", prefix: "r", fields: ["name", "count", "rate"], cols: [{ head: "Room type", kind: "text", width: 34 }, { head: "Rooms", kind: "number", max: COUNT }, { head: "Rate a night (KES)", kind: "number" }] },
   shops: { sheet: "Shop rent", note: "Rent counts from the start month. Leave it blank until a start is agreed.", prefix: "shop-", fields: ["name", "rent", "start"], cols: [{ head: "Shop", kind: "text", width: 34 }, { head: "Monthly rent (KES)", kind: "number" }, { head: "Start month", kind: "monthOrBlank" }] },
-  streams: { sheet: "Other income", note: "A line counts from its start month once price and units a month are both entered.", prefix: "x", fields: ["name", "unit", "price", "volume", "start", "costPct"], cols: [{ head: "Income", kind: "text", width: 34 }, { head: "Unit", kind: "unit", width: 18 }, { head: "Price (KES)", kind: "optional" }, { head: "Units a month", kind: "optional", max: COUNT }, { head: "Start month", kind: "monthOrBlank" }, { head: "Direct cost %", kind: "number", max: PCT }] },
+  streams: { sheet: "Other income", note: "A line counts from its start month once price and units a month are both entered. A line you add counts under Other.", prefix: "x", fields: ["name", "unit", "price", "volume", "start", "costPct"], cols: [{ head: "Income", kind: "text", width: 34 }, { head: "Unit", kind: "unit", width: 18 }, { head: "Price (KES)", kind: "optional" }, { head: "Units a month", kind: "optional", max: COUNT }, { head: "Start month", kind: "monthOrBlank" }, { head: "Direct cost %", kind: "number", max: PCT }] },
   assets: { sheet: "Buildings and equipment", note: "Depreciation starts when the hotel opens.", prefix: "a", fields: ["name", "cost", "years"], cols: [{ head: "Asset", kind: "text", width: 34 }, { head: "Cost (KES)", kind: "number" }, { head: "Years of use", kind: "number", min: 1, max: 50 }] },
 };
 const COST_NAMES = { utilities: "Utilities", maintenance: "Maintenance", marketing: "Marketing", insurance: "Insurance and licences", admin: "Administration" };
@@ -100,7 +100,7 @@ export function budgetFile(name: string, a: Assumptions, adjustments: Adjustment
     }
   };
   byMonth(MONTHLY, "Leave a month blank to use the starting figure. For a row you added elsewhere, copy its group and name into an empty row at the bottom.", 15, driversOf(a).map((d) => ({ ref: d.key, group: d.group, name: d.name, values: months.map((m, i) => (d.byHand[i] ? a.monthly![d.key][m] : null)) })));
-  byMonth(BY_HAND, "KES. Type your own amount for each month, such as the income you budget for a line. A blank month uses the calculated amount.", 0, budgetLinesOf(a).map((l) => ({ ref: l.code, group: GROUP_NAMES[l.group], name: l.name, values: months.map((m) => adjustments[l.code]?.[m] ?? null) })));
+  byMonth(BY_HAND, "KES. Type your own amount for each month, such as the income you budget for a line. A blank month uses the calculated amount.", 0, budgetLines().map((l) => ({ ref: l.code, group: GROUP_NAMES[l.group], name: l.name, values: months.map((m) => adjustments[l.code]?.[m] ?? null) })));
   return wb;
 }
 
@@ -208,6 +208,10 @@ export async function readBudgetFile(buf: Buffer): Promise<ReadFile> {
     return out;
   };
   const monthly = grid(MONTHLY, driversOf(plan), maxOf, 0);
-  const adjustments = grid(BY_HAND, budgetLinesOf(plan).map((l) => ({ key: l.code, group: GROUP_NAMES[l.group], name: l.name })), () => MONEY, -MONEY);
-  return { name, assumptions: problems.length ? null : financialYears({ ...plan, monthly }), adjustments, problems };
+  // Files downloaded before the income lines followed the app have a row for each part of a line.
+  const lines = budgetLines(), known = [...lines, ...incomeParts(plan).filter((p) => !lines.some((l) => l.code === p.code)).map((p) => ({ ...p, group: "income" as const }))];
+  const typed = grid(BY_HAND, known.map((l) => ({ key: l.code, group: GROUP_NAMES[l.group], name: l.name })), () => MONEY, -MONEY);
+  if (problems.length) return { name, assumptions: null, adjustments: typed, problems };
+  const own = matchIncomeLines({ ...plan, monthly }, typed);
+  return { name, assumptions: financialYears(own.assumptions), adjustments: own.adjustments, problems };
 }

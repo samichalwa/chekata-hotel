@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import { budgetFile, readBudgetFile } from "../server/budget-file";
 import { startingAssumptions, type Assumptions } from "../shared/budget-model";
-const a: Assumptions = { ...startingAssumptions(), monthly: { occupancy: { "2027-05": 61.5 }, "staff.p6.count": { "2027-03": 0, "2027-04": 1 }, "streams.wifi.volume": { "2028-01": 40 } } }, adj = { bar: { "2027-06": 90000 }, s_wifi: { "2029-02": -5 } };
+const a: Assumptions = { ...startingAssumptions(), monthly: { occupancy: { "2027-05": 61.5 }, "staff.p6.count": { "2027-03": 0, "2027-04": 1 }, "streams.wifi.volume": { "2028-01": 40 } } }, adj = { bar: { "2027-06": 90000 }, wifi_hotspot: { "2029-02": -5 } };
 const save = async (wb: ExcelJS.Workbook) => Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer);
 const edited = async (f: (wb: ExcelJS.Workbook) => void) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load((await save(budgetFile("Test", a, adj))) as any); f(wb); return readBudgetFile(await save(wb)); };
 const row = (ws: ExcelJS.Worksheet, ref: string) => { let n = 0; ws.eachRow((r, i) => { if (r.getCell(1).value === ref) n = i; }); return ws.getRow(n); };

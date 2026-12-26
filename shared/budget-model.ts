@@ -72,17 +72,47 @@ export type Group = "income" | "direct" | "operating" | "below" | "cash";
 /** `stream`: the income stream (Lists) that posted income is compared with. */
 export type LineDef = { code: string; name: string; group: Group; stream?: string };
 
-const STREAM_OF: Record<string, string> = { events: "special_events", electricity: "shop_rentals", water: "water_bills", bucket: "water_sales", wifi: "wifi_hotspot", shop: "hotel_shop" };
-export function budgetLinesOf(a: Assumptions): LineDef[] {
+/** The app's income streams (Lists), in the same order and wording. The budget has one income line for each. */
+export const INCOME_LINES: [string, string][] = [["accommodation", "Accommodation"], ["bar", "Bar"], ["restaurant", "Restaurant"], ["conference", "Conference"], ["special_events", "Special Events"], ["movie_seats", "Movie Seats"],
+  ["shop_rentals", "Shop Rent & Electricity"], ["wifi_hotspot", "WiFi Hotspot"], ["water_sales", "Water Sales"], ["water_bills", "Metered Water Bills"], ["hotel_shop", "Hotel Shop"], ["other", "Other"]];
+/** Rows every budget has under Other income: reference, name, unit, stream. A row somebody adds counts under Other. */
+const STREAM_ROWS: [string, string, string, string][] = [["events", "Special Events", "Event", "special_events"], ["electricity", "Shop Rent & Electricity: electricity", "kWh", "shop_rentals"], ["water", "Metered Water Bills", "Average month", "water_bills"],
+  ["bucket", "Water Sales", "Sale", "water_sales"], ["wifi", "WiFi Hotspot", "1,000 MB", "wifi_hotspot"], ["shop", "Hotel Shop", "Sale", "hotel_shop"], ["other", "Other", "", "other"]];
+export const isAppStream = (id: string) => STREAM_ROWS.some((r) => r[0] === id);
+/** Rows in budgets made before the income lines followed the app. */
+const RETIRED = ["printing", "pool", "laundry", "showers"];
+
+/** The calculated amounts that make up each income line. Budgets saved earlier had a line for each of these. */
+export const incomeParts = (a: Assumptions): { code: string; name: string; stream: string }[] => [
+  { code: "rooms", name: "Accommodation: rooms", stream: "accommodation" }, { code: "day_use", name: "Accommodation: day use", stream: "accommodation" }, { code: "restaurant", name: "Restaurant", stream: "restaurant" }, { code: "bar", name: "Bar", stream: "bar" },
+  { code: "movie", name: "Movie room", stream: "movie_seats" }, { code: "conference", name: "Conference", stream: "conference" }, { code: "shop_rent", name: "Shop rent", stream: "shop_rentals" },
+  ...a.streams.map((s) => ({ code: `s_${s.id}`, name: s.name, stream: STREAM_ROWS.find((r) => r[0] === s.id)?.[3] ?? "other" })),
+];
+
+/** Brings a saved budget to the app's income lines. Amounts set by hand on an earlier line move to the line it now belongs to, so totals stay the same. */
+export function matchIncomeLines(a: Assumptions, adjustments: Adjustments): { assumptions: Assumptions; adjustments: Adjustments } {
+  const parts = incomeParts(a), old = parts.filter((p) => p.code !== p.stream && adjustments[p.code]), next: Adjustments = { ...adjustments };
+  if (old.length) {
+    const b = calculateBudget(a);
+    for (const p of old) {
+      delete next[p.code];
+      for (const m of Object.keys(adjustments[p.code])) {
+        const n = b.months.indexOf(m);
+        if (n < 0 || adjustments[p.stream]?.[m] !== undefined) continue;
+        const v = parts.reduce((s, x) => s + (x.stream === p.stream ? adjustments[x.code]?.[m] ?? b.parts[x.code][n] : 0), 0);
+        next[p.stream] = { ...next[p.stream], [m]: Math.round(v * 100) / 100 };
+      }
+    }
+  }
+  const blank = (s: Assumptions["streams"][number]) => s.price === null && s.volume === null && !Object.entries(a.monthly ?? {}).some(([k, by]) => k.startsWith(`streams.${s.id}.`) && Object.values(by).some(Boolean));
+  const streams = a.streams.filter((s) => !(RETIRED.includes(s.id) && blank(s))).map((s) => ({ ...s, name: STREAM_ROWS.find((r) => r[0] === s.id)?.[1] ?? s.name }));
+  for (const [id, name, unit] of STREAM_ROWS) if (!streams.some((s) => s.id === id)) streams.push({ id, name, unit, price: null, volume: null, start: null, costPct: 0 });
+  return { assumptions: tidyMonthly({ ...a, streams }), adjustments: next };
+}
+
+export function budgetLines(): LineDef[] {
   return [
-    { code: "rooms", name: "Accommodation: rooms", group: "income", stream: "accommodation" },
-    { code: "day_use", name: "Accommodation: day use", group: "income", stream: "accommodation" },
-    { code: "restaurant", name: "Restaurant", group: "income", stream: "restaurant" },
-    { code: "bar", name: "Bar", group: "income", stream: "bar" },
-    { code: "movie", name: "Movie room", group: "income", stream: "movie_seats" },
-    { code: "conference", name: "Conference", group: "income", stream: "conference" },
-    { code: "shop_rent", name: "Shop rent", group: "income", stream: "shop_rentals" },
-    ...a.streams.map((s): LineDef => ({ code: `s_${s.id}`, name: s.name, group: "income", stream: STREAM_OF[s.id] ?? "other" })),
+    ...INCOME_LINES.map(([code, name]): LineDef => ({ code, name, group: "income", stream: code })),
     { code: "food_cost", name: "Food cost", group: "direct" },
     { code: "bar_cost", name: "Bar stock cost", group: "direct" },
     { code: "other_direct", name: "Other direct costs", group: "direct" },
@@ -106,7 +136,7 @@ export const COST_LINES: { code: string; name: string }[] = [
 
 export type Totals = { income: number; direct: number; operating: number; ebitda: number; below: number; profit: number; cash: number };
 export type BudgetLineRow = LineDef & { calculated: number[]; amounts: number[]; byHand: boolean[] };
-export type Budget = { months: string[]; lines: BudgetLineRow[]; totals: Totals[]; people: number[]; drivers: Driver[] };
+export type Budget = { months: string[]; lines: BudgetLineRow[]; totals: Totals[]; people: number[]; drivers: Driver[]; /** Calculated income before it is put together into lines. */ parts: Record<string, number[]> };
 
 export type DriverSection = "staff" | "rooms" | "food" | "shops" | "streams" | "costs";
 /** How months are put together: added up, averaged, or the figure at the end (people in post). */
@@ -199,8 +229,8 @@ export const yearName = (months: string[], first: number, name: (m: string) => s
 
 /** Assumptions to monthly lines. Kept apart from adjustments so a hand change can always be undone. */
 export function calculateBudget(a: Assumptions, adjustments: Adjustments = {}): Budget {
-  const months = monthsFrom(a.startMonth), defs = budgetLinesOf(a), drivers = driversOf(a), by = new Map(drivers.map((d) => [d.key, d.values]));
-  const out: Record<string, number[]> = Object.fromEntries(defs.map((d) => [d.code, months.map(() => 0)])), people: number[] = [];
+  const months = monthsFrom(a.startMonth), defs = budgetLines(), parts = incomeParts(a), drivers = driversOf(a), by = new Map(drivers.map((d) => [d.key, d.values]));
+  const out: Record<string, number[]> = Object.fromEntries([...defs, ...parts].map((d) => [d.code, months.map(() => 0)])), people: number[] = [];
   const monthlyRate = a.loan.rate / 1200, loanMonths = Math.round(a.loan.years * 12);
   const payment = !a.loan.amount ? 0 : monthlyRate ? (a.loan.amount * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -loanMonths)) : a.loan.amount / loanMonths;
   let owed = a.loan.amount;
@@ -234,10 +264,10 @@ export function calculateBudget(a: Assumptions, adjustments: Adjustments = {}): 
   });
 
   const lines = defs.map((d): BudgetLineRow => {
-    const hand = adjustments[d.code] ?? {}, calculated = out[d.code].map((v) => Math.round(v * 100) / 100);
+    const hand = adjustments[d.code] ?? {}, raw = d.group === "income" ? months.map((_, i) => parts.reduce((s, p) => s + (p.stream === d.code ? out[p.code][i] : 0), 0)) : out[d.code], calculated = raw.map((v) => Math.round(v * 100) / 100);
     return { ...d, calculated, amounts: calculated.map((v, i) => hand[months[i]] ?? v), byHand: months.map((m) => hand[m] !== undefined) };
   });
-  return { months, lines, totals: totalsOf(lines, months.length), people, drivers };
+  return { months, lines, totals: totalsOf(lines, months.length), people, drivers, parts: Object.fromEntries(parts.map((p) => [p.code, out[p.code]])) };
 }
 
 export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number): Totals[] {
@@ -254,9 +284,7 @@ export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number
 export function startingAssumptions(): Assumptions {
   const staff: [string, number, number][] = [["Operations Manager", 1, 60000], ["Front Office Associate (AM/PM flex)", 1, 20000], ["Accounts / eTIMS (part-time 3–4 days/wk)", 1, 12000], ["Chef (Head of Kitchen)", 1, 30000], ["Cook", 1, 22000],
     ["F&B Service / Waitstaff", 2, 15000], ["Bartender", 1, 18000], ["Housekeeping Attendant (incl. Laundry)", 2, 15000], ["Maintenance Technician", 1, 10000], ["Security", 1, 12000], ["Pool Attendant / grounds", 1, 15000], ["Conference/Events Coordinator", 0, 20000], ["Stores / Receiving", 0, 22000]];
-  const streams: [string, string, string, number | null, number | null, string | null][] = [["events", "Special events", "Event", null, null, null], ["electricity", "Shop electricity", "kWh", 32, null, "2027-03"], ["water", "Metered water bills", "Average month", 7738.75, 1, "2027-03"],
-    ["bucket", "Water sales", "Sale", null, null, null], ["wifi", "Wi-Fi hotspot", "1,000 MB", 500, null, null], ["shop", "Hotel shop", "Sale", null, null, "2027-03"], ["printing", "Printing and copying", "Page", null, null, "2027-03"],
-    ["pool", "Swimming pool", "Entry", null, null, null], ["laundry", "Guest laundry", "Load", null, null, null], ["showers", "Showers", "Ticket", null, null, null]];
+  const known: Record<string, [number | null, number | null, string | null]> = { electricity: [32, null, "2027-03"], water: [7738.75, 1, "2027-03"], wifi: [500, null, null], shop: [null, null, "2027-03"] };
   const cost = (...annual: [number, number, number]) => ({ annual, before: 0 });
   return {
     startMonth: "2027-01", openingMonth: "2027-03",
@@ -271,7 +299,7 @@ export function startingAssumptions(): Assumptions {
     staff: staff.map(([position, count, salary], i) => ({ id: `p${i + 1}`, position, count, salary, start: null })),
     payroll: { raise: 8, benefits: 7.5, nita: 50 },
     shops: ([["SH01", 5000, null], ["SH02", 5500, null], ["SH03", 6000, null], ["SH04", 7000, "2027-03"], ["SH05", 6000, null]] as [string, number, string | null][]).map(([name, rent, start]) => ({ id: name.toLowerCase(), name, rent, start })),
-    streams: streams.map(([id, name, unit, price, volume, start]) => ({ id, name, unit, price, volume, start, costPct: 0 })),
+    streams: STREAM_ROWS.map(([id, name, unit]) => { const [price, volume, start] = known[id] ?? [null, null, null]; return { id, name, unit, price, volume, start, costPct: 0 }; }),
     costs: { utilities: cost(600000, 650000, 700000), maintenance: cost(240000, 408000, 444000), marketing: cost(600000, 400000, 400000), insurance: cost(200000, 200000, 200000), admin: cost(900000, 700000, 700000) },
     commission: { rate: 12, share: 20 },
     assets: [{ id: "building", name: "Building and fit-out", cost: 35000000, years: 10 }, { id: "equipment", name: "Equipment and furniture", cost: 10000000, years: 7 }],
