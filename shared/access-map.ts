@@ -301,6 +301,7 @@ const READS: Record<string, string> = {
   "rent-invoices/:id/payments": "TEN009",
   "reports/export": "RPT001+RPT002+RPT003+RPT004+RPT005+RPT006+RPT007+RPT008+RPT009",
   "reports/rent-income": "RPT001|" + ALL_TENANTS,
+  "reports/payroll-cost": "RPT001|RPT005|HRM001|HRM014",
   "reports/shop-income": "RPT001|HSH003+HSH001+HSH005+HSH009+HSH011+HSH015+HSH013",
   "reports/water-wifi-income": "RPT001|WAT001+WAT005+WAT012|WIF001+WIF003+WIF005+WIF007",
   "settings": "SYS018",

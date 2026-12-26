@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BedDouble, Building2, CalendarRange, ChartLine, Receipt, Store, Users, UtensilsCrossed, Waves, Plus, Trash2, type LucideIcon } from "lucide-react";
-import { periodOf, periodSum, type Assumptions, type Budget, type DriverSection, COST_CODES, BUDGET_MONTHS, addMonths } from "@shared/budget-model";
+import { isAppStream, periodOf, periodSum, type Assumptions, type Budget, type DriverSection, COST_CODES, BUDGET_MONTHS, addMonths } from "@shared/budget-model";
 import { monthName, MonthBox, NumberBox, NumberField } from "@/components/budget-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,7 +20,7 @@ export function AssumptionCards({ value: a, budget, at, editable, onChange }: { 
   const [open, setOpen] = useState<Section | null>(null);
   const lines = (codes: (c: string) => boolean) => periodSum(budget.months.map((_, i) => budget.lines.reduce((t, l) => t + (codes(l.code) ? l.amounts[i] : 0), 0)), at), m = monthName(budget.months[at]);
   const later = (p: { ytd: number; year: number }) => `YTD ${formatKES(p.ytd)}, full year ${formatKES(p.year)}`;
-  const pay = lines((c) => c === "payroll"), food = lines((c) => ["restaurant", "bar", "movie", "conference"].includes(c)), rent = lines((c) => c === "shop_rent"), other = lines((c) => c.startsWith("s_")), costs = lines((c) => (COST_CODES as readonly string[]).includes(c));
+  const pay = lines((c) => c === "payroll"), food = lines((c) => ["restaurant", "bar", "movie_seats", "conference"].includes(c)), rent = periodSum(budget.parts.shop_rent, at), other = periodSum(budget.months.map((_, i) => a.streams.reduce((t, s) => t + (budget.parts[`s_${s.id}`]?.[i] ?? 0), 0)), at), costs = lines((c) => (COST_CODES as readonly string[]).includes(c));
   const occ = budget.drivers.find((d) => d.key === "occupancy")!, o = periodOf(occ, at), pc = (v: number) => `${Math.round(v * 10) / 10}%`;
   const cards: { key: Section; title: string; icon: LucideIcon; main: string; more: string }[] = [
     { key: "dates", title: "Dates", icon: CalendarRange, main: `Hotel opens ${monthName(a.openingMonth)}`, more: `Budget years ${a.startMonth.slice(0, 4)} to ${Number(a.startMonth.slice(0, 4)) + 2}` },
@@ -62,7 +62,7 @@ const HELP: Record<Section, string> = {
   rooms: "Year 1 to 3 run from the opening month. Occupancy moves evenly from the first month to the last month of each year.",
   food: "Restaurant sales come from seats filled plus meals for guests staying in the rooms.",
   shops: "A shop's rent counts from its start month. Leave the month blank until a start is agreed.",
-  streams: "A line counts from its start month once price and units a month are both entered.",
+  streams: "A line counts from its start month once price and units a month are both entered. A line you add counts under Other.",
   costs: "Yearly amounts from opening, spread evenly over the months. The last box is for each month before opening.",
   season: "1 is an average month, 1.18 is 18% busier. The yearly average occupancy stays as entered.",
   assets: "Depreciation and loan payments start in the opening month.",
@@ -184,8 +184,8 @@ function Fields({ section, a, set, editable }: { section: Section; a: Assumption
           <Heads grid={g} names={["Income", "Price (KES)", "Units a month", "Start month", "Cost %", ""]} />
           {a.streams.map((s, i) => (
             <div key={s.id} className={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] ${line} ${g}`} data-testid={`row-stream-${i}`}>
-              <Cell label="Income" className="col-span-2 sm:col-span-1">{nameBox("streams", i, s.name, "name", "Income")}{s.unit && <span className="mt-0.5 block text-xs text-muted-foreground">Unit: {s.unit}</span>}</Cell>
-              <div className="self-end sm:order-last sm:self-center">{bin("streams", i, s.name)}</div>
+              <Cell label="Income" className="col-span-2 sm:col-span-1">{isAppStream(s.id) ? <span className="block text-sm">{s.name}</span> : nameBox("streams", i, s.name, "name", "Income")}{s.unit && <span className="mt-0.5 block text-xs text-muted-foreground">Unit: {s.unit}</span>}</Cell>
+              <div className="self-end sm:order-last sm:self-center">{!isAppStream(s.id) && bin("streams", i, s.name)}</div>
               <Cell label="Price (KES)"><NumberBox empty label={`Price for ${s.name}`} value={s.price} onChange={(v) => row("streams", i, { price: v })} testId={`input-stream-price-${s.id}`} /></Cell>
               <Cell label="Units a month"><NumberBox empty label={`Units a month for ${s.name}`} value={s.volume} max={100000} onChange={(v) => row("streams", i, { volume: v })} testId={`input-stream-volume-${s.id}`} /></Cell>
               <Cell label="Start month" className="col-start-1 sm:col-start-auto"><MonthBox label={`Start month for ${s.name}`} value={s.start} onChange={(v) => row("streams", i, { start: v })} testId={`input-stream-start-${s.id}`} /></Cell>
