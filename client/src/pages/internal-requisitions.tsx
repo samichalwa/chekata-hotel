@@ -21,6 +21,7 @@ import type {
 import { usePageTab } from "@/lib/page-tab";
 import { SlipDialog, SlipsBanner, SlipsTab } from "@/components/picking-slips";
 import { lateText, loanDate, nairobiToday, type LoanDateChange } from "@shared/loans";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 /** `onLoan`: quantity not back yet. `daysLeft`: days to the return-by date, negative once late. */
 type Ir = InternalRequisition & { onLoan: number; daysLeft: number | null; slipId: number | null; slipNumber: string | null };
@@ -393,6 +394,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
   // Loans are listed by the date they are due; everything else newest first.
   const sorted = irs.filter((r) => show === "all" || (show === "late" ? isLate(r) : r.onLoan > 0))
     .sort((a, b) => (show === "all" ? 0 : (a.returnBy ?? "9999").localeCompare(b.returnBy ?? "9999")) || b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (r) => [r.irNumber, r.purpose, r.requestedBy, storeName(r.storeId), r.slipNumber, titleCase(r.status), r.type]);
   return (
     <Card>
       <SlipDialog id={slipId} onClose={() => setSlipId(null)} />
@@ -402,8 +404,9 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
             <SelectTrigger className="w-40" aria-label="Show" data-testid="select-ir-show"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All requisitions</SelectItem><SelectItem value="loan">Out on loan</SelectItem><SelectItem value="late">Overdue loans</SelectItem></SelectContent>
           </Select>
-          <span className="text-sm text-muted-foreground" data-testid="text-ir-count">{sorted.length} shown</span>
+          <span className="text-sm text-muted-foreground" data-testid="text-ir-count">{list.found} shown</span>
         </div>
+        <ListSearch list={list} label="Search internal requisitions" />
         <NewIrDialog items={items} stores={stores} accounts={accounts} />
       </div>
       {late > 0 && show !== "late" && (
@@ -426,7 +429,8 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((ir) => (
+              {nothingFound(list)}
+              {list.matches.map((ir) => (
                 <Fragment key={ir.id}>
                   <TableRow data-testid={`row-ir-${ir.id}`}>
                     <TableCell className="whitespace-nowrap font-mono">

@@ -28,6 +28,7 @@ import type {
   PurchaseOrder, PurchaseOrderLine,
   GoodsReceipt, GoodsReceiptLine,
 } from "@shared/schema";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -426,10 +427,12 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
   });
 
   const sorted = [...prs].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (r) => [r.prNumber, r.purpose, r.requestedBy, titleCase(r.status)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{prs.length} requisition{prs.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("requisition")}</div>
+        <ListSearch list={list} label="Search purchase requisitions" />
         <NewPrDialog items={items} />
       </div>
       {isLoading ? (
@@ -446,7 +449,8 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((pr) => (
+              {nothingFound(list)}
+              {list.matches.map((pr) => (
                 <Fragment key={pr.id}>
                   <TableRow key={pr.id} data-testid={`row-pr-${pr.id}`}>
                     <TableCell className="font-mono">
@@ -738,10 +742,12 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const sorted = [...orders].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (o) => [o.poNumber, o.supplierName, titleCase(o.status)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{orders.length} order{orders.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("order")}</div>
+        <ListSearch list={list} label="Search purchase orders" />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading purchase orders…</div>
@@ -757,7 +763,8 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((po) => (
+              {nothingFound(list)}
+              {list.matches.map((po) => (
                 <Fragment key={po.id}>
                   <TableRow key={po.id} data-testid={`row-po-${po.id}`}>
                     <TableCell className="font-mono">
@@ -852,10 +859,12 @@ function GoodsReceiptsTab() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [act, setAct] = useState<{ g: Receipt; mode: "return" | "reverse" } | null>(null);
   const sorted = [...receipts].sort((a, b) => b.receivedAt - a.receivedAt);
+  const list = useLongList(sorted, (g) => [g.grnNumber, g.poNumber, g.supplierName, storeName(g.storeId), g.receivedBy, titleCase(g.status)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{receipts.length} goods receipt{receipts.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("goods receipt")}</div>
+        <ListSearch list={list} label="Search goods receipts" />
         <ReturnDialog receipt={act?.g ?? null} mode={act?.mode ?? "return"} onClose={() => setAct(null)} />
       </div>
       {isLoading ? (
@@ -869,7 +878,8 @@ function GoodsReceiptsTab() {
               <TableRow><TableHead>GRN #</TableHead><TableHead>PO #</TableHead><TableHead>Supplier</TableHead><TableHead>Store</TableHead><TableHead>Received by</TableHead><TableHead>Date</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((g) => (
+              {nothingFound(list)}
+              {list.matches.map((g) => (
                 <Fragment key={g.id}>
                   <TableRow key={g.id} data-testid={`row-grn-${g.id}`}>
                     <TableCell className="whitespace-nowrap font-mono">

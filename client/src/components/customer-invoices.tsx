@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
 import { filterInvoices, invoiceTotals, INVOICE_STATUSES, INVOICE_TYPES, type CustomerInvoice, type InvoiceFilter } from "@shared/customer-invoices";
+import { useLongList } from "@/components/long-list";
 
 const num = (v: number) => v.toLocaleString("en-KE", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
 const kes = (v: number) => `KES ${num(v)}`;
@@ -34,6 +35,7 @@ export function CustomerInvoices({ renderEmail }: { renderEmail: (inv: CustomerI
   const excel = `/api/customer-invoices/excel?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`;
   const pick = (v: string) => (v === "all" ? "" : v);
 
+  const list = useLongList(rows);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -74,7 +76,7 @@ export function CustomerInvoices({ renderEmail }: { renderEmail: (inv: CustomerI
             <>
               {/* Phones: one block per invoice */}
               <div className="xl:hidden divide-y divide-card-border">
-                {rows.map((r) => (
+                {list.rows.map((r) => (
                   <div key={r.key} className={`px-3 py-2 space-y-0.5 ${r.status === "cancelled" ? "text-muted-foreground" : ""}`} data-testid={`card-invoice-${r.key}`}>
                     <div className="flex items-start justify-between gap-2"><span className="font-medium min-w-0 break-words">{r.customer}</span><StatusBadge r={r} /></div>
                     <div className="text-xs text-muted-foreground">{r.number} · {INVOICE_TYPES[r.type]} · {r.details} · {formatDate(r.date)}{r.dueDate ? `, due ${formatDate(r.dueDate)}` : ""}</div>
@@ -92,7 +94,7 @@ export function CustomerInvoices({ renderEmail }: { renderEmail: (inv: CustomerI
                     <TableHead className="text-right">Total</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Invoice</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
-                    {rows.map((r) => (
+                    {list.rows.map((r) => (
                       <TableRow key={r.key} className={r.status === "cancelled" ? "text-muted-foreground" : ""} data-testid={`row-invoice-${r.key}`}>
                         <TableCell className="whitespace-nowrap">{formatDate(r.date)}</TableCell>
                         <TableCell>{r.dueDate ? formatDate(r.dueDate) : "—"}</TableCell>

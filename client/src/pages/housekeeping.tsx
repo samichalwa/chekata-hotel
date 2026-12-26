@@ -29,12 +29,12 @@ export default function HousekeepingPage() {
     <div className="p-4 sm:p-6 space-y-4 w-full">
       <PageHeader title="Housekeeping" description="Tap Ready when a room is done, then enter the cleaner and times." action={<ReportIssueDialog trigger={<Button size="sm" variant="outline" data-testid="button-hk-fault"><Wrench className="mr-1 h-4 w-4" />Report a fault</Button>} />} />
       <Tabs page value={tab} onValueChange={setTab}>
-        <div className="overflow-x-auto"><TabsList>
+        <TabsList>
           <TabsTrigger value="rooms">Rooms</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="laundry">Laundry</TabsTrigger>
           <TabsTrigger value="lost">Lost &amp; found</TabsTrigger>
-        </TabsList></div>
+        </TabsList>
         <TabsContent value="history" className="mt-4"><CleaningHistory /></TabsContent>
         <TabsContent value="laundry" className="mt-4"><Laundry /></TabsContent>
         <TabsContent value="lost" className="mt-4"><LostFound /></TabsContent>

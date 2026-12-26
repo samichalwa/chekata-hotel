@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SmsLogTab } from "@/components/sms-log";
 import { formatKES, titleCase, todayISO } from "@/lib/format";
+import { PageButtons, useLongList } from "@/components/long-list";
 
 type Row = { id: number; createdAt: number; docType: string; category: string; sourceId: number; recipientName: string | null; recipientEmail: string | null; amount: number; status: "sent" | "failed" | "skipped"; error: string | null; pdfUrl: string | null };
 type Resp = { from: string; to: string; summary: { total: number; sent: number; failed: number; skipped: number }; rows: Row[]; truncated: boolean };
@@ -31,6 +32,7 @@ function EmailLogTab() {
   const [q, setQ] = useState("");
   const params = new URLSearchParams({ from, to, ...(status !== "all" ? { status } : {}), ...(q.trim() ? { q: q.trim() } : {}) });
   const { data, isLoading, isFetching, error, refetch } = useQuery<Resp>({ queryKey: [`/api/message-log/emails?${params.toString()}`] });
+  const list = useLongList(data?.rows ?? []);
   const s = data?.summary;
   return (
     <div className="space-y-4">
@@ -61,8 +63,8 @@ function EmailLogTab() {
         : isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card>
         : !data?.rows.length ? <Card className="p-8 text-center text-sm text-muted-foreground" data-testid="empty-email-log">No emails {from === to ? `on ${from}` : `from ${from} to ${to}`}{status !== "all" || q ? " match these filters" : ""}.</Card>
         : (
-          <div className="space-y-2">
-            <Card className="divide-y divide-border">{data.rows.map((r) => (
+          <div className="space-y-2" data-long-list>
+            <Card className="divide-y divide-border">{list.rows.map((r) => (
               <div key={r.id} className="px-4 py-1.5" data-testid={`row-email-${r.id}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="tabular-nums text-muted-foreground whitespace-nowrap">{time(r.createdAt)}</span>
@@ -76,6 +78,7 @@ function EmailLogTab() {
                 {r.status === "failed" && r.error && <p className="mt-1 text-xs text-destructive" data-testid={`error-email-${r.id}`}>{r.error}</p>}
               </div>
             ))}</Card>
+            <PageButtons pages={list.pages} />
             {data.truncated && <p className="text-xs text-muted-foreground">Showing the latest 2,000 emails. Choose a shorter date range to see the rest.</p>}
           </div>
         )}

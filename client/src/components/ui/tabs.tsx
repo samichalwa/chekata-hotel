@@ -15,36 +15,16 @@ function Tabs({ page, ...props }: React.ComponentPropsWithoutRef<typeof TabsPrim
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => {
-  const strip = React.useRef<HTMLDivElement>(null)
-  React.useImperativeHandle(ref, () => strip.current!)
-  // On narrow screens the strip scrolls; keep the open tab fully in view without moving the page.
-  React.useEffect(() => {
-    const el = strip.current
-    if (!el) return
-    const show = () => {
-      const on = el.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
-      if (!on || el.scrollWidth <= el.clientWidth) return
-      const a = el.getBoundingClientRect(), b = on.getBoundingClientRect()
-      if (b.left < a.left + 4) el.scrollLeft += b.left - a.left - 4
-      else if (b.right > a.right - 4) el.scrollLeft += b.right - a.right + 4
-    }
-    show()
-    const watch = new MutationObserver(show)
-    watch.observe(el, { subtree: true, childList: true, attributeFilter: ["data-state"] })
-    return () => watch.disconnect()
-  }, [])
-  return (
+>(({ className, ...props }, ref) => (
   <TabsPrimitive.List
-    ref={strip}
+    ref={ref}
     className={cn(
-      "inline-flex h-10 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+      "inline-flex h-auto min-h-10 max-w-full flex-wrap items-center justify-start rounded-md bg-muted p-1 text-muted-foreground",
       className
     )}
     {...props}
   />
-  )
-})
+))
 TabsList.displayName = TabsPrimitive.List.displayName
 
 const TabsTrigger = React.forwardRef<

@@ -27,6 +27,7 @@ import { RecordPaymentButton } from "@/components/record-payment-button";
 import { ConfirmOverrideDialog } from "@/components/confirm-override-dialog";
 import type { Facility, FacilityBooking } from "@shared/schema";
 import { firstName } from "@shared/names";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 const facilityFormSchema = z.object({
   name: z.string().min(1, "Facility name is required"),
@@ -401,6 +402,7 @@ export default function Facilities() {
   const revenue = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + b.totalAmount - (b.creditedAmount ?? 0), 0);
   const upcoming = bookings.filter((b) => b.status === "confirmed" || b.status === "pending_payment").length;
   const sortedBookings = [...bookings].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sortedBookings, (b) => [b.clientName, facilityById.get(b.facilityId)?.name, titleCase(b.status), formatDate(b.eventDate)]);
   const sortedFacilities = [...facilities].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
@@ -423,6 +425,7 @@ export default function Facilities() {
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>
+              <ListSearch list={list} label="Search bookings" />
               <FacilityBookingFormDialog facilities={facilities} trigger={
                 <Button size="sm" disabled={facilities.length === 0} data-testid="button-new-facility-booking"><Plus className="h-4 w-4 mr-1" /> New booking</Button>
               } />
@@ -447,7 +450,8 @@ export default function Facilities() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sortedBookings.map((b) => {
+                    {nothingFound(list)}
+                    {list.matches.map((b) => {
                       const f = facilityById.get(b.facilityId);
                       return (
                         <TableRow key={b.id} data-testid={`row-facility-booking-${b.id}`}>

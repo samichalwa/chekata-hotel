@@ -1,5 +1,5 @@
 import { usePageTab } from "@/lib/page-tab";
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { LimitedTabs } from "@/lib/limited-page";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -28,6 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { parseStoreAccess } from "@shared/store-access";
 import type { Store, InventoryItem, StockLedgerEntry, DefinitionListItem } from "@shared/schema";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 type StockBalance = { itemId: number; storeId: number; balance: number };
 
@@ -51,6 +52,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
   const { data: types = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/store_type/items"] });
   const { data: centres = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/cost_centre/items"] });
   const label = (list: DefinitionListItem[], v: string | null) => list.find((x) => x.code === v)?.label ?? v ?? "—";
+  const list = useLongList(stores, (s) => [s.code, s.name, s.location, label(types, s.type), label(centres, s.costCentre)]);
   const [cardId, setCardId] = useState<number | null>(null);
   const deleteStore = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/inventory/stores/${id}`),
@@ -60,7 +62,8 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{stores.length} store{stores.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("store")}</div>
+        <ListSearch list={list} label="Search stores" />
         {addStores && <StoreFormDialog types={types} centres={centres} trigger={<Button size="sm" data-testid="button-new-store"><Plus className="h-4 w-4 mr-1" /> Add store</Button>} />}
       </div>
       {isLoading ? (
@@ -77,7 +80,8 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {stores.map((s) => (
+              {nothingFound(list)}
+              {list.matches.map((s) => (
                 <TableRow key={s.id} data-testid={`row-store-${s.id}`}>
                   <TableCell className="whitespace-nowrap font-mono">{s.code}</TableCell>
                   <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(s.id)} data-testid={`button-store-card-${s.id}`}>{s.name}</button></TableCell>
@@ -143,7 +147,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-          <Input className="max-w-xs" type="search" placeholder="Search name, code or barcode" aria-label="Search items" value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-search-items" />
+          <Input className="w-full sm:max-w-xs" type="search" placeholder="Search name, code or barcode" aria-label="Search items" value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-search-items" />
           <Select value={use} onValueChange={setUse}>
             <SelectTrigger className="w-44" aria-label="Show stock for" data-testid="select-item-use"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All stock</SelectItem><SelectItem value="sale">For sale</SelectItem><SelectItem value="internal">Internal use</SelectItem><SelectItem value="loan">Can be loaned</SelectItem></SelectContent>
@@ -218,18 +222,21 @@ function StockBalancesTab() {
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const { data: balances = [], isLoading } = useQuery<StockBalance[]>({ queryKey: ["/api/inventory/stock-balances"] });
-  const itemName = (id: number) => items.find((i) => i.id === id)?.name ?? `#${id}`;
-  const itemCode = (id: number) => items.find((i) => i.id === id)?.code ?? "—";
-  const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]), storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
+  const itemName = (id: number) => itemById.get(id)?.name ?? `#${id}`;
+  const itemCode = (id: number) => itemById.get(id)?.code ?? "—";
+  const storeName = (id: number) => storeById.get(id)?.name ?? `#${id}`;
   const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"] });
   const { data: units = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/unit_of_measure/items"] });
   const tabs = useContext(LimitedTabs);
   const [cardId, setCardId] = useState<number | null>(null);
   const nonZero = balances.filter((b) => b.balance !== 0);
+  const list = useLongList(nonZero, (b) => [itemCode(b.itemId), itemName(b.itemId), storeName(b.storeId)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{nonZero.length} balance{nonZero.length === 1 ? "" : "s"} across all stores</div>
+        <div className="text-sm text-muted-foreground">{list.count("balance")} across all stores</div>
+        <ListSearch list={list} label="Search balances" />
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading stock balances…</div>
@@ -242,7 +249,8 @@ function StockBalancesTab() {
               <TableRow><TableHead>Item</TableHead><TableHead>Store</TableHead><TableHead className="text-right">Balance</TableHead></TableRow>
             </TableHeader>
             <TableBody>
-              {nonZero.map((b) => (
+              {nothingFound(list)}
+              {list.matches.map((b) => (
                 <TableRow key={`${b.itemId}-${b.storeId}`} data-testid={`row-balance-${b.itemId}-${b.storeId}`}>
                   <TableCell className="font-medium"><button type="button" className="text-left text-primary underline-offset-4 hover:underline" onClick={() => setCardId(b.itemId)} data-testid={`button-balance-card-${b.itemId}-${b.storeId}`}>{itemCode(b.itemId)} — {itemName(b.itemId)}</button></TableCell>
                   <TableCell>{storeName(b.storeId)}</TableCell>
@@ -272,26 +280,30 @@ function StockLedgerTab() {
     queryKey: ["/api/inventory/stock-ledger", itemFilter, storeFilter],
     queryFn: () => fetch(`/api/inventory/stock-ledger${qs ? `?${qs}` : ""}`, { credentials: "include" }).then((r) => r.json()),
   });
-  const itemName = (id: number) => items.find((i) => i.id === id)?.name ?? `#${id}`;
-  const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? `#${id}`;
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]), storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
+  const itemName = (id: number) => itemById.get(id)?.name ?? `#${id}`;
+  const storeName = (id: number) => storeById.get(id)?.name ?? `#${id}`;
   const sorted = [...entries].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (e) => [itemName(e.itemId), storeName(e.storeId), e.transactionType.replace(/_/g, " "), e.createdBy, e.notes]);
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
         <Select value={itemFilter} onValueChange={setItemFilter}>
-          <SelectTrigger className="w-56" data-testid="select-ledger-item-filter"><SelectValue placeholder="All items" /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-56" data-testid="select-ledger-item-filter"><SelectValue placeholder="All items" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All items</SelectItem>
             {items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={storeFilter} onValueChange={setStoreFilter}>
-          <SelectTrigger className="w-48" data-testid="select-ledger-store-filter"><SelectValue placeholder="All stores" /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48" data-testid="select-ledger-store-filter"><SelectValue placeholder="All stores" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All stores</SelectItem>
             {stores.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}
           </SelectContent>
         </Select>
+        <ListSearch list={list} label="Search stock movements" className="order-none sm:mr-0" />
+        <span className="text-sm text-muted-foreground">{list.count("movement")}</span>
       </div>
       {isLoading ? (
         <div className="p-6 text-sm text-muted-foreground">Loading stock ledger…</div>
@@ -308,7 +320,8 @@ function StockLedgerTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((e) => (
+              {nothingFound(list)}
+              {list.matches.map((e) => (
                 <TableRow key={e.id} data-testid={`row-ledger-${e.id}`}>
                   <TableCell>{new Date(e.createdAt).toLocaleString("en-KE")}</TableCell>
                   <TableCell>{itemName(e.itemId)}</TableCell>

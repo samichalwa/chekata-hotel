@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { errText, kes, refreshShop, send, when, type TillSetup } from "@/lib/shop";
 import { stageLabel, type ShopOrder } from "@shared/shop";
 import { PaymentDialog, ReceiptButtons } from "./payment";
+import { LIST_MAX, ListEnd, ListSearch, useLongList } from "@/components/long-list";
 
 const COLUMNS = [{ id: "new", title: "Pending" }, { id: "preparing", title: "Preparing" }, { id: "ready", title: "Ready" }] as const;
 const NEXT: Record<string, { to: string; label: (o: ShopOrder) => string }> = {
@@ -43,6 +44,7 @@ export function OnlineOrders() {
     onSuccess: (r: any, v) => { refreshShop(); setPay(null); setAsk(null); setConfirm(null); setEdit(null); setReason(""); toast({ title: v.ok, description: r.warning ?? undefined }); },
     onError: (e) => { refreshShop(); toast({ title: "Not done", description: errText(e), variant: "destructive" }); },
   });
+  const list = useLongList(rows, (o) => [o.orderNo, o.customerName, o.phone, o.roomName]);
   const url = (o: ShopOrder, what: string) => `/api/shop/orders/${o.id}/${what}`;
 
   const card = (o: ShopOrder) => {
@@ -75,11 +77,11 @@ export function OnlineOrders() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2"><Button size="sm" variant={done ? "outline" : "default"} aria-pressed={!done} onClick={() => setDone(false)}>Open orders</Button><Button size="sm" variant={done ? "default" : "outline"} aria-pressed={done} onClick={() => setDone(true)} data-testid="button-finished-orders">Finished</Button></div>
+      <div className="flex gap-2"><Button size="sm" variant={done ? "outline" : "default"} aria-pressed={!done} onClick={() => setDone(false)}>Open orders</Button><Button size="sm" variant={done ? "default" : "outline"} aria-pressed={done} onClick={() => setDone(true)} data-testid="button-finished-orders">Finished</Button><ListSearch list={list} label="Search orders" className="order-none ml-auto min-w-0 flex-1 sm:mr-0 sm:flex-none" /></div>
       {isLoading ? <Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-muted-foreground" /> : done
-        ? (rows.length ? <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">{rows.map(card)}</div> : <Card className="p-8 text-center text-sm text-muted-foreground">No finished orders yet.</Card>)
-        : <div className="grid items-start gap-4 lg:grid-cols-3">{COLUMNS.map((c) => { const mine = rows.filter((o) => o.stage === c.id); return (
-          <section key={c.id} className="space-y-3"><h2 className="text-sm font-semibold">{c.title} ({mine.length})</h2>{mine.map(card)}{!mine.length && <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Nothing here.</p>}</section>); })}</div>}
+        ? (rows.length ? <div data-long-list className="space-y-3"><div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">{list.rows.map(card)}</div><ListEnd list={list} /></div> : <Card className="p-8 text-center text-sm text-muted-foreground">No finished orders yet.</Card>)
+        : <div className="grid items-start gap-4 lg:grid-cols-3">{COLUMNS.map((c) => { const mine = list.matches.filter((o) => o.stage === c.id); return (
+          <section key={c.id} className="space-y-3"><h2 className="text-sm font-semibold">{c.title} ({mine.length})</h2>{mine.slice(0, LIST_MAX).map(card)}{mine.length > LIST_MAX && <p className="text-center text-sm text-muted-foreground">First {LIST_MAX} shown. Search to find the others.</p>}{!mine.length && <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Nothing here.</p>}</section>); })}</div>}
 
       {pay && <PaymentDialog total={pay.total} order={pay} allowRoom={!!setup?.allowRoomCharge} busy={act.isPending} onClose={() => setPay(null)} onPay={(p) => act.mutate({ url: url(pay, "collect-payment"), body: p, ok: `${pay.orderNo}: payment saved` })} />}
       <Dialog open={!!confirm} onOpenChange={(v) => !v && setConfirm(null)}>

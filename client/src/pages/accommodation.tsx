@@ -29,6 +29,7 @@ import { ConfirmOverrideDialog } from "@/components/confirm-override-dialog";
 import { CameraCapture } from "@/components/camera-capture";
 import type { Room, AccommodationBooking, GuestIdentityDocument } from "@shared/schema";
 import { firstName } from "@shared/names";
+import { ListEnd, ListSearch, useLongList } from "@/components/long-list";
 
 const roomFormSchema = z.object({
   name: z.string().min(1, "Room name is required"),
@@ -605,6 +606,7 @@ export default function Accommodation() {
   const totalRevenue = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + b.totalAmount - (b.creditedAmount ?? 0), 0);
 
   const sortedBookings = [...bookings].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sortedBookings, (b) => [b.guestName, b.guestPhone, b.bookingRef, roomById.get(b.roomId)?.name, titleCase(b.status), formatDate(b.checkIn)]);
   const sortedRooms = [...rooms].sort((a, b) => a.name.localeCompare(b.name));
 
   const renderActions = (b: (typeof sortedBookings)[number], align: "start" | "end") => (
@@ -718,6 +720,7 @@ export default function Accommodation() {
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>
+              <ListSearch list={list} label="Search bookings" />
               <BookingFormDialog rooms={rooms} trigger={
                 <Button size="sm" data-testid="button-new-booking" disabled={rooms.length === 0}>
                   <Plus className="h-4 w-4 mr-1" /> New booking
@@ -729,9 +732,9 @@ export default function Accommodation() {
             ) : sortedBookings.length === 0 ? (
               <div className="p-8 text-center text-sm text-muted-foreground">No bookings yet. Create the first one.</div>
             ) : (
-              <>
+              <div data-long-list>
               <ul className="divide-y divide-border sm:hidden" data-testid="list-bookings-mobile">
-                {sortedBookings.map((b) => {
+                {list.rows.map((b) => {
                   const room = roomById.get(b.roomId);
                   const balance = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
                   return (
@@ -769,7 +772,7 @@ export default function Accommodation() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sortedBookings.map((b) => {
+                    {list.rows.map((b) => {
                       const room = roomById.get(b.roomId);
                       const balance = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
                       return (
@@ -790,7 +793,8 @@ export default function Accommodation() {
                   </TableBody>
                 </Table>
               </div>
-              </>
+              <ListEnd list={list} />
+              </div>
             )}
           </Card>
         </TabsContent>

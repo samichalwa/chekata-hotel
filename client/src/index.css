@@ -392,6 +392,11 @@
   table.table-stack > tbody > tr > td > * { max-width: 100%; }
 }
 
+/* Record numbers stay on one line. */
+@media (min-width: 640px) {
+  .slim-table td.font-mono { white-space: nowrap; }
+}
+
 /* Slim table rows (see components/ui/table.tsx): with a mouse, buttons in a row are a little smaller so they don't make it taller.
    Touch screens keep full-size buttons. A lone message such as "Nothing here" keeps its space. */
 @media (min-width: 640px) {

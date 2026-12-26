@@ -102,7 +102,7 @@ function TrialBalance({ rows }: { rows: any[] }) {
   return (
     <Table>
       <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Account</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead></TableRow></TableHeader>
-      <TableBody>
+      <TableBody whole>
         {rows.map((r) => <TableRow key={r.accountId}><TableCell className="font-mono">{r.code}</TableCell><TableCell>{r.name}</TableCell><TableCell className="text-right tabular-nums">{r.balance > 0.004 ? formatKES(r.balance) : "—"}</TableCell><TableCell className="text-right tabular-nums">{r.balance < -0.004 ? formatKES(-r.balance) : "—"}</TableCell></TableRow>)}
         <TableRow className="font-semibold"><TableCell /><TableCell>Total</TableCell><TableCell className="text-right tabular-nums">{formatKES(sum(1))}</TableCell><TableCell className="text-right tabular-nums">{formatKES(sum(-1))}</TableCell></TableRow>
       </TableBody>
@@ -135,7 +135,7 @@ function CustomReport({ report: r }: { report: SavedReport }) {
       {!d.rows.length ? <p className="py-8 text-center text-sm text-muted-foreground">Nothing to show for this period.</p> : (
         <Table>
           <TableHeader><TableRow>{d.head.map((h, i) => <TableHead key={i} className={i >= d.firstNumber ? "whitespace-nowrap text-right" : ""}>{h}</TableHead>)}</TableRow></TableHeader>
-          <TableBody>{d.rows.map((x, k) => x.kind === "group" ? <TableRow key={k} className="bg-muted/40"><TableCell colSpan={d.head.length} className="font-semibold">{x.cells[0]}</TableCell></TableRow>
+          <TableBody whole>{d.rows.map((x, k) => x.kind === "group" ? <TableRow key={k} className="bg-muted/40"><TableCell colSpan={d.head.length} className="font-semibold">{x.cells[0]}</TableCell></TableRow>
             : <TableRow key={k} className={x.kind === "total" ? "font-semibold" : ""}>{x.kind === "total" && <TableCell colSpan={d.firstNumber}>{x.cells[0]}</TableCell>}{x.cells.map((v, i) => x.kind === "total" && i < d.firstNumber ? null : <TableCell key={i} className={i >= d.firstNumber ? "text-right tabular-nums" : ""}>{typeof v === "number" ? amount(v) : d.head[i] === "Date" ? formatDate(v) : v}</TableCell>)}</TableRow>)}</TableBody>
         </Table>)}
       {d.total > 200 && d.head[0] === "Date" && <p className="text-xs text-muted-foreground">Showing the first 200 of {d.total.toLocaleString("en-KE")} entries. Excel has them all.</p>}

@@ -14,6 +14,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { formatKES, todayISO, titleCase, formatDate, nightsBetween } from "@/lib/format";
 import type { AccommodationBooking, Facility, FacilityBooking, Order, Staff, Expense, Room, MovieShow, MovieSeatBooking, MaintenanceIssue, MaintenanceCategory, Asset, AssetCategory, AssetDepreciationSchedule } from "@shared/schema";
 import { MAINTENANCE_CATEGORY_LABELS } from "@shared/schema";
+import { DatePair } from "@/components/date-pair";
 
 function firstOfMonthISO(): string {
   const d = new Date();
@@ -200,27 +201,19 @@ export default function Reports() {
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-4">
           <Filter className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">Period</span>
-          <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-40" data-testid="input-report-from-date" />
-          <span className="text-xs text-muted-foreground">to</span>
-          <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-40" data-testid="input-report-to-date" />
+          <span className="mr-auto text-sm text-muted-foreground sm:mr-0">Period</span>
+          <DatePair from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} ids={["input-report-from-date", "input-report-to-date"]} />
           <Button variant="ghost" size="sm" onClick={() => { setFromDate(firstOfMonthISO()); setToDate(todayISO()); }} data-testid="button-reset-report-period">
             This month
           </Button>
-          <span className="ml-auto text-xs text-muted-foreground flex items-center gap-1.5">
+          <span className="ml-auto hidden text-xs text-muted-foreground sm:flex items-center gap-1.5">
             <FileSpreadsheet className="h-3.5 w-3.5" /> Every tab below can be exported on its own too
           </span>
         </div>
       </Card>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        <StatCard label="Total revenue" value={formatKES(totalRevenue)} icon={TrendingUp} accent="success" testId="stat-total-revenue" />
-        <StatCard label="Total costs" value={formatKES(totalCosts)} icon={TrendingDown} accent="warning" testId="stat-total-costs" />
-        <StatCard label="Net profit" value={formatKES(netProfit)} icon={Wallet} accent={netProfit >= 0 ? "success" : "warning"} testId="stat-net-profit" />
-      </div>
-
-      <Tabs page value={pageTab} onValueChange={setPageTab} className="w-full">
-        <TabsList className="flex-wrap h-auto">
+      <Tabs page value={pageTab} onValueChange={setPageTab} className="flex w-full flex-col">
+        <TabsList className="sm:mt-6 sm:self-start">
           <TabsTrigger value="overview" data-testid="tab-report-overview">Overview</TabsTrigger>
           <TabsTrigger value="accommodation" data-testid="tab-report-accommodation">Accommodation</TabsTrigger>
           <TabsTrigger value="facilities" data-testid="tab-report-facilities">Conference &amp; Movie Room</TabsTrigger>
@@ -231,6 +224,13 @@ export default function Reports() {
           <TabsTrigger value="budgeting" data-testid="tab-report-budgeting">Budgeting</TabsTrigger>
           <TabsTrigger value="assets" data-testid="tab-report-assets">Assets</TabsTrigger>
         </TabsList>
+
+        {/* On phones the tabs come first, and the totals follow the chosen report. */}
+        <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 sm:order-first sm:mt-0 ${pageTab === "overview" ? "mt-4" : "order-last mt-6"}`}>
+          <StatCard label="Total revenue" value={formatKES(totalRevenue)} icon={TrendingUp} accent="success" testId="stat-total-revenue" />
+          <StatCard label="Total costs" value={formatKES(totalCosts)} icon={TrendingDown} accent="warning" testId="stat-total-costs" />
+          <StatCard label="Net profit" value={formatKES(netProfit)} icon={Wallet} accent={netProfit >= 0 ? "success" : "warning"} testId="stat-net-profit" />
+        </div>
 
         {/* Overview */}
         <TabsContent value="overview" className="space-y-6 mt-4">

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { todayISO } from "@/lib/format";
+import { PageButtons, useLongList } from "@/components/long-list";
 
 type Row = { id: number; createdAt: number; recipient: string | null; phone: string | null; message: string; source: string; status: "sent" | "failed" | "test"; error: string | null; providerStatus: string | null; cost: string | null; messageId: string | null };
 type Resp = { from: string; to: string; summary: { total: number; sent: number; failed: number; test: number; cost: number }; rows: Row[]; truncated: boolean };
@@ -26,6 +27,7 @@ export function SmsLogTab() {
   const [q, setQ] = useState("");
   const params = new URLSearchParams({ from, to, ...(status !== "all" ? { status } : {}), ...(q.trim() ? { q: q.trim() } : {}) });
   const { data, isLoading, isFetching, error, refetch } = useQuery<Resp>({ queryKey: [`/api/message-log/sms?${params.toString()}`] });
+  const list = useLongList(data?.rows ?? []);
   const s = data?.summary;
   return (
     <div className="space-y-4">
@@ -57,8 +59,8 @@ export function SmsLogTab() {
         : isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card>
         : !data?.rows.length ? <Card className="p-8 text-center text-sm text-muted-foreground" data-testid="empty-sms-log">No texts {from === to ? `on ${from}` : `from ${from} to ${to}`}{status !== "all" || q ? " match these filters" : ""}. Texts are listed from the day this log was switched on.</Card>
         : (
-          <div className="space-y-2">
-            <Card className="divide-y divide-border">{data.rows.map((r) => (
+          <div className="space-y-2" data-long-list>
+            <Card className="divide-y divide-border">{list.rows.map((r) => (
               <div key={r.id} className="px-4 py-1.5" data-testid={`row-sms-${r.id}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="tabular-nums text-muted-foreground whitespace-nowrap">{time(r.createdAt)}</span>
@@ -71,6 +73,7 @@ export function SmsLogTab() {
                 {r.status === "failed" && r.error && <p className="mt-1 text-xs text-destructive" data-testid={`error-sms-${r.id}`}>{r.error}</p>}
               </div>
             ))}</Card>
+            <PageButtons pages={list.pages} />
             {data.truncated && <p className="text-xs text-muted-foreground">Showing the latest 2,000 texts. Choose a shorter date range to see the rest.</p>}
           </div>
         )}

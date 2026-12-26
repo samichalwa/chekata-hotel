@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
 import { RECEIPT_CATEGORIES, RECEIPT_METHODS } from "@shared/receipt-posting";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 type Item = { id: number; docType: string; category: string; recipientName: string | null; createdAt: number; amount: number; method: string; reference: string | null; docNumber: string | null; issue: string | null; defaultBankAccountId: number | null };
 type Bank = { id: number; name: string; bankName?: string | null; accountNumber?: string | null; isActive?: number | boolean };
@@ -27,6 +28,7 @@ export function ReceiptsToPostTab() {
   const key = `/api/finance/receipt-posting/pending?from=${from}`;
   const { data, isLoading } = useQuery<{ enabled: boolean; count: number; total: number; items: Item[] }>({ queryKey: [key] });
   const { data: banks = [] } = useQuery<Bank[]>({ queryKey: ["/api/finance/bank-accounts"] });
+  const list = useLongList(data?.items ?? [], (i) => [i.docNumber, i.reference, i.recipientName, catLabel(i.category), methodLabel(i.method)]);
   const [chosen, setChosen] = useState<Record<number, string>>({});
   const accountFor = (i: Item) => chosen[i.id] ?? (i.defaultBankAccountId ? String(i.defaultBankAccountId) : "");
   const post = useMutation({
@@ -47,6 +49,7 @@ export function ReceiptsToPostTab() {
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5"><Label htmlFor="rtp-from">Receipts from</Label><Input id="rtp-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="input-receipts-to-post-from" /></div>
+          <ListSearch list={list} label="Search receipts" className="order-none sm:mr-0" />
           <p className="text-sm pb-2" data-testid="text-receipts-to-post-summary">{data ? `${data.count} waiting · ${formatKES(data.total)}` : "…"}</p>
         </div>
       </Card>
@@ -56,7 +59,8 @@ export function ReceiptsToPostTab() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={8} className="text-sm text-muted-foreground">Loading…</TableCell></TableRow>}
             {data && data.items.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground" data-testid="text-receipts-to-post-empty">Nothing waiting — every receipt since {from} is posted.</TableCell></TableRow>}
-            {data?.items.map((i) => (
+            {nothingFound(list)}
+            {list.matches.map((i) => (
               <TableRow key={i.id} data-testid={`row-receipt-to-post-${i.id}`}>
                 <TableCell className="text-sm whitespace-nowrap">{when(i.createdAt)}</TableCell>
                 <TableCell className="text-sm whitespace-nowrap">{i.docNumber ?? `#${i.id}`}{i.reference ? <span className="block text-xs text-muted-foreground">{i.reference}</span> : null}</TableCell>

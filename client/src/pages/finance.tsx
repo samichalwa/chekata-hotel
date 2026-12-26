@@ -26,12 +26,13 @@ import { PAY_METHODS, SupplierBillsTab, refreshPayables } from "@/components/sup
 import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { formatKES, formatDate, todayISO } from "@/lib/format";
+import { titleCase, formatKES, formatDate, todayISO } from "@/lib/format";
 import {
   ACCOUNT_TYPE_LABELS,
   type ChartOfAccount, type AccountingPeriod, type JournalEntry, type JournalEntryLine,
   type BankAccount, type PaymentVoucher, type DefinitionListItem,
 } from "@shared/schema";
+import { ListEnd, ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 // ================= Chart of Accounts =================
 function ChartOfAccountsTab() {
@@ -259,6 +260,8 @@ function PeriodsTab() {
 // nothing is deleted, and account balances and reports still include them.
 const JOURNAL_ARCHIVE_DAYS = 21;
 const journalArchiveCutoff = () => new Date(Date.now() - JOURNAL_ARCHIVE_DAYS * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+const JOURNAL_SOURCES: Record<string, string> = { "bar-restaurant": "Bar & Restaurant", shpms: "Seanes Homes" };
+const journalSource = (s: string) => JOURNAL_SOURCES[s] ?? titleCase(s.replace(/-/g, "_"));
 const isArchivedJournal = (entryDate: string) => entryDate < journalArchiveCutoff();
 type JournalLineForm = { accountId: string; debit: string; credit: string; description: string; costCentre?: string };
 
@@ -397,6 +400,7 @@ function JournalEntriesTab() {
   const archived = entries.filter((e) => isArchivedJournal(e.entryDate));
   const current = entries.filter((e) => !isArchivedJournal(e.entryDate));
   const shown = view === "archive" ? archived : current;
+  const list = useLongList(shown, (e) => [e.entryNumber, e.description, journalSource(e.sourceModule), formatDate(e.entryDate)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border">
@@ -405,6 +409,7 @@ function JournalEntriesTab() {
           <Button size="sm" variant={view === "archive" ? "default" : "outline"} aria-pressed={view === "archive"} onClick={() => setView("archive")} data-testid="button-journals-archive">Archive ({archived.length})</Button>
           <span className="text-xs text-muted-foreground">Journals move to Archive after {JOURNAL_ARCHIVE_DAYS} days.</span>
         </div>
+        <ListSearch list={list} label="Search journal entries" />
         <NewJournalEntryDialog accounts={accounts} />
       </div>
       {isLoading ? (
@@ -427,12 +432,13 @@ function JournalEntriesTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((e) => (
+              {nothingFound(list)}
+              {list.matches.map((e) => (
                 <TableRow key={e.id} data-testid={`row-journal-entry-${e.id}`}>
                   <TableCell className="font-mono">{e.entryNumber}</TableCell>
                   <TableCell className="whitespace-nowrap">{formatDate(e.entryDate)}</TableCell>
                   <TableCell>{e.description}</TableCell>
-                  <TableCell className="capitalize">{e.sourceModule.replace(/-/g, " ")}</TableCell>
+                  <TableCell>{journalSource(e.sourceModule)}</TableCell>
                   <TableCell><Badge variant={e.status === "cancelled" ? "outline" : "secondary"}>{e.status === "cancelled" ? "Cancelled" : "Posted"}</Badge></TableCell>
                   <TableCell className="text-right">
                     {e.status === "posted" && (
@@ -724,6 +730,7 @@ function PaymentVouchersTab() {
     onSuccess: (_r, { v, step }) => { refreshPayables(); setPosting(null); setRejecting(null); setReason(""); toast({ title: `${v.voucherNumber} ${{ submit: "sent for approval", review: "reviewed", approve: "approved", reject: "rejected", post: "posted", cancel: "cancelled" }[step]}` }); },
     onError: (err: Error) => toast({ title: "Not done", description: errText(err), variant: "destructive" }),
   });
+  const list = useLongList(vouchers, (v) => [v.voucherNumber, v.payeeName, v.description, v.paymentReference, VOUCHER_STATUS[v.status] ?? v.status]);
   const buttons = (v: PaymentVoucher) => (
     <div className="flex flex-wrap items-center justify-end gap-1">
       {v.status === "draft" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ v, step: "submit" })} data-testid={`button-submit-voucher-${v.id}`}>Submit for approval</Button>}
@@ -737,7 +744,8 @@ function PaymentVouchersTab() {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{vouchers.length} voucher{vouchers.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("voucher")}</div>
+        <ListSearch list={list} label="Search payment vouchers" />
         <VoucherFormDialog accounts={accounts} bankAccounts={bankAccounts} trigger={<Button size="sm" data-testid="button-new-voucher"><Plus className="h-4 w-4 mr-1" /> New payment voucher</Button>} />
       </div>
       {isLoading ? (
@@ -745,8 +753,9 @@ function PaymentVouchersTab() {
       ) : vouchers.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No payment vouchers yet.</div>
       ) : (
+        <div data-long-list>
         <ul className="divide-y divide-border">
-          {vouchers.map((v) => (
+          {list.rows.map((v) => (
             <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5" data-testid={`row-voucher-${v.id}`}>
               <div className="min-w-0 flex-1 basis-56">
                 <div className="flex flex-wrap items-center gap-2"><span className="font-medium break-words">{v.payeeName}</span><Badge variant={voucherStatusVariant[v.status]}>{VOUCHER_STATUS[v.status] ?? v.status}</Badge></div>
@@ -758,6 +767,8 @@ function PaymentVouchersTab() {
             </li>
           ))}
         </ul>
+        <ListEnd list={list} />
+        </div>
       )}
       {posting && <PostVoucherDialog v={posting} busy={act.isPending} onClose={() => setPosting(null)} onPost={(body) => act.mutate({ v: posting, step: "post", body })} />}
       {rejecting && (

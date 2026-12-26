@@ -19,6 +19,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, formatDate, todayISO, nowTs, titleCase } from "@/lib/format";
 import type { Expense } from "@shared/schema";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
+import { DatePair } from "@/components/date-pair";
 
 const categories = ["maintenance", "utilities", "supplies", "staff_other", "marketing", "other"];
 
@@ -149,6 +151,7 @@ export default function Expenses() {
   const totalCosts = filtered.reduce((s, e) => s + e.amount, 0);
   const maintenanceCosts = filtered.filter((e) => e.category === "maintenance").reduce((s, e) => s + e.amount, 0);
   const sorted = [...filtered].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (e) => [e.description, titleCase(e.category), e.paidTo]);
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
@@ -174,9 +177,8 @@ export default function Expenses() {
               {categories.map((c) => <SelectItem key={c} value={c}>{titleCase(c)}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-40" placeholder="From" data-testid="input-filter-from-date" />
-          <span className="text-xs text-muted-foreground">to</span>
-          <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-40" placeholder="To" data-testid="input-filter-to-date" />
+          <DatePair from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} ids={["input-filter-from-date", "input-filter-to-date"]} />
+          <ListSearch list={list} label="Search expenses" className="sm:mr-0" />
           {(categoryFilter !== "all" || fromDate || toDate) && (
             <Button variant="ghost" size="sm" onClick={() => { setCategoryFilter("all"); setFromDate(""); setToDate(""); }} data-testid="button-clear-filters">
               Clear filters
@@ -202,7 +204,8 @@ export default function Expenses() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sorted.map((e) => (
+                {nothingFound(list)}
+                {list.matches.map((e) => (
                   <TableRow key={e.id} data-testid={`row-expense-${e.id}`}>
                     <TableCell>{formatDate(e.date)}</TableCell>
                     <TableCell className="font-medium">{e.description}</TableCell>

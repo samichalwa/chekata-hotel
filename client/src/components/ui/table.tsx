@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { LIST_MAX, PageButtons, usePages } from "@/components/long-list"
 import { cn } from "@/lib/utils"
 
 type TableProps = React.HTMLAttributes<HTMLTableElement> & {
@@ -74,14 +75,24 @@ TableHeader.displayName = "TableHeader"
 
 const TableBody = React.forwardRef<
   HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
+  React.HTMLAttributes<HTMLTableSectionElement> & { whole?: boolean }
+>(({ className, children, whole, ...props }, ref) => {
+  // No table draws more than 200 rows at a time; Previous and Next reach the others.
+  // `whole` is for reports that end in a total and limit their own rows.
+  const rows = React.Children.toArray(children)
+  const pages = usePages(rows.length)
+  const cut = !whole && rows.length > LIST_MAX
+  return (
   <tbody
     ref={ref}
     className={cn("[&_tr:last-child]:border-0", className)}
     {...props}
-  />
-))
+  >
+    {cut ? rows.slice(pages.start, pages.end) : children}
+    {cut && <tr><td colSpan={99} className="border-t border-border p-3 sm:px-4"><PageButtons pages={pages} /></td></tr>}
+  </tbody>
+  )
+})
 TableBody.displayName = "TableBody"
 
 const TableFooter = React.forwardRef<

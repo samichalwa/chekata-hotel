@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { MAINTENANCE_CATEGORIES, MAINTENANCE_CATEGORY_LABELS, MAINTENANCE_STATUSES } from "@shared/schema";
 import type { MaintenanceIssue, MaintenanceCategory, MaintenanceStatus } from "@shared/schema";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 /** Asset picker list — available to Maintenance users even without the Assets module. */
 export type AssetOption = { id: number; assetNumber: string; name: string; location: string | null; status: string };
@@ -270,6 +271,7 @@ export default function Maintenance() {
   }, [issues, statusFilter, categoryFilter, assetFilter]);
 
   const sorted = [...filtered].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (i) => [`#${i.id}`, i.title, i.location, i.reportedBy]);
   const openCount = issues.filter((i) => i.status === "open").length;
   const inProgressCount = issues.filter((i) => i.status === "in_progress").length;
   const resolvedCount = issues.filter((i) => i.status === "resolved").length;
@@ -333,6 +335,7 @@ export default function Maintenance() {
               Clear filters
             </Button>
           )}
+          <ListSearch list={list} label="Search issues" className="sm:ml-auto sm:mr-0" />
         </div>
 
         {isLoading ? (
@@ -356,7 +359,8 @@ export default function Maintenance() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sorted.map((issue) => {
+                {nothingFound(list)}
+                {list.matches.map((issue) => {
                   const advance = nextStatus(issue.status as MaintenanceStatus);
                   const closingBlocked = advance === "closed" && !canClose;
                   let message = `The Chekata Maintenance: update on your report "${issue.title}" (ref #${issue.id}) — status is now ${titleCase(issue.status)}.`;

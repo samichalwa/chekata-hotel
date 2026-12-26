@@ -18,6 +18,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, todayISO } from "@/lib/format";
 import type { BudgetLine, DefinitionListItem } from "@shared/schema";
+import { DatePair } from "@/components/date-pair";
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -150,14 +151,12 @@ export default function Budgeting() {
 
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-4">
-          <span className="text-sm text-muted-foreground">Period</span>
-          <Input type="month" value={fromMonth} onChange={(e) => setFromMonth(e.target.value)} className="w-40" data-testid="input-budget-from-month" />
-          <span className="text-xs text-muted-foreground">to</span>
-          <Input type="month" value={toMonth} onChange={(e) => setToMonth(e.target.value)} className="w-40" data-testid="input-budget-to-month" />
+          <span className="mr-auto text-sm text-muted-foreground sm:mr-0">Period</span>
+          <DatePair type="month" from={fromMonth} to={toMonth} onFrom={setFromMonth} onTo={setToMonth} ids={["input-budget-from-month", "input-budget-to-month"]} />
           <Button variant="ghost" size="sm" onClick={() => { setFromMonth(currentMonthISO()); setToMonth(currentMonthISO()); }} data-testid="button-reset-budget-period">
             This month
           </Button>
-          <div className="ml-auto">
+          <div className="order-2 ml-auto sm:order-none">
             <BudgetLineFormDialog streams={activeStreams} trigger={<Button size="sm" data-testid="button-new-budget-line"><Plus className="h-4 w-4 mr-1" /> Add budget line</Button>} />
           </div>
         </div>

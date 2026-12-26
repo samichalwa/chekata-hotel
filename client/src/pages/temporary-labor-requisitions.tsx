@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { TemporaryLaborRequisition, TemporaryLaborRequisitionLine } from "@shared/schema";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 function extractErrorMessage(raw: string): string {
   const match = raw.match(/^\d+:\s*([\s\S]*)$/);
@@ -207,10 +208,12 @@ function TemporaryLaborRequisitionsTab() {
   });
 
   const sorted = [...tlrs].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (r) => [r.tlrNumber, r.purpose, r.requestedBy, titleCase(r.status)]);
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
-        <div className="text-sm text-muted-foreground">{tlrs.length} requisition{tlrs.length === 1 ? "" : "s"}</div>
+        <div className="text-sm text-muted-foreground">{list.count("requisition")}</div>
+        <ListSearch list={list} label="Search requisitions" />
         <NewTlrDialog />
       </div>
       {isLoading ? (
@@ -227,7 +230,8 @@ function TemporaryLaborRequisitionsTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((tlr) => (
+              {nothingFound(list)}
+              {list.matches.map((tlr) => (
                 <Fragment key={tlr.id}>
                   <TableRow data-testid={`row-tlr-${tlr.id}`}>
                     <TableCell className="font-mono">

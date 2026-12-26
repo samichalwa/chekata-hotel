@@ -10,6 +10,7 @@ import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
@@ -236,7 +237,9 @@ function TablePermissionsTab() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/admin/table-permissions"] }); },
     onError: (err: Error) => toast({ title: "Couldn't save permission", description: err.message, variant: "destructive" }),
   });
-  const nonAdminUsers = users.filter((u) => !u.isAdmin);
+  const nonAdminUsers = users.filter((u) => !u.isAdmin).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const [userId, setUserId] = useState("");
+  const u = nonAdminUsers.find((x) => String(x.id) === userId) ?? nonAdminUsers[0];
   const tableKeys = perms?.tableKeys ?? PERMISSION_TABLE_KEYS;
   const hasModule = (u: SafeUser, k: PermissionTableKey) => { const mine: string[] = JSON.parse(u.permissions || "[]"); return PERMISSION_TABLE_MODULES[k].some((m) => holdsAny(mine, m)); };
   const canWrite = (userId: number, tableKey: PermissionTableKey) => {
@@ -246,38 +249,33 @@ function TablePermissionsTab() {
   return (
     <Card className="p-4 space-y-4">
       <p className="text-sm text-muted-foreground">
-        Switch off to let a user view but not change. A dash means the user has no access to that module. Administrators can always change everything.
+        Choose a user, then switch off a table to let them view but not change it. A dash means they have no access to it. Administrators can always change everything.
       </p>
       {nonAdminUsers.length === 0 ? (
         <div className="p-8 text-center text-sm text-muted-foreground">No non-administrator users yet.</div>
       ) : (
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Table</TableHead>
-                {nonAdminUsers.map((u) => <TableHead key={u.id} className="text-center">{u.fullName}</TableHead>)}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {tableKeys.map((k) => (
-                <TableRow key={k} data-testid={`row-table-permissions-${k}`}>
-                  <TableCell className="py-1.5 sm:py-1.5 font-medium min-w-40 max-w-56 sm:max-w-none lg:whitespace-nowrap">{PERMISSION_TABLE_LABELS[k]}</TableCell>
-                  {nonAdminUsers.map((u) => (
-                    <TableCell key={u.id} className="py-1.5 sm:py-1.5 text-center">
-                      {hasModule(u, k) ? <Switch
-                        aria-label={`${u.fullName}: ${PERMISSION_TABLE_LABELS[k]}`}
-                        checked={canWrite(u.id, k)}
-                        onCheckedChange={(checked) => setRule.mutate({ userId: u.id, tableKey: k, canWrite: checked })}
-                        data-testid={`switch-permission-${u.id}-${k}`}
-                      /> : <span className="text-muted-foreground">–</span>}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="table-permissions-user">User</Label>
+            <Select value={String(u.id)} onValueChange={setUserId}>
+              <SelectTrigger id="table-permissions-user" className="min-w-0 flex-1 sm:w-72 sm:flex-none" data-testid="select-table-permissions-user"><SelectValue /></SelectTrigger>
+              <SelectContent>{nonAdminUsers.map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.fullName}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {tableKeys.map((k) => (
+              <li key={k} className="flex min-h-10 items-center justify-between gap-4 px-3 py-1.5 text-sm sm:px-4" data-testid={`row-table-permissions-${k}`}>
+                <span className="font-medium">{PERMISSION_TABLE_LABELS[k]}</span>
+                {hasModule(u, k) ? <Switch
+                  aria-label={`${u.fullName}: ${PERMISSION_TABLE_LABELS[k]}`}
+                  checked={canWrite(u.id, k)}
+                  onCheckedChange={(checked) => setRule.mutate({ userId: u.id, tableKey: k, canWrite: checked })}
+                  data-testid={`switch-permission-${u.id}-${k}`}
+                /> : <span className="w-9 text-center text-muted-foreground" aria-label="No access">–</span>}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </Card>
   );

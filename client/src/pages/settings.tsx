@@ -32,6 +32,7 @@ import { SignInSecurityCard } from "@/components/sign-in-security";
 import { ReceiptPostingSettingsTab } from "@/components/receipt-posting-settings";
 import { OnlineBookingSettingsTab } from "@/components/online-booking-settings";
 import { CompanyInfoSettingsTab } from "@/components/company-info-settings";
+import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 const settingsFormSchema = z.object({
   hotelName: z.string().min(1, "Hotel name is required"),
@@ -898,6 +899,7 @@ function UsersTab() {
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const { data: users = [], isLoading } = useQuery<SafeUser[]>({ queryKey: ["/api/users"] });
+  const list = useLongList(users, (u) => [u.fullName, u.username]);
 
   const deleteUser = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/users/${id}`),
@@ -911,6 +913,7 @@ function UsersTab() {
         <p className="text-sm text-muted-foreground max-w-2xl">
           Create an account for each employee who needs to sign in — using their @thechekata.com email address as the username — and tick exactly which modules they can access. Administrators always have full access.
         </p>
+        <ListSearch list={list} label="Search users" className="sm:ml-auto sm:mr-0" />
         <UserFormDialog trigger={<Button size="sm" data-testid="button-new-user"><Plus className="h-4 w-4 mr-1" /> Add user</Button>} />
       </div>
       <Card>
@@ -931,7 +934,8 @@ function UsersTab() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((u) => {
+                {nothingFound(list)}
+                {list.matches.map((u) => {
                   const perms: ModuleKey[] = u.isAdmin ? MODULE_KEYS : JSON.parse(u.permissions || "[]");
                   return (
                     <TableRow key={u.id} data-testid={`row-user-${u.id}`}>

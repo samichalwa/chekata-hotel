@@ -429,11 +429,11 @@ export default function WaterSales() {
       </div>
 
       <Tabs page value={pageTab} onValueChange={setPageTab} className="w-full">
-        <div className="overflow-x-auto -mx-1 px-1"><TabsList>
+        <TabsList>
           <TabsTrigger value="history" data-testid="tab-water-history">Sales History</TabsTrigger>
           <TabsTrigger value="pricing" data-testid="tab-water-pricing">Bucket Pricing</TabsTrigger>
           <TabsTrigger value="metered" data-testid="tab-water-metered">Metered customers</TabsTrigger>
-        </TabsList></div>
+        </TabsList>
 
         <TabsContent value="history" className="space-y-4 mt-4">
           <Card>

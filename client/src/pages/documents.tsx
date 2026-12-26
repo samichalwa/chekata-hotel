@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CustomerInvoices } from "@/components/customer-invoices";
 import { formatDate, formatKES, titleCase } from "@/lib/format";
 import type { DocumentRecord } from "@shared/schema";
+import { ListEnd, ListSearch, useLongList } from "@/components/long-list";
 
 const statusConfig: Record<string, { variant: "default" | "secondary" | "outline" | "destructive"; icon: any; label: string }> = {
   sent: { variant: "default", icon: CheckCircle2, label: "Sent" },
@@ -102,6 +103,7 @@ function DocumentLog() {
   const { data: documents = [], isLoading } = useQuery<LogRow[]>({ queryKey: ["/api/documents"] });
 
   const sorted = [...documents].sort((a, b) => b.createdAt - a.createdAt);
+  const list = useLongList(sorted, (d) => [d.recipientName, d.recipientEmail, titleCase(d.docType), categoryLabel[d.category] ?? titleCase(d.category), statusConfig[d.status]?.label]);
   const sentCount = documents.filter((d) => d.status === "sent").length;
   const failedCount = documents.filter((d) => d.status === "failed").length;
   const skippedCount = documents.filter((d) => d.status === "skipped").length;
@@ -118,16 +120,17 @@ function DocumentLog() {
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-card-border">
           <h2 className="text-lg font-semibold">Document log</h2>
+          <ListSearch list={list} label="Search documents" className="sm:mr-0" />
         </div>
         {isLoading ? (
           <div className="p-6 text-sm text-muted-foreground">Loading documents…</div>
         ) : sorted.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">No invoices or receipts yet. They'll appear here as bookings and orders are created and paid.</div>
         ) : (
-          <>
+          <div data-long-list>
           {/* Phones and tablets: two lines per document */}
           <div className="xl:hidden divide-y divide-card-border">
-            {sorted.map((doc) => {
+            {list.rows.map((doc) => {
               const cfg = statusConfig[doc.status] ?? statusConfig.skipped;
               return (
                 <div key={doc.id} className="flex items-center gap-2 px-3 py-1.5" data-testid={`card-document-${doc.id}`}>
@@ -154,7 +157,7 @@ function DocumentLog() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sorted.map((doc) => {
+                {list.rows.map((doc) => {
                   const cfg = statusConfig[doc.status] ?? statusConfig.skipped;
                   const Icon = cfg.icon;
                   return (
@@ -186,7 +189,8 @@ function DocumentLog() {
               </TableBody>
             </Table>
           </div>
-          </>
+          <ListEnd list={list} />
+          </div>
         )}
       </Card>
     </div>
