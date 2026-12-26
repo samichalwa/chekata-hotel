@@ -118,7 +118,8 @@ const COST_NAMES: Record<CostCode, string> = { utilities: "Utilities", maintenan
 
 /** Every assumption that can differ from month to month. The calculation and the screen both read these. */
 export function driversOf(a: Assumptions): Driver[] {
-  const months = monthsFrom(a.startMonth), at = months.map((m) => monthsBetween(a.openingMonth, m)), out: Driver[] = [];
+  const months = monthsFrom(a.startMonth), at = months.map((m) => Math.min(BUDGET_MONTHS - 1, monthsBetween(a.openingMonth, m))), out: Driver[] = [];
+  // The cap keeps the screen working while an opening month before the budget years is being corrected.
   const seasonOf = (m: string) => a.season[Number(m.slice(5, 7)) - 1];
   // Occupancy follows the season but keeps the yearly average that was entered. Years run from opening.
   const base = (i: number) => { const y = a.occupancy[Math.floor(i / 12)]; return y.from + ((i % 12) * (y.to - y.from)) / 11; };
@@ -182,6 +183,20 @@ export function tidyMonthly(a: Assumptions): Assumptions {
   return { ...a, monthly };
 }
 
+/**
+ * Budget years are financial years, January to December. A budget starting later in the year is moved back to January with
+ * nothing in the added months, so every month it had keeps its figures. The months past the third December drop off.
+ */
+export function financialYears(a: Assumptions): Assumptions {
+  const first = a.startMonth, startMonth = `${first.slice(0, 4)}-01`;
+  if (first === startMonth || a.openingMonth > addMonths(startMonth, BUDGET_MONTHS - 1)) return a;
+  const held = <T extends { start: string | null }>(rows: T[]) => rows.map((x) => (x.start && x.start < first ? { ...x, start: first } : x)), monthly: Monthly = { ...a.monthly };
+  for (const c of COST_CODES) if (a.costs[c].before) monthly[`costs.${c}`] = { ...Object.fromEntries(monthsFrom(startMonth).filter((m) => m < first).map((m) => [m, 0])), ...monthly[`costs.${c}`] };
+  return tidyMonthly({ ...a, startMonth, staff: held(a.staff), shops: held(a.shops), streams: held(a.streams), ...(a.monthly || Object.keys(monthly).length ? { monthly } : {}) });
+}
+/** "2027" for January to December, or the first and last month for a budget approved before years ran that way. */
+export const yearName = (months: string[], first: number, name: (m: string) => string) => (months[first].endsWith("-01") ? months[first].slice(0, 4) : `${name(months[first])} – ${name(months[first + 11])}`);
+
 /** Assumptions to monthly lines. Kept apart from adjustments so a hand change can always be undone. */
 export function calculateBudget(a: Assumptions, adjustments: Adjustments = {}): Budget {
   const months = monthsFrom(a.startMonth), defs = budgetLinesOf(a), drivers = driversOf(a), by = new Map(drivers.map((d) => [d.key, d.values]));
@@ -239,12 +254,12 @@ export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number
 export function startingAssumptions(): Assumptions {
   const staff: [string, number, number][] = [["Operations Manager", 1, 60000], ["Front Office Associate (AM/PM flex)", 1, 20000], ["Accounts / eTIMS (part-time 3–4 days/wk)", 1, 12000], ["Chef (Head of Kitchen)", 1, 30000], ["Cook", 1, 22000],
     ["F&B Service / Waitstaff", 2, 15000], ["Bartender", 1, 18000], ["Housekeeping Attendant (incl. Laundry)", 2, 15000], ["Maintenance Technician", 1, 10000], ["Security", 1, 12000], ["Pool Attendant / grounds", 1, 15000], ["Conference/Events Coordinator", 0, 20000], ["Stores / Receiving", 0, 22000]];
-  const streams: [string, string, string, number | null, number | null, string | null][] = [["events", "Special events", "Event", null, null, null], ["electricity", "Shop electricity", "kWh", 32, null, "2027-01"], ["water", "Metered water", "Average month", 7738.75, 1, "2026-11"],
-    ["bucket", "Bucket and bulk water", "Sale", null, null, null], ["wifi", "Wi-Fi hotspot", "1,000 MB", 500, null, null], ["shop", "Hotel shop", "Sale", null, null, "2026-12"], ["printing", "Printing and copying", "Page", null, null, "2026-12"],
+  const streams: [string, string, string, number | null, number | null, string | null][] = [["events", "Special events", "Event", null, null, null], ["electricity", "Shop electricity", "kWh", 32, null, "2027-03"], ["water", "Metered water", "Average month", 7738.75, 1, "2027-03"],
+    ["bucket", "Bucket and bulk water", "Sale", null, null, null], ["wifi", "Wi-Fi hotspot", "1,000 MB", 500, null, null], ["shop", "Hotel shop", "Sale", null, null, "2027-03"], ["printing", "Printing and copying", "Page", null, null, "2027-03"],
     ["pool", "Swimming pool", "Entry", null, null, null], ["laundry", "Guest laundry", "Load", null, null, null], ["showers", "Showers", "Ticket", null, null, null]];
   const cost = (...annual: [number, number, number]) => ({ annual, before: 0 });
   return {
-    startMonth: "2027-03", openingMonth: "2027-03",
+    startMonth: "2027-01", openingMonth: "2027-03",
     rooms: [{ id: "standard", name: "Standard rooms", count: 8, rate: 2500 }, { id: "executive", name: "Executive rooms", count: 2, rate: 4500 }],
     occupancy: [{ from: 35, to: 55 }, { from: 55, to: 55 }, { from: 56, to: 64 }],
     dayUse: [4, 5, 6], dayUseRate: 80,
@@ -255,7 +270,7 @@ export function startingAssumptions(): Assumptions {
     conference: { delegates: 60, minimum: 30, events: 1, rate: 1200 },
     staff: staff.map(([position, count, salary], i) => ({ id: `p${i + 1}`, position, count, salary, start: null })),
     payroll: { raise: 8, benefits: 7.5, nita: 50 },
-    shops: ([["SH01", 5000, null], ["SH02", 5500, null], ["SH03", 6000, null], ["SH04", 7000, "2027-01"], ["SH05", 6000, null]] as [string, number, string | null][]).map(([name, rent, start]) => ({ id: name.toLowerCase(), name, rent, start })),
+    shops: ([["SH01", 5000, null], ["SH02", 5500, null], ["SH03", 6000, null], ["SH04", 7000, "2027-03"], ["SH05", 6000, null]] as [string, number, string | null][]).map(([name, rent, start]) => ({ id: name.toLowerCase(), name, rent, start })),
     streams: streams.map(([id, name, unit, price, volume, start]) => ({ id, name, unit, price, volume, start, costPct: 0 })),
     costs: { utilities: cost(600000, 650000, 700000), maintenance: cost(240000, 408000, 444000), marketing: cost(600000, 400000, 400000), insurance: cost(200000, 200000, 200000), admin: cost(900000, 700000, 700000) },
     commission: { rate: 12, share: 20 },

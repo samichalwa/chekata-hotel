@@ -52,8 +52,8 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
   const saved: Edit | null = useMemo(() => (plan ? { revision: plan.revision, name: plan.name, note: plan.note, assumptions: plan.assumptions, adjustments: plan.adjustments } : null), [plan]);
   const edit = (plan && unsaved.get(plan.id)) || saved, dirty = !!plan && unsaved.has(plan.id), draft = plan?.status === "draft", open = draft && canEdit;
   const budget = useMemo(() => (edit ? calculateBudget(edit.assumptions, edit.adjustments) : null), [edit]);
-  // Starts on this month, or on the budget's first month while that is still ahead.
-  const [month, setMonth] = useState(lastMonth ?? thisMonth()), at = Math.max(0, budget?.months.indexOf(month) ?? 0);
+  // Starts on this month, or on the opening month while that is still ahead.
+  const [month, setMonth] = useState(lastMonth ?? thisMonth()), shown = edit && !lastMonth && month < edit.assumptions.openingMonth ? edit.assumptions.openingMonth : month, at = Math.max(0, budget?.months.indexOf(shown) ?? 0);
   const goTo = (i: number) => { lastMonth = budget!.months[i]; setMonth(lastMonth); };
   const [naming, setNaming] = useState<null | { fromId: number | null; name: string }>(null), [approving, setApproving] = useState(false), [uploading, setUploading] = useState(false), [removing, setRemoving] = useState<BudgetPlanSummary | null>(null);
 
@@ -115,7 +115,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
 
   return (
     <div className="p-4 sm:p-6 space-y-5 w-full">
-      <PageHeader title="Budgeting" description="Plan 36 months, approve the budget, then follow it against what Finance has posted." />
+      <PageHeader title="Budgeting" description="Plan three financial years, January to December, approve the budget, then follow it against what Finance has posted." />
       <Tabs page value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="budget" data-testid="tab-budget">Budget</TabsTrigger>
@@ -261,8 +261,8 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
   const month = thisMonth();
   const [from, setFrom] = useState(month), [to, setTo] = useState(month), [linking, setLinking] = useState(false);
   const { data, isLoading, error } = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${from}&to=${to}`], enabled: !!from && !!to, refetchOnMount: "always" });
-  // The budget year holding the last month chosen. It starts in the approved budget's first month of the year.
-  const start = data?.version?.startMonth ?? "2027-03", yearOf = (m: string) => { const y = `${m.slice(0, 4)}-${start.slice(5)}`; return y <= m ? y : addMonths(y, -12); }, y0 = to ? yearOf(to) : "", y1 = y0 && addMonths(y0, 11);
+  // The financial year, January to December, holding the last month chosen.
+  const yearOf = (m: string) => `${m.slice(0, 4)}-01`, y0 = to ? yearOf(to) : "", y1 = y0 && addMonths(y0, 11);
   const ytd = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${to}`], enabled: !!data && !!to, refetchOnMount: "always" }).data, whole = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${y1}`], enabled: !!data && !!to, refetchOnMount: "always" }).data;
   const sum = (g: string, k: "budget" | "actual", d = data) => d?.rows.filter((r) => r.group === g).reduce((s, r) => s + r[k], 0) ?? 0;
   const loose = (t: string, d = data) => d?.unlinked.filter((u) => u.type === t).reduce((s, u) => s + u.amount, 0) ?? 0;

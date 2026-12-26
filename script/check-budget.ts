@@ -1,5 +1,5 @@
 /** Proves the budget gives the planning model's yearly figures when it starts and opens in July 2027, the month the model used. Run: npx tsx script/check-budget.ts */
-import { calculateBudget, startingAssumptions, assumptionsSchema } from "../shared/budget-model";
+import { calculateBudget, financialYears, startingAssumptions, assumptionsSchema, type Assumptions } from "../shared/budget-model";
 const a = { ...startingAssumptions(), startMonth: "2027-07", openingMonth: "2027-07" }; assumptionsSchema.parse(a);
 const b = calculateBudget(a), year = (v: number[], y: number) => v.slice(y * 12, y * 12 + 12).reduce((s, x) => s + x, 0);
 const WANT: Record<string, number[]> = {
@@ -12,4 +12,9 @@ let bad = 0;
 const see = (k: string, y: number, got: number, want: number, slack = 1) => { const ok = Math.abs(got - want) <= slack; if (!ok) bad++; console.log(ok ? "ok " : "BAD", k, `year ${y + 1}`, got.toFixed(2), want.toFixed(2)); };
 for (const [k, w] of Object.entries(WANT)) w.forEach((v, y) => see(k, y, year(b.lines.find((l) => l.code === k)!.amounts, y), v));
 for (const [k, w] of Object.entries(TOTAL)) w.forEach((v, y) => see(k, y, year(b.totals.map((t) => (t as any)[k]), y), v, y && k !== "income" ? 5 : 1));
+// A budget that started in March is moved to January to December years: nothing in January and February, every later month as it was.
+const base = startingAssumptions(), march: Assumptions = { ...base, startMonth: "2027-03", shops: base.shops.map((x, i) => (i ? x : { ...x, start: "2026-11" })), staff: base.staff.map((x, i) => (i ? x : { ...x, start: "2026-12" })), costs: { ...base.costs, admin: { ...base.costs.admin, before: 9000 } }, openingMonth: "2027-05", monthly: { "staff.p2.count": { "2027-03": 1, "2030-01": 4 } } };
+const was = calculateBudget(march), now = calculateBudget(assumptionsSchema.parse(financialYears(march)));
+const same = now.months[0] === "2027-01" && now.months[35] === "2029-12" && now.lines.every((l, k) => l.amounts.every((v, i) => (i < 2 ? v === 0 : v === was.lines[k].amounts[i - 2])));
+console.log(same ? "ok " : "BAD", "January to December years keep every month's figures"); if (!same) bad++;
 process.exit(bad ? 1 : 0);

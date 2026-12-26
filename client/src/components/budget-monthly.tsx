@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { maxOf, periodOf, yearStart, type Assumptions, type Budget, type Driver, type DriverSection } from "@shared/budget-model";
+import { maxOf, periodOf, yearName, yearStart, type Assumptions, type Budget, type Driver, type DriverSection } from "@shared/budget-model";
 import { monthName, NumberField } from "@/components/budget-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,7 +14,7 @@ export function PeriodPicker({ budget, at, onChange }: { budget: Budget; at: num
     <div className="flex w-full gap-2 sm:w-auto">
       <Select value={String(first)} onValueChange={(v) => onChange(Number(v) + (at - first))}>
         <SelectTrigger className="min-w-0 flex-1 sm:w-52 sm:flex-none" aria-label="Budget year" data-testid="select-period-year"><SelectValue /></SelectTrigger>
-        <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{monthName(budget.months[y])} – {monthName(budget.months[y + 11])}</SelectItem>)}</SelectContent>
+        <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{yearName(budget.months, y, monthName)}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={String(at)} onValueChange={(v) => onChange(Number(v))}>
         <SelectTrigger className="w-28 shrink-0 sm:w-32" aria-label="Month" data-testid="select-period-month"><SelectValue /></SelectTrigger>
@@ -98,7 +98,7 @@ function MonthsDialog({ d, budget, first, a, editable, onChange, onClose }: { d:
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="px-5 sm:px-0">{d.name}{d.group !== d.name ? `, ${d.group.charAt(0).toLowerCase()}${d.group.slice(1)}` : ""}</DialogTitle>
-          <DialogDescription>{monthName(budget.months[first])} – {monthName(budget.months[first + 11])}. {d.kind === "sum" ? "Full year" : d.kind === "avg" ? "Average" : "At year end"}: {usable.length ? show(d, year) : "–"}{!editable && ". View only"}</DialogDescription>
+          <DialogDescription>{yearName(budget.months, first, monthName)}. {d.kind === "sum" ? "Full year" : d.kind === "avg" ? "Average" : "At year end"}: {usable.length ? show(d, year) : "–"}{!editable && ". View only"}</DialogDescription>
         </DialogHeader>
         <fieldset disabled={!editable} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-0.5 pb-1">
           {!usable.length ? <p className="py-4 text-sm text-muted-foreground">The hotel isn't open in this year.</p> : (

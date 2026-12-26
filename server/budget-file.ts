@@ -1,6 +1,6 @@
 // The budget file: a workbook with every assumption to fill in, uploaded again as a new draft. Column A (hidden) holds each row's reference, so rows can be moved or renamed.
 import ExcelJS from "exceljs";
-import { COST_CODES, addMonths, assumptionsSchema, budgetLinesOf, driversOf, maxOf, monthsFrom, type Adjustments, type Assumptions, type Monthly } from "@shared/budget-model";
+import { COST_CODES, addMonths, assumptionsSchema, budgetLinesOf, driversOf, financialYears, maxOf, monthsFrom, type Adjustments, type Assumptions, type Monthly } from "@shared/budget-model";
 import { addTitleBlock, styleHeaderRow } from "./reports-excel";
 
 type Kind = "text" | "unit" | "number" | "optional" | "month" | "monthOrBlank";
@@ -201,7 +201,7 @@ export async function readBudgetFile(buf: Buffer): Promise<ReadFile> {
       seen.set(hit.key, r.number);
       months.forEach((m, i) => {
         const c = r.getCell(i + 4); if (raw(c) == null) return;
-        if (hit.closed?.[i]) { bad(at(c), "the hotel isn't open yet in this month. Clear the cell."); return; }
+        if (hit.closed?.[i]) { if (raw(c) === 0) return; bad(at(c), "the hotel isn't open yet in this month. Clear the cell."); return; }
         const v = number(c, max(hit.key), min); if (v !== null) (out[hit.key] ??= {})[m] = v;
       });
     }
@@ -209,5 +209,5 @@ export async function readBudgetFile(buf: Buffer): Promise<ReadFile> {
   };
   const monthly = grid(MONTHLY, driversOf(plan), maxOf, 0);
   const adjustments = grid(BY_HAND, budgetLinesOf(plan).map((l) => ({ key: l.code, group: GROUP_NAMES[l.group], name: l.name })), () => MONEY, -MONEY);
-  return { name, assumptions: problems.length ? null : { ...plan, monthly }, adjustments, problems };
+  return { name, assumptions: problems.length ? null : financialYears({ ...plan, monthly }), adjustments, problems };
 }
