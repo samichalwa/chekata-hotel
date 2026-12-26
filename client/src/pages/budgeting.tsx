@@ -4,7 +4,7 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, PiggyBank, TrendingUp, TrendingDown, Trash2 } from "lucide-react";
-import { PageHeader, StatCard } from "@/components/stat-card";
+import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
@@ -18,7 +18,6 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES, todayISO } from "@/lib/format";
 import type { BudgetLine, DefinitionListItem } from "@shared/schema";
-import { useCurrentUser } from "@/hooks/use-auth";
 import { BudgetPlanner } from "@/components/budget-planner";
 import { DatePair } from "@/components/date-pair";
 
@@ -121,12 +120,10 @@ function BudgetLineFormDialog({ streams, trigger }: { streams: DefinitionListIte
 }
 
 export default function Budgeting() {
-  const { data: user } = useCurrentUser();
-  // Budget planning is only in Test for now. The server holds the same rule (OPEN_IN in server/budget-plans.ts).
-  return user?.environment === "test" ? <BudgetPlanner targets={<IncomeTargets />} /> : <div className="p-4 sm:p-6 space-y-6 w-full"><IncomeTargets heading /></div>;
+  return <BudgetPlanner targets={<IncomeTargets />} />;
 }
 
-function IncomeTargets({ heading = false }: { heading?: boolean }) {
+function IncomeTargets() {
   const { toast } = useToast();
   const [fromMonth, setFromMonth] = useState(currentMonthISO());
   const [toMonth, setToMonth] = useState(currentMonthISO());
@@ -152,11 +149,6 @@ function IncomeTargets({ heading = false }: { heading?: boolean }) {
 
   return (
   <div className="space-y-6">
-      {heading && <PageHeader
-        title="Budgeting"
-        description="Set monthly income-stream budgets and track variance against posted Finance actuals. Income streams are fully configurable in Lists."
-      />}
-
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-4">
           <span className="mr-auto text-sm text-muted-foreground sm:mr-0">Period</span>

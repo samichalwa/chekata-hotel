@@ -5,20 +5,11 @@ import { z } from "zod";
 import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
 import type { ActualRow, BudgetActuals, BudgetFileCheck, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
 import { requireCanApproveBudget, requireCanEditBudget, requireModule } from "./auth";
-import { getCurrentEnvironment } from "./db-context";
 import { sql } from "./storage";
 import { ShopError, r2, who, wrap } from "./shop";
 import { sendWorkbook } from "./area-reports";
 import { budgetFile, readBudgetFile } from "./budget-file";
 import { addTitleBlock, styleHeaderRow, styleTotalsRow } from "./reports-excel";
-
-/** Where budget planning may be used. Add "live" to release it there. The screen reads `planning` from the sign-in environment in client/src/pages/budgeting.tsx. */
-const OPEN_IN = new Set(["test"]);
-export const budgetPlanningOpen = () => OPEN_IN.has(getCurrentEnvironment());
-const run = (fn: Parameters<typeof wrap>[0]) => wrap(async (req, res) => {
-  if (!budgetPlanningOpen()) throw new ShopError("Budget planning is only available in the Test environment.", 404);
-  return fn(req, res);
-});
 
 const TABLES = `
 CREATE TABLE IF NOT EXISTS budget_versions (
@@ -76,8 +67,9 @@ async function writeTargets(tx: any, id: number, name: string, a: Assumptions) {
 async function tagIncomeAccounts(tx: any) {
   for (const x of await accounts(tx)) if (x.type === "income" && linkOf(x) !== (x.stream ?? "")) await tx`UPDATE chart_of_accounts SET income_stream_code = ${linkOf(x) || null} WHERE code = ${x.code}`;
 }
-/** Copying Live over Test clears the targets and the streams on accounts; the approved budget puts its own back. */
+/** Copying Live over Test brings Live's targets and clears the streams on accounts; the budget approved in Test puts its own back. */
 export async function restoreBudgetTargets(db: any) {
+  await db`UPDATE budget_lines SET version_id = NULL WHERE version_id IS NOT NULL`; // the numbers belong to Live's budgets, which are not copied
   const done = await db`SELECT * FROM budget_versions WHERE status IN ('approved', 'superseded') ORDER BY approved_at, id`; // oldest first, as they were approved
   if (done.length) await db.begin(async (tx: any) => { for (const r of done) await writeTargets(tx, r.id, r.name, JSON.parse(r.assumptions)); await tagIncomeAccounts(tx); });
 }
@@ -129,7 +121,6 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
 }
 /** For the Owner's alerts: cost lines already past this month's budget. */
 export async function overBudgetNow() {
-  if (!budgetPlanningOpen()) return [];
   const m = today().slice(0, 7), a = await budgetActuals(m, m);
   return a.hasBudget ? a.rows.filter((r) => r.flag === "over").sort((x, y) => y.difference - x.difference) : [];
 }
@@ -213,17 +204,17 @@ const change = z.object({ revision: z.number(), name: z.string().trim().min(1, "
 const view = requireModule("budgeting");
 
 export function registerBudgetPlanRoutes(app: Express) {
-  app.get("/api/budget-plans", view, run(async (_req, res) => {
+  app.get("/api/budget-plans", view, wrap(async (_req, res) => {
     res.json((await sql`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
   }));
-  app.post("/api/budget-plans", view, requireCanEditBudget, run(async (req, res) => {
+  app.post("/api/budget-plans", view, requireCanEditBudget, wrap(async (req, res) => {
     const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, a: Assumptions = base ? JSON.parse(base.assumptions) : startingAssumptions();
     const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at)
       VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
-  app.get("/api/budget-plans/:id", view, run(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
-  app.patch("/api/budget-plans/:id", view, requireCanEditBudget, run(async (req, res) => {
+  app.get("/api/budget-plans/:id", view, wrap(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
+  app.patch("/api/budget-plans/:id", view, requireCanEditBudget, wrap(async (req, res) => {
     const b = read(change, req.body), adj = tidy(b.assumptions, b.adjustments); b.assumptions = tidyMonthly(b.assumptions);
     await sql.begin(async (tx: any) => {
       const r = await find(String(req.params.id), tx, true);
@@ -233,16 +224,16 @@ export function registerBudgetPlanRoutes(app: Express) {
     });
     res.json(plan(await find(String(req.params.id))));
   }));
-  app.delete("/api/budget-plans/:id", view, requireCanEditBudget, run(async (req, res) => {
+  app.delete("/api/budget-plans/:id", view, requireCanEditBudget, wrap(async (req, res) => {
     const gone = await sql`DELETE FROM budget_versions WHERE id = ${Number(req.params.id)} AND status = 'draft' RETURNING id`;
     if (!gone.length) { await find(String(req.params.id)); fail("Only a draft can be deleted.", 409); }
     res.status(204).end();
   }));
-  app.get("/api/budget-plans/:id/approval", view, run(async (req, res) => {
+  app.get("/api/budget-plans/:id/approval", view, wrap(async (req, res) => {
     const r = await find(String(req.params.id)), [now] = await sql`SELECT name FROM budget_versions WHERE status = 'approved'`;
     res.json({ handEntered: (await handEntered(sql, JSON.parse(r.assumptions))).length, replaces: now?.name ?? null });
   }));
-  app.post("/api/budget-plans/:id/approve", view, requireCanApproveBudget, run(async (req, res) => {
+  app.post("/api/budget-plans/:id/approve", view, requireCanApproveBudget, wrap(async (req, res) => {
     await sql.begin(async (tx: any) => {
       await tx`LOCK TABLE budget_versions IN SHARE ROW EXCLUSIVE MODE`; // two approvals at once would leave two approved budgets
       const r = await find(String(req.params.id), tx);
@@ -259,17 +250,17 @@ export function registerBudgetPlanRoutes(app: Express) {
     });
     res.json(plan(await find(String(req.params.id))));
   }));
-  app.get("/api/budget-plans/:id/excel", view, run(async (req, res) => {
+  app.get("/api/budget-plans/:id/excel", view, wrap(async (req, res) => {
     const p = plan(await find(String(req.params.id)));
     await sendWorkbook(res, budgetWorkbook(p, calculateBudget(p.assumptions, p.adjustments)), (/budget/i.test(p.name) ? p.name : `Budget ${p.name}`).replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, ""), { start: 0, end: 0 });
   }));
   // The file to fill in, holding a budget's figures or, without `from`, the starting ones.
-  app.get("/api/budget-file", view, run(async (req, res) => {
+  app.get("/api/budget-file", view, wrap(async (req, res) => {
     const p = req.query.from ? plan(await find(String(req.query.from))) : null;
     await sendWorkbook(res, budgetFile(p ? `${p.name} – new`.slice(0, 80) : "New budget", p?.assumptions ?? startingAssumptions(), p?.adjustments ?? {}), "Budget-File", { start: 0, end: 0 } as any);
   }));
   // Reads a filled-in file. With `create` it becomes a new draft; without, only the check is returned.
-  app.post("/api/budget-file", view, requireCanEditBudget, run(async (req, res) => {
+  app.post("/api/budget-file", view, requireCanEditBudget, wrap(async (req, res) => {
     const data = String(req.body?.dataBase64 ?? ""), buf = Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
     if (!buf.length) fail("Choose a file to upload.");
     if (buf.length > 5 * 1024 * 1024) fail("The file is larger than 5 MB.");
@@ -284,16 +275,16 @@ export function registerBudgetPlanRoutes(app: Express) {
       VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
-  app.get("/api/budget-actuals", view, run(async (req: Request, res) => {
+  app.get("/api/budget-actuals", view, wrap(async (req: Request, res) => {
     const { from, to } = req.query as Record<string, string>;
     if (!MONTH.test(from) || !MONTH.test(to) || from > to) fail("Choose the first and last month.");
     res.json(await budgetActuals(from, to));
   }));
-  app.get("/api/budget-account-links", view, run(async (_req, res) => {
+  app.get("/api/budget-account-links", view, wrap(async (_req, res) => {
     const streams = await sql`SELECT i.code, i.label AS name FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' AND i.active = 1 ORDER BY i.sort_order`;
     res.json({ accounts: (await accounts()).map((a) => ({ code: a.code, name: a.name, type: a.type, line: linkOf(a) })), streams, costs: COST_LINES });
   }));
-  app.put("/api/budget-account-links", view, requireCanEditBudget, run(async (req, res) => {
+  app.put("/api/budget-account-links", view, requireCanEditBudget, wrap(async (req, res) => {
     const links = read(z.array(z.object({ code: z.string().min(1).max(40), line: z.string().max(60) })).max(1000), req.body?.links);
     await sql.begin(async (tx: any) => {
       const known = await accounts(tx), streams = new Set((await tx`SELECT i.code FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream'` as any[]).map((x) => x.code));
