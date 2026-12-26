@@ -32,8 +32,8 @@ const PAGE = "/purchasing/receipts", O = "/api/purchasing/orders";
 /** Everything that arrived and was kept is on approved bills, and every bill on the order is paid. `o` is the order's alias in the query. */
 export const orderDone = (o: string) => sql`(${sql(o)}.status = 'received'
   AND (EXISTS (SELECT 1 FROM supplier_bills b WHERE b.po_id = ${sql(o)}.id AND b.status = 'approved')
-    OR NOT EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = ${sql(o)}.id AND (CASE WHEN ${sql(o)}.type = 'direct' THEN l.quantity ELSE l.quantity_received END) - COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.po_line_id = l.id AND r.status = 'posted' AND r.replace = 0), 0) > 0.0001))
-  AND NOT EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = ${sql(o)}.id AND (CASE WHEN ${sql(o)}.type = 'direct' THEN l.quantity ELSE l.quantity_received END) - COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.po_line_id = l.id AND r.status = 'posted' AND r.replace = 0), 0) > 0.0001
+    OR NOT EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = ${sql(o)}.id AND l.quantity_received - COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.po_line_id = l.id AND r.status = 'posted' AND r.replace = 0), 0) > 0.0001))
+  AND NOT EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = ${sql(o)}.id AND l.quantity_received - COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.po_line_id = l.id AND r.status = 'posted' AND r.replace = 0), 0) > 0.0001
     + COALESCE((SELECT SUM(x.quantity) FROM supplier_bill_lines x JOIN supplier_bills b ON b.id = x.bill_id WHERE x.po_line_id = l.id AND b.status = 'approved'), 0)
     - COALESCE((SELECT SUM(x.quantity) FROM supplier_credit_lines x JOIN supplier_credits c ON c.id = x.credit_id WHERE x.po_line_id = l.id AND c.status <> 'cancelled'), 0))
   AND NOT EXISTS (SELECT 1 FROM supplier_bills b WHERE b.po_id = ${sql(o)}.id AND b.status NOT IN ('cancelled', 'rejected') AND (b.status <> 'approved'
@@ -130,7 +130,7 @@ export function registerOrderRoutes(app: Express) {
     res.json(inMyStores(req, await storage.listGoodsReceipts()).map((g: any) => ({ ...g, ...states.get(g.id), poNumber: by.get(g.poId)?.po_number ?? "", supplierName: by.get(g.poId)?.supplier ?? "" })));
   }));
   app.get("/api/purchasing/goods-receipts/:id/lines", can, wrap(async (req, res) => {
-    const id = Number(req.params.id) || 0, by = new Map<number, any>((await sql`SELECT i.id, i.code, i.name, i.unit_of_measure AS unit FROM inventory_items i JOIN goods_receipt_lines l ON l.item_id = i.id WHERE l.grn_id = ${id}` as any[]).map((i) => [i.id, i]));
-    res.json((await storage.getGoodsReceiptLines(id)).map((l) => { const i = by.get(l.itemId); return { ...l, itemCode: i?.code ?? "", itemName: i?.name ?? "", unit: i?.unit ?? "", value: r2(l.quantityReceived * l.unitCost) }; }));
+    const id = Number(req.params.id) || 0, by = new Map<number, any>((await sql`SELECT l.id, o.type, COALESCE(i.code, a.code || ' ' || a.name) AS code, COALESCE(i.name, o.description) AS name, COALESCE(i.unit_of_measure, o.unit_of_measure) AS unit FROM goods_receipt_lines l JOIN purchase_order_lines o ON o.id = l.po_line_id LEFT JOIN inventory_items i ON i.id = l.item_id LEFT JOIN chart_of_accounts a ON a.id = o.account_id WHERE l.grn_id = ${id}` as any[]).map((i) => [i.id, i]));
+    res.json((await storage.getGoodsReceiptLines(id)).map((l) => { const i = by.get(l.id); return { ...l, type: i?.type ?? "stock", itemCode: i?.code ?? "", itemName: i?.name ?? "", unit: i?.unit ?? "", value: r2(l.quantityReceived * l.unitCost) }; }));
   }));
 }

@@ -1,4 +1,4 @@
-import { poLabel } from "@shared/orders";
+import { poLabel, typeText } from "@shared/orders";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BookOpen, FileText, IdCard, Landmark, Lock, Package, Pencil, Plus, ShoppingCart, X } from "lucide-react";
@@ -31,7 +31,7 @@ export function SupplierCardDialog({ supplierId, start, onClose, canEdit }: { su
   const m = c && "balance" in c.money ? c.money : null, b = c?.bank.details;
   const screens: Screen[] = !c ? [] : [
     { key: "orders", main: true, label: "Linked POs", icon: ShoppingCart, ...countOf(c.orders), note: "Amounts in KES. Latest 200 records. Totals leave out cancelled and rejected orders.", body: <Guarded data={c.orders} when={(r) => r.at} totals={(l) => { const k = l.filter((r) => !DEAD.includes(r.status)); return [["Orders", String(k.length)], ["Order value", amount(sum(k, (r) => r.amount))], ["Received", amount(sum(k, (r) => r.received))]]; }} find={(r) => `${r.number} ${poLabel(r.status)}`} empty="No purchase orders for this supplier."
-      cols={[["Order", (r) => r.number], ["Date", (r) => day(r.at)], ["Type", (r) => (r.type === "stock" ? "Stock" : "Direct expense")], ["Status", (r) => poLabel(r.status)], ["Received", (r) => amount(r.received), true], ["Order value", (r) => amount(r.amount), true]]} /> },
+      cols={[["Order", (r) => r.number], ["Date", (r) => day(r.at)], ["Type", (r) => typeText(r.type)], ["Status", (r) => poLabel(r.status)], ["Received", (r) => amount(r.received), true], ["Order value", (r) => amount(r.amount), true]]} /> },
     { key: "items", main: true, label: "Items & SKUs", icon: Package, count: c.items.length, note: "Linked items, and anything ordered from this supplier. Prices in KES.", body: <List rows={c.items} find={(r) => `${r.code} ${r.name} ${r.sku ?? ""}`} empty="No items linked or ordered yet."
       cols={[["Item", (r) => r.name], ["Stock code", (r) => r.code], ["Supplier's SKU", (r) => r.sku ?? "—"], ["Last ordered", (r) => (r.lastAt ? day(r.lastAt) : "—")], ["Last price", (r) => amount(r.lastPrice), true]]} /> },
     { key: "bills", main: true, label: "Supplier bills", icon: FileText, ...countOf(c.bills), note: "Amounts in KES. Latest 200 records. Billed counts approved bills only.", body: <Guarded data={c.bills} when={(r) => Date.parse(r.date)} totals={(l) => { const k = l.filter((r) => ["To pay", "Part paid", "Paid"].includes(r.status)); return [["Billed", amount(sum(k, (r) => r.total))], ["Paid", amount(sum(k, (r) => r.total - r.balance))], ["Balance due", amount(sum(k, (r) => r.balance))]]; }} find={(r) => `${r.number} ${r.invoice} ${r.status}`} empty="No bills from this supplier."

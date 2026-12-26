@@ -45,11 +45,12 @@ function ReturnBody({ g, mode, onClose }: { g: ReceiptRef; mode: "return" | "rev
   const [q, setQ] = useState<Record<number, string>>({}), [reason, setReason] = useState(""), [replace, setReplace] = useState<boolean | null>(null), [due, setDue] = useState(""), [problem, setProblem] = useState("");
   const back = mode === "return", date = due || addDaysIso(today(), d?.leadDays ?? 7);
   const lines = (d?.lines ?? []).filter((l) => l.received - l.returned > 0.0001), picked = lines.filter((l) => Number(q[l.id]) > 0), wrong = lines.some((l) => q[l.id] && !(Number(q[l.id]) >= 0 && Number(q[l.id]) <= l.most + 0.0001));
+  const off = d?.lines.every((l) => l.direct) ? "The expense is reversed." : d?.lines.some((l) => l.direct) ? "Stock and expenses are corrected." : "The goods are off stock.";
   const save = useMutation({
     mutationFn: async () => (await apiRequest("POST", `${G}/${g.id}/${mode}`, back ? { lines: picked.map((l) => ({ id: l.id, quantity: Number(q[l.id]) })), reason, replace, expectedDate: replace ? date : undefined } : { reason })).json() as Promise<ReturnFull>,
     onSuccess: (r) => {
       refreshReturns();
-      toast(back ? { title: `${r.number} saved`, description: r.credit ? `Finance has been told to get a credit note of ${money(r.credit.expected)}.` : r.replace ? "The goods are off stock. The order is open again for the replacement." : "The goods are off stock." } : { title: `${g.grnNumber} reversed`, description: "The goods are off stock and the order is open again." });
+      toast(back ? { title: `${r.number} saved`, description: r.credit ? `Finance has been told to get a credit note of ${money(r.credit.expected)}.` : r.replace ? `${off} The order is open again for the replacement.` : off } : { title: `${g.grnNumber} reversed`, description: `${off} The order is open again.` });
       onClose();
     },
     onError: (e: Error) => setProblem(errorText(e.message)),
@@ -61,7 +62,7 @@ function ReturnBody({ g, mode, onClose }: { g: ReceiptRef; mode: "return" | "rev
         {back ? <>
           <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-md border border-border">{lines.map((l) => (
             <li key={l.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-              <span className="min-w-0 flex-1"><span className="block break-words font-medium">{l.name}</span><span className="block text-xs text-muted-foreground">Received {qty(l.received)}{l.returned > 0 ? `, returned ${qty(l.returned)}` : ""}. Up to {qty(l.most)} {l.unit}{l.most < l.received - l.returned ? " in the store" : ""}</span></span>
+              <span className="min-w-0 flex-1"><span className="block break-words font-medium">{l.name}</span><span className="block text-xs text-muted-foreground">Received {qty(l.received)}{l.returned > 0 ? `, returned ${qty(l.returned)}` : ""}. Up to {qty(l.most)} {l.unit}{!l.direct && l.most < l.received - l.returned ? " in the store" : ""}</span></span>
               <Input type="number" min={0} max={l.most} step="any" inputMode="decimal" disabled={l.most <= 0} className="h-9 w-24 shrink-0 text-right" aria-label={`Quantity of ${l.name} going back`} value={q[l.id] ?? ""} onChange={(e) => setQ({ ...q, [l.id]: e.target.value })} data-testid={`input-return-${l.id}`} />
             </li>))}</ul>
           <fieldset className="space-y-1"><legend className="text-sm font-medium">What the supplier will do</legend>
@@ -69,7 +70,7 @@ function ReturnBody({ g, mode, onClose }: { g: ReceiptRef; mode: "return" | "rev
             {d.replaceCant && <p className="text-xs text-muted-foreground">{d.replaceCant}</p>}
           </fieldset>
           {replace && <div className="space-y-1"><label className="text-sm font-medium" htmlFor="return-due">Replacement expected</label><Input id="return-due" type="date" min={today()} className="w-44" value={date} onChange={(e) => setDue(e.target.value)} data-testid="input-return-date" /></div>}
-        </> : <p className="text-sm">Use this when the receipt was recorded by mistake. The goods come off stock and the order opens again. If the goods are going back to the supplier, use <b>Return</b>.</p>}
+        </> : <p className="text-sm">Use this when the receipt was recorded by mistake. Stock and accounts are put back and the order opens again. If the goods are going back to the supplier, use <b>Return</b>.</p>}
         <div className="space-y-1"><label className="text-sm font-medium" htmlFor="return-reason">Reason</label><Textarea id="return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-return-reason" /></div>
       </>}
       <Problem text={problem || (wrong ? "A quantity is more than can go back." : "")} />
@@ -114,7 +115,7 @@ function NoteBody({ id, onClose }: { id: number; onClose: () => void }) {
   const [ask, setAsk] = useState(false), [reason, setReason] = useState(""), [problem, setProblem] = useState("");
   const cancel = useMutation({
     mutationFn: () => apiRequest("POST", `${R}/${id}/cancel`, { reason }),
-    onSuccess: () => { refreshReturns(); toast({ title: `${r!.number} cancelled`, description: "The goods are back in stock." }); onClose(); },
+    onSuccess: () => { refreshReturns(); toast({ title: `${r!.number} cancelled`, description: r!.store ? "The goods are back in stock." : "The expense is back on." }); onClose(); },
     onError: (e: Error) => setProblem(errorText(e.message)),
   });
   return <>
@@ -124,13 +125,13 @@ function NoteBody({ id, onClose }: { id: number; onClose: () => void }) {
       {r && !ask && <>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
           <Fact label="Status"><ReturnStatus r={r} /></Fact><Fact label="Receipt">{r.receipt}</Fact><Fact label="Order">{r.order}</Fact>
-          <Fact label="Store">{r.store}</Fact><Fact label="Returned by">{r.by}</Fact><Fact label="Credit note"><span className="block whitespace-normal">{r.credit ? `${r.credit.number}, ${money(r.credit.expected)}` : "None"}</span></Fact>
+          <Fact label="Store">{r.store || "None"}</Fact><Fact label="Returned by">{r.by}</Fact><Fact label="Credit note"><span className="block whitespace-normal">{r.credit ? `${r.credit.number}, ${money(r.credit.expected)}` : "None"}</span></Fact>
         </dl>
         <List rows={r.lines} empty="No items." cols={[["Item", (l) => l.name], ["Code", (l) => l.code], ["Returned", (l) => <b>{qty(l.quantity)} {l.unit}</b>, true], ...(r.replace ? [["Replaced", (l: ReturnFull["lines"][number]) => qty(l.replaced), true] as [string, (l: ReturnFull["lines"][number]) => React.ReactNode, boolean]] : []), ["Cost", (l) => money(l.cost * l.quantity), true]]} />
         <p className="break-words text-sm">Reason: {r.reason}</p>
         {r.cancelledAt && <p className="break-words text-sm">Cancelled by {r.cancelledBy}, {day(r.cancelledAt)}: {r.cancelReason}</p>}
       </>}
-      {r && ask && <><p className="text-sm">The goods go back into {r.store}{r.credit ? ` and ${r.credit.number} is cancelled` : ""}.</p>
+      {r && ask && <><p className="text-sm">{r.store ? `The goods go back into ${r.store}` : "The expense is charged again"}{r.credit ? ` and ${r.credit.number} is cancelled` : ""}.</p>
         <div className="space-y-1"><label className="text-sm font-medium" htmlFor="cancel-return-reason">Reason</label><Textarea id="cancel-return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-return-reason" /></div></>}
       <Problem text={problem} />
       {r && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">{ask ? <>

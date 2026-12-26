@@ -12,7 +12,7 @@ import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
 import { registerStockTakeRoutes } from "./stock-take";
 import { deliveryDate, registerOrderRoutes } from "./orders";
-import { PO_NEEDS_PR } from "@shared/orders";
+import { PO_NEEDS_PR, lineType } from "@shared/orders";
 import { MAX_FAVORITES, favoriteUrls } from "@shared/favorites";
 import { registerReturnRoutes } from "./returns";
 import { creditOwning, registerCreditRoutes } from "./credits";
@@ -2317,6 +2317,11 @@ export async function registerRoutes(
   registerSupplierRoutes(app); // list, add, change, delete and the supplier card
 
   // ---------- Purchasing: Purchase Requisitions ----------
+  /** Each line has its own type. A line sent without one takes the type sent for the whole requisition. */
+  const readPrLines = (lines: any[], type?: unknown) => lines.map((l) => {
+    if (l?.type != null && !(PR_TYPES as readonly string[]).includes(l.type)) throw new Error("Choose S (stock) or D (direct expense) for each line");
+    return insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse({ ...l, type: lineType(l?.type ?? type) });
+  });
   app.get("/api/purchasing/requisitions", requireModule("purchasing"), async (_req, res) => {
     res.json(await storage.listPurchaseRequisitions());
   });
@@ -2328,22 +2333,21 @@ export async function registerRoutes(
       const user = (req as any).user;
       const { lines, ...body } = req.body as { lines: any[] } & Record<string, any>;
       if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "At least one requisition line is required" });
-      if (body.type && !(PR_TYPES as readonly string[]).includes(body.type)) return res.status(400).json({ error: "Invalid requisition type" });
-      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true, type: true }).parse(body);
-      const parsedLines = lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l));
+      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true }).parse(body);
+      const parsedLines = readPrLines(lines, body.type);
       const created = await storage.createPurchaseRequisition(
         { ...data, requestedBy: user.fullName ?? user.username, createdAt: Date.now(), status: "draft" } as any,
         parsedLines as any,
       );
       res.status(201).json(created);
-    } catch (err) { handleZodError(res, err); }
+    } catch (err: any) { err?.issues ? handleZodError(res, err) : res.status(400).json({ error: err?.message ?? "Failed to save the requisition" }); }
   });
   app.patch("/api/purchasing/requisitions/:id", requireModule("purchasing"), async (req, res) => {
     try {
       const { lines, ...body } = req.body as { lines?: any[] } & Record<string, any>;
       // Status and sign-off are set only by the submit, review, approve, change and cancel steps.
-      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true, type: true }).partial().parse(body);
-      const parsedLines = Array.isArray(lines) ? lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l)) : undefined;
+      const data = insertPurchaseRequisitionSchema.pick({ purpose: true, department: true }).partial().parse(body);
+      const parsedLines = Array.isArray(lines) ? readPrLines(lines, body.type ?? (await storage.getPurchaseRequisition(Number(req.params.id)))?.type) : undefined;
       const updated = await storage.updatePurchaseRequisition(Number(req.params.id), data, parsedLines as any);
       if (!updated) return res.status(404).json({ error: "Purchase requisition not found" });
       res.json(updated);
@@ -2356,7 +2360,7 @@ export async function registerRoutes(
       if (!String(reason ?? "").trim()) return res.status(400).json({ error: "Give the reason for the change" });
       if (!String(purpose ?? "").trim()) return res.status(400).json({ error: "Enter the purpose" });
       if (!Array.isArray(lines) || !lines.length) return res.status(400).json({ error: "At least one requisition line is required" });
-      const parsed = lines.map((l) => insertPurchaseRequisitionLineSchema.omit({ requisitionId: true }).parse(l));
+      const parsed = readPrLines(lines, req.body.type ?? (await storage.getPurchaseRequisition(Number(req.params.id)))?.type);
       if (parsed.some((l) => !(l.quantity > 0) || !((l.estimatedUnitCost ?? 0) >= 0))) return res.status(400).json({ error: "Enter a quantity above zero on every line" });
       const done = await storage.changePurchaseRequisition(Number(req.params.id), by, String(reason).trim().slice(0, 300), { purpose: String(purpose).trim(), department: String(department ?? "").trim() || null }, parsed as any);
       if (!done) return res.status(404).json({ error: "Purchase requisition not found" });
@@ -2394,10 +2398,10 @@ export async function registerRoutes(
   app.post("/api/purchasing/requisitions/:id/approve", requireModule("purchasing"), async (req, res) => {
     try {
       const user = (req as any).user;
-      const { supplierId, payableAccountId, expenseAccountId } = req.body as { supplierId: number; payableAccountId: number; expenseAccountId?: number };
+      const { supplierId, payableAccountId, expenseAccountId, accounts } = req.body as { supplierId: number; payableAccountId: number; expenseAccountId?: number; accounts?: Record<string, number> };
       if (!supplierId || !payableAccountId) return res.status(400).json({ error: "supplierId and payableAccountId are required" });
       const expectedDate = await deliveryDate(req.body.expectedDate, supplierId);
-      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, expenseAccountId: expenseAccountId ?? null, expectedDate });
+      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, accounts, expenseAccountId: expenseAccountId ?? null, expectedDate });
       res.json(result);
       try {
         const settings = await storage.getSettings();
@@ -2500,21 +2504,12 @@ export async function registerRoutes(
   app.post("/api/purchasing/orders/:id/receive", requireModule("purchasing"), async (req, res) => {
     try {
       const user = (req as any).user;
-      const { storeId, lines, notes } = req.body as { storeId: number; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string };
-      if (!storeId || !Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "storeId and at least one received line are required" });
+      const { storeId, lines, notes } = req.body as { storeId?: number; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string };
+      if (!Array.isArray(lines) || lines.length === 0) return res.status(400).json({ error: "Enter the quantity received on at least one line" });
       const grn = await storage.receiveGoods(Number(req.params.id), { storeId, receivedBy: user.fullName ?? user.username, lines, notes });
       res.status(201).json(grn);
       void recheckBills(Number(req.params.id), buildOriginFromRequest(req));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to receive goods" }); }
-  });
-  app.post("/api/purchasing/orders/:id/receive-direct", requireModule("purchasing"), async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const updated = await storage.receivePurchaseOrderDirect(Number(req.params.id), user.fullName ?? user.username);
-      if (!updated) return res.status(404).json({ error: "Purchase order not found" });
-      res.json(updated);
-      void recheckBills(updated.id, buildOriginFromRequest(req));
-    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to receive purchase order" }); }
   });
   // ---------- Internal Requisitions ----------
   // What the requester fills in. Status and sign-off are set only by the submit, review, approve and issue steps.

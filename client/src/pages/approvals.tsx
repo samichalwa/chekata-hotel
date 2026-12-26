@@ -16,7 +16,7 @@ import { useCurrentUser, canAccess } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { hasAnyApprovalModule, SUMMARY_KEY, relativeTime } from "@/lib/director";
 import { ApprovePrDialog, changeNote } from "@/pages/purchasing";
-import { poHeld } from "@shared/orders";
+import { poHeld, typeText } from "@shared/orders";
 import type { Supplier, ChartOfAccount } from "@shared/schema";
 
 // One inbox for every approval workflow the signed-in user has module access
@@ -119,7 +119,7 @@ function usePending() {
     for (const r of pr.data ?? []) {
       pushRA("purchase_requisition", "Purchasing", "Purchase requisition", "/api/purchasing/requisitions", "/purchasing", r, {
         number: r.prNumber, title: r.purpose,
-        subtitle: `Requested by ${r.requestedBy}${r.department ? " · " + r.department : ""} · ${r.type === "direct" ? "Direct purchase" : "Stock"}`,
+        subtitle: `Requested by ${r.requestedBy}${r.department ? " · " + r.department : ""} · ${typeText(r.type)}`,
         note: changeNote(r.changes),
         pr: stageOf(r.status) === "approve" ? { id: r.id, prNumber: r.prNumber, type: r.type } : undefined,
       });
@@ -128,7 +128,7 @@ function usePending() {
       if (poHeld(r)) continue; // decided on its requisition
       pushRA("purchase_order", "Purchasing", "Purchase order", "/api/purchasing/orders", "/purchasing", r, {
         number: r.poNumber, title: supplierName.get(r.supplierId) ?? `Purchase order ${r.poNumber}`,
-        subtitle: `Raised by ${r.createdBy}${r.type ? " · " + (r.type === "direct" ? "Direct" : "Stock") : ""}`,
+        subtitle: `Raised by ${r.createdBy}${r.type ? " · " + typeText(r.type) : ""}`,
         amount: r.totalAmount,
       });
     }
@@ -201,7 +201,7 @@ function invalidateAfterDecision() {
   queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
 }
 
-function LinesPreview({ item, can }: { item: Item; can: { staff: boolean } }) {
+function LinesPreview({ item, glAccounts, can }: { item: Item; glAccounts: ChartOfAccount[]; can: { staff: boolean } }) {
   const { data: lines = [], isLoading } = useQuery<any[]>({ queryKey: [item.linesUrl!], enabled: !!item.linesUrl });
   const { data: invItems = [] } = useQuery<any[]>({ queryKey: ["/api/inventory/items"], enabled: item.kind === "internal_requisition" });
   const { data: staff = [] } = useQuery<any[]>({ queryKey: ["/api/staff"], enabled: item.kind === "payroll_run" && can.staff });
@@ -209,10 +209,11 @@ function LinesPreview({ item, can }: { item: Item; can: { staff: boolean } }) {
   const staffName = new Map(staff.map((s: any) => [s.id, s.name]));
   if (isLoading) return <Skeleton className="h-16 w-full" />;
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">No lines.</p>;
+  const kind = (l: any) => { const a = l.type === "direct" && glAccounts.find((x) => x.id === l.accountId); return `${typeText(l.type)}${a ? `, ${a.code} ${a.name}` : ""} · `; };
   const rows = lines.map((l: any) => {
     switch (item.kind) {
-      case "purchase_requisition": return { t: l.description, d: `${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.estimatedUnitCost ?? 0)} (est.)`, a: (l.quantity ?? 0) * (l.estimatedUnitCost ?? 0) };
-      case "purchase_order": return { t: l.description, d: `${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.unitCost ?? 0)}`, a: l.lineTotal };
+      case "purchase_requisition": return { t: l.description, d: `${kind(l)}${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.estimatedUnitCost ?? 0)} (est.)`, a: (l.quantity ?? 0) * (l.estimatedUnitCost ?? 0) };
+      case "purchase_order": return { t: l.description, d: `${kind(l)}${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.unitCost ?? 0)}`, a: l.lineTotal };
       case "internal_requisition": return { t: itemName.get(l.itemId) ?? `Item #${l.itemId}`, d: `Qty requested ${l.quantityRequested}${l.notes ? " · " + l.notes : ""}` };
       case "temporary_labor_requisition": return { t: l.role, d: `${l.headcount} × ${l.durationValue} ${l.durationUnit}${l.dateNeeded ? " · from " + l.dateNeeded : ""}${l.notes ? " · " + l.notes : ""}` };
       case "payroll_run": return { t: staffName.get(l.staffId) ?? `Staff #${l.staffId}`, d: `Gross ${formatKES(l.grossPay ?? 0)} · Deductions ${formatKES(l.totalDeductions ?? 0)}`, a: l.netPay };
@@ -274,7 +275,7 @@ function ApprovalCard({ item, suppliers, glAccounts, can }: { item: Item; suppli
         </div>
       </div>
 
-      {expanded && item.linesUrl && <div className="mt-3"><LinesPreview item={item} can={can} /></div>}
+      {expanded && item.linesUrl && <div className="mt-3"><LinesPreview item={item} glAccounts={glAccounts} can={can} /></div>}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {item.pr ? (

@@ -23,6 +23,18 @@ export async function billedPrice(tx: any, poLineId: number): Promise<{ gross: n
   return q > 0 ? { gross: gross / q, vat: vat / q } : { gross: 0, vat: 0 };
 }
 
+/** Splits a cost between the lines it came from: a direct expense line's own account, or price differences for stock. */
+async function spread(tx: any, lines: { poLineId: number; amount: number }[], total: number, text: string): Promise<JLine[]> {
+  const rows = await tx`SELECT id, type, account_id FROM purchase_order_lines WHERE id IN ${tx(lines.map((l) => l.poLineId).concat(0))}` as any[];
+  const by = new Map<number, number>();
+  let left = total;
+  for (const [i, l] of Array.from(lines.entries())) {
+    const o = rows.find((x) => x.id === l.poLineId), account = o?.type === "direct" && o.account_id ? o.account_id : await difference(tx), amount = i === lines.length - 1 ? left : r2(l.amount);
+    by.set(account, r2((by.get(account) ?? 0) + amount)); left = r2(left - amount);
+  }
+  return Array.from(by).filter(([, v]) => v).map(([a, v]) => signed(a, v, text));
+}
+
 export type CreditLine = { returnLineId: number | null; poLineId: number; quantity: number; /** Taken back out of what the bill cleared. */ cleared: number; amount: number; vat: number };
 /** The supplier owes this back. What we owe goes down now; the note itself is recorded when it arrives. */
 export async function raiseCredit(tx: any, c: { supplierId: number; poId: number; poNumber: string; payable: number; returnId?: number; billId?: number; by: string }, lines: CreditLine[]) {
@@ -32,7 +44,7 @@ export async function raiseCredit(tx: any, c: { supplierId: number; poId: number
   for (const l of lines) await tx`INSERT INTO supplier_credit_lines (credit_id, return_line_id, po_line_id, quantity, cleared_value, amount, vat) VALUES (${id}, ${l.returnLineId}, ${l.poLineId}, ${l.quantity}, ${l.cleared}, ${l.amount}, ${l.vat})`;
   const text = `Credit due ${number} on ${c.poNumber}`, post: JLine[] = [signed(c.payable, r2(amount - cleared), text)], rest = r2(amount - cleared - vat);
   if (vat) post.push(signed(await accountByCode(tx, "1220", "Input VAT Claimable"), -vat, `${text}: VAT`));
-  if (rest) post.push(signed(await difference(tx), -rest, text));
+  if (rest) post.push(...await spread(tx, lines.map((l) => ({ poLineId: l.poLineId, amount: -r2(l.amount - l.cleared - l.vat) })), -rest, text));
   const j = await postJournal(tx, { date: hotelToday(), description: text, source: "supplier_credit", sourceId: id, by: c.by }, post);
   await tx`UPDATE supplier_credits SET journal_entry_id = ${j} WHERE id = ${id}`;
   return { id: id as number, number, amount };
@@ -84,7 +96,9 @@ export function registerCreditRoutes(app: Express) {
   /** Moves the amount we expect to get back, up or down, and posts only the change. */
   const settle = async (tx: any, c: any, to: number, by: string, why: string) => {
     const less = r2(n(c.amount) - to);
-    if (less) await postJournal(tx, { date: hotelToday(), description: `${c.credit_number}: ${why}`, source: "supplier_credit", sourceId: c.id, by }, [signed(await difference(tx), less, `${c.credit_number}: ${why}`), signed(c.payable_account_id, -less, `${c.credit_number}: ${why}`)]);
+    if (!less) return;
+    const own = await tx`SELECT po_line_id, amount FROM supplier_credit_lines WHERE credit_id = ${c.id} ORDER BY id` as any[], all = own.reduce((t, l) => t + n(l.amount), 0);
+    await postJournal(tx, { date: hotelToday(), description: `${c.credit_number}: ${why}`, source: "supplier_credit", sourceId: c.id, by }, [...await spread(tx, own.map((l) => ({ poLineId: l.po_line_id, amount: all ? (less * n(l.amount)) / all : 0 })), less, `${c.credit_number}: ${why}`), signed(c.payable_account_id, -less, `${c.credit_number}: ${why}`)]);
   };
   const free = async (tx: any, c: any) => {
     if (c.status === "cancelled") throw new ShopError(`${c.credit_number} is cancelled.`, 409);

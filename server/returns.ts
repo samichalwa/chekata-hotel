@@ -30,23 +30,25 @@ type Move = { itemId: number; storeId: number; type: string; quantity: number; d
 const move = async (tx: any, m: Move) => tx`INSERT INTO stock_ledger (item_id, store_id, transaction_type, quantity, direction, unit_cost, reference_type, reference_id, balance_after, notes, created_by, created_at)
   VALUES (${m.itemId}, ${m.storeId}, ${m.type}, ${m.quantity}, ${m.direction}, ${m.cost}, ${m.ref}, ${m.refId}, ${(await balance(tx, m.itemId, m.storeId)) + (m.direction === "in" ? m.quantity : -m.quantity)}, ${m.notes}, ${m.by}, ${Date.now()})`;
 
+/** Direct expense lines have no item, so there is nothing to lock or move. */
+const lockItems = async (tx: any, lines: any[]) => { const ids = lines.map((l) => l.item_id).filter((x) => x != null); if (ids.length) await tx`SELECT id FROM inventory_items WHERE id IN ${tx(ids)} ORDER BY id FOR UPDATE`; };
 /** The order is locked first, then the receipt, then its items, as when goods come in. */
 async function lockReceipt(tx: any, id: number) {
   const [f] = await tx`SELECT po_id FROM goods_receipts WHERE id = ${id}` as any[];
   if (!f) throw new ShopError("Goods receipt not found.", 404);
   const [po] = await tx`SELECT p.*, s.name AS supplier FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ${f.po_id} FOR UPDATE OF p` as any[];
   const [g] = await tx`SELECT * FROM goods_receipts WHERE id = ${id} FOR UPDATE` as any[];
-  const lines = await tx`SELECT l.*, i.name, i.unit_of_measure AS unit, COALESCE(o.account_id, i.gl_asset_account_id) AS account, COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.grn_line_id = l.id AND r.status = 'posted'), 0) AS returned
-    FROM goods_receipt_lines l JOIN inventory_items i ON i.id = l.item_id JOIN purchase_order_lines o ON o.id = l.po_line_id WHERE l.grn_id = ${id} ORDER BY l.id` as any[];
-  if (lines.length) await tx`SELECT id FROM inventory_items WHERE id IN ${tx(lines.map((l) => l.item_id))} ORDER BY id FOR UPDATE`;
+  const lines = await tx`SELECT l.*, COALESCE(i.name, o.description) AS name, COALESCE(i.unit_of_measure, o.unit_of_measure, '') AS unit, COALESCE(o.account_id, i.gl_asset_account_id) AS account, COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.grn_line_id = l.id AND r.status = 'posted'), 0) AS returned
+    FROM goods_receipt_lines l LEFT JOIN inventory_items i ON i.id = l.item_id JOIN purchase_order_lines o ON o.id = l.po_line_id WHERE l.grn_id = ${id} ORDER BY l.id` as any[];
+  await lockItems(tx, lines);
   if (g.status !== "completed") throw new ShopError(`${g.grn_number} is ${g.status}, so nothing on it can go back.`, 409);
   return { po, g, lines };
 }
 const noReplacement = (po: any) => po.cancelled_at ? `The balance of ${po.po_number} is cancelled, so no replacement can come in on it. Choose Credit instead.` : "";
 /** Never leaves stock below zero: some of it may already be sold, issued or moved. */
-async function checkStock(tx: any, lines: { item_id: number; name: string; unit: string; quantity: number }[], storeId: number, what: string) {
+async function checkStock(tx: any, lines: { item_id: number | null; name: string; unit: string; quantity: number }[], storeId: number, what: string) {
   const need = new Map<number, { name: string; unit: string; q: number }>();
-  for (const l of lines) { const x = need.get(l.item_id) ?? { name: l.name, unit: l.unit, q: 0 }; x.q += l.quantity; need.set(l.item_id, x); }
+  for (const l of lines) { if (l.item_id == null) continue; const x = need.get(l.item_id) ?? { name: l.name, unit: l.unit, q: 0 }; x.q += l.quantity; need.set(l.item_id, x); }
   const short: string[] = [];
   for (const [id, x] of Array.from(need)) { const have = await balance(tx, id, storeId); if (have < x.q - EPS) short.push(`${x.name}: ${q3(have)} ${x.unit} in the store, ${q3(x.q)} ${what}`); }
   if (short.length) throw new ShopError(`Not enough stock. ${short.join("; ")}.`, 409);
@@ -62,19 +64,19 @@ async function saveReturn(grnId: number, body: any, by: string) {
     const { po, g, lines } = await lockReceipt(tx, grnId);
     const back = lines.filter((l) => asked.has(l.id)).map((l) => ({ ...l, quantity: asked.get(l.id)! }));
     if (back.length !== asked.size) throw new ShopError("An item isn't on this receipt. Refresh the page.");
-    for (const l of back) { const most = n(l.quantity_received) - n(l.returned); if (l.quantity > most + EPS) throw new ShopError(most > EPS ? `${l.name}: only ${q3(most)} ${l.unit} of this receipt can go back.` : `${l.name}: all of it has already gone back.`, 409); if (!l.account) throw new ShopError(`${l.name} has no stock account. Choose one under GL mapping on its item card.`, 409); }
+    for (const l of back) { const most = n(l.quantity_received) - n(l.returned); if (l.quantity > most + EPS) throw new ShopError(most > EPS ? `${l.name}: only ${q3(most)} ${l.unit} of this receipt can go back.` : `${l.name}: all of it has already gone back.`, 409); if (!l.account) throw new ShopError(`${l.name} has no account. ${l.item_id == null ? "Ask an administrator." : "Choose one under GL mapping on its item card."}`, 409); }
     await checkStock(tx, back, g.store_id, "to return");
     if (replace && noReplacement(po)) throw new ShopError(noReplacement(po), 409);
     const due = replace ? await deliveryDate(body?.expectedDate, po.supplier_id) : null;
     const number = await nextNumber(tx, "supplier_return"), now = Date.now(), text = `Return ${number} to ${po.supplier}`;
     const [{ id }] = await tx`INSERT INTO supplier_returns (return_number, grn_id, po_id, supplier_id, store_id, replace, reason, status, created_by, created_at) VALUES (${number}, ${grnId}, ${po.id}, ${po.supplier_id}, ${g.store_id}, ${replace ? 1 : 0}, ${reason}, 'posted', ${by}, ${now}) RETURNING id`;
     const order = await poLines(tx, po), post: JLine[] = [], credit: CreditLine[] = [];
-    let owed = 0, stock = 0;
+    let owed = 0, rest = 0;
     for (const l of back) {
       const o = order.find((x) => x.id === l.po_line_id)!, cost = n(l.unit_cost), q = l.quantity;
       // Goods not billed yet go first. Whatever is left was on a bill, so the supplier has charged for it.
       const free = Math.max(0, o.received - o.clearedQty), u = free < EPS ? 0 : Math.min(q, free), b = q - u > EPS ? q - u : 0;
-      const parts: { billed: number; quantity: number; value: number }[] = [];
+      const before = owed, parts: { billed: number; quantity: number; value: number }[] = [];
       if (u) { const pool = r2(o.receivedValue - o.cleared), value = u >= free - EPS ? pool : o.clearedQty < EPS ? r2(u * cost) : r2((pool * u) / free); parts.push({ billed: 0, quantity: u, value }); }
       if (b) {
         if (b > o.clearedQty + EPS) throw new ShopError(`${l.name}: more than was received and billed. Refresh the page.`, 409);
@@ -91,12 +93,13 @@ async function saveReturn(grnId: number, body: any, by: string) {
           o.clearedQty -= p.quantity; o.cleared = r2(o.cleared - p.value);
         }
       }
-      const value = r2(q * cost); stock += value;
-      post.push(signed(l.account, -value, `${text}: ${l.name}`));
-      await move(tx, { itemId: l.item_id, storeId: g.store_id, type: "supplier_return", quantity: q, direction: "out", cost, ref: "supplier_return", refId: id, notes: `${number}, ${g.grn_number}: ${reason}`, by });
+      // Stock goes out at its cost, and any gap to what we owed is a price difference. A direct expense gives back exactly what we owed.
+      const direct = l.item_id == null, value = direct ? r2(owed - before) : r2(q * cost);
+      rest = r2(rest + value - (owed - before));
+      if (value) post.push(signed(l.account, -value, `${text}: ${l.name}`));
+      if (!direct) await move(tx, { itemId: l.item_id, storeId: g.store_id, type: "supplier_return", quantity: q, direction: "out", cost, ref: "supplier_return", refId: id, notes: `${number}, ${g.grn_number}: ${reason}`, by });
       if (replace) await tx`UPDATE purchase_order_lines SET quantity_received = GREATEST(0, quantity_received - ${q}::real) WHERE id = ${l.po_line_id}`;
     }
-    const rest = r2(stock - owed);
     if (rest) post.push(signed(await difference(tx), rest, `${text}: cost difference`));
     const j = await postJournal(tx, { date: hotelToday(), description: `${text}: ${reason}`, source: "supplier_return", sourceId: id, by }, [signed(po.payable_account_id, r2(owed), text), ...post]);
     await tx`UPDATE supplier_returns SET journal_entry_id = ${j} WHERE id = ${id}`;
@@ -134,9 +137,9 @@ async function cancelReturn(id: number, reason: string, by: string) {
       if (b) throw new ShopError(`${b.bill_number} was approved after this return and already allows for it. Cancel that bill first.`, 409);
     }
     for (const c of await tx`SELECT id FROM supplier_credits WHERE return_id = ${id} ORDER BY id` as any[]) await dropCredit(tx, c.id, `${r.return_number} cancelled. ${reason}`, by, `${r.return_number} can't be cancelled`);
-    await tx`SELECT id FROM inventory_items WHERE id IN ${tx(lines.map((l) => l.item_id))} ORDER BY id FOR UPDATE`;
+    await lockItems(tx, lines);
     for (const l of lines) {
-      await move(tx, { itemId: l.item_id, storeId: r.store_id, type: "return_cancelled", quantity: n(l.quantity), direction: "in", cost: n(l.unit_cost), ref: "supplier_return", refId: id, notes: `${r.return_number} cancelled: ${reason}`, by });
+      if (l.item_id != null) await move(tx, { itemId: l.item_id, storeId: r.store_id, type: "return_cancelled", quantity: n(l.quantity), direction: "in", cost: n(l.unit_cost), ref: "supplier_return", refId: id, notes: `${r.return_number} cancelled: ${reason}`, by });
       if (r.replace) await tx`UPDATE purchase_order_lines SET quantity_received = quantity_received + ${n(l.quantity)}::real WHERE id = ${l.po_line_id}`;
     }
     const j = await opposite(tx, r.journal_entry_id, `${r.return_number} cancelled: ${reason}`, "supplier_return", id, by);
@@ -159,7 +162,7 @@ async function reverseReceipt(id: number, reason: string, by: string) {
     await checkStock(tx, lines.map((l) => ({ ...l, quantity: n(l.quantity_received) })), g.store_id, "received");
     const text = `${g.grn_number} reversed: ${reason}`;
     for (const l of lines) {
-      await move(tx, { itemId: l.item_id, storeId: g.store_id, type: "receipt_reversed", quantity: n(l.quantity_received), direction: "out", cost: n(l.unit_cost), ref: "goods_receipt", refId: id, notes: text, by });
+      if (l.item_id != null) await move(tx, { itemId: l.item_id, storeId: g.store_id, type: "receipt_reversed", quantity: n(l.quantity_received), direction: "out", cost: n(l.unit_cost), ref: "goods_receipt", refId: id, notes: text, by });
       await tx`UPDATE purchase_order_lines SET quantity_received = GREATEST(0, quantity_received - ${n(l.quantity_received)}::real) WHERE id = ${l.po_line_id}`;
     }
     const [j] = await tx`SELECT id FROM journal_entries WHERE source_module = 'inventory' AND source_id = ${id} AND description LIKE ${`Goods receipt ${g.grn_number} %`} ORDER BY id LIMIT 1` as any[];
@@ -168,7 +171,7 @@ async function reverseReceipt(id: number, reason: string, by: string) {
     // Nothing may be left owed on goods that are no longer here.
     if ((await poLines(tx, po)).some((l) => l.received - l.clearedQty < EPS && Math.abs(l.receivedValue - l.cleared) >= 0.01)) throw new ShopError(`${po.po_number} has returns or bills that depend on this receipt. ${use}`, 409);
     // The item's last cost goes back to what it was before this receipt.
-    for (const itemId of Array.from(new Set(lines.map((l) => l.item_id)))) {
+    for (const itemId of Array.from(new Set(lines.map((l) => l.item_id).filter((x) => x != null)))) {
       const [last] = await tx`SELECT l.unit_cost FROM goods_receipt_lines l JOIN goods_receipts r ON r.id = l.grn_id WHERE l.item_id = ${itemId} AND r.status = 'completed' ORDER BY l.id DESC LIMIT 1` as any[];
       if (last) await tx`UPDATE inventory_items SET last_unit_cost = ${last.unit_cost} WHERE id = ${itemId}`;
     }
@@ -180,7 +183,7 @@ async function reverseReceipt(id: number, reason: string, by: string) {
 // ---------- reading ----------
 async function listReturns(id = 0): Promise<ReturnRow[]> {
   const rows = await sql`SELECT r.*, g.grn_number, p.po_number, s.name AS supplier, t.name AS store, x.items, x.value, x.waiting FROM supplier_returns r JOIN goods_receipts g ON g.id = r.grn_id JOIN purchase_orders p ON p.id = r.po_id JOIN suppliers s ON s.id = r.supplier_id LEFT JOIN stores t ON t.id = r.store_id
-    LEFT JOIN LATERAL (SELECT STRING_AGG(ROUND(q::numeric, 3)::float8 || ' ' || y.unit || ' ' || y.name, ', ' ORDER BY y.first) AS items, SUM(y.v) AS value, SUM(y.w) AS waiting FROM (SELECT i.name, i.unit_of_measure AS unit, MIN(l.id) AS first, SUM(l.quantity) AS q, SUM(l.quantity * l.unit_cost) AS v, SUM(l.quantity - l.replaced - l.short) AS w FROM supplier_return_lines l JOIN inventory_items i ON i.id = l.item_id WHERE l.return_id = r.id GROUP BY i.id) y) x ON TRUE
+    LEFT JOIN LATERAL (SELECT STRING_AGG(ROUND(q::numeric, 3)::float8 || ' ' || y.unit || ' ' || y.name, ', ' ORDER BY y.first) AS items, SUM(y.v) AS value, SUM(y.w) AS waiting FROM (SELECT COALESCE(i.name, o.description) AS name, COALESCE(i.unit_of_measure, o.unit_of_measure, '') AS unit, MIN(l.id) AS first, SUM(l.quantity) AS q, SUM(l.quantity * l.unit_cost) AS v, SUM(l.quantity - l.replaced - l.short) AS w FROM supplier_return_lines l LEFT JOIN inventory_items i ON i.id = l.item_id JOIN purchase_order_lines o ON o.id = l.po_line_id WHERE l.return_id = r.id GROUP BY 1, 2, i.id, CASE WHEN i.id IS NULL THEN o.id END) y) x ON TRUE
     WHERE ${id ? sql`r.id = ${id}` : sql`TRUE`} ORDER BY r.id DESC LIMIT 1000` as any[];
   const credits = rows.length ? await sql`SELECT return_id, credit_number, status, expected FROM supplier_credits WHERE return_id IN ${sql(rows.map((r) => r.id))} ORDER BY id` as any[] : [];
   return rows.map((r) => { const c = credits.find((x) => x.return_id === r.id); return { id: r.id, number: r.return_number, receipt: r.grn_number, order: r.po_number, supplier: r.supplier, storeId: r.store_id, store: r.store ?? "", replace: !!r.replace, reason: r.reason, status: r.status, by: r.created_by, at: n(r.created_at), items: r.items ?? "", value: r2(n(r.value)),
@@ -189,16 +192,16 @@ async function listReturns(id = 0): Promise<ReturnRow[]> {
 async function readReturn(req: Request, id: number): Promise<ReturnFull> {
   const [r] = await listReturns(id);
   if (!r) throw new ShopError("Return not found.", 404);
-  const lines = await sql`SELECT i.code, i.name, i.unit_of_measure AS unit, SUM(l.quantity) AS q, l.unit_cost, SUM(l.replaced) AS replaced FROM supplier_return_lines l JOIN inventory_items i ON i.id = l.item_id WHERE l.return_id = ${id} GROUP BY l.grn_line_id, i.id, l.unit_cost ORDER BY MIN(l.id)` as any[];
+  const lines = await sql`SELECT COALESCE(i.code, 'D') AS code, COALESCE(i.name, o.description) AS name, COALESCE(i.unit_of_measure, o.unit_of_measure, '') AS unit, SUM(l.quantity) AS q, l.unit_cost, SUM(l.replaced) AS replaced FROM supplier_return_lines l LEFT JOIN inventory_items i ON i.id = l.item_id JOIN purchase_order_lines o ON o.id = l.po_line_id WHERE l.return_id = ${id} GROUP BY l.grn_line_id, i.id, o.id, l.unit_cost ORDER BY MIN(l.id)` as any[];
   return { ...r, lines: lines.map((l) => ({ code: l.code, name: l.name, unit: l.unit, quantity: q3(n(l.q)), cost: r2(n(l.unit_cost)), replaced: q3(n(l.replaced)) })), cant: refusal(req) ? `To cancel: ${refusal(req)}` : lines.some((l) => n(l.replaced) > EPS) ? "Can't be cancelled: a replacement has come in." : r.credit && ["open", "refused"].includes(r.credit.status) && r.credit.expected >= 0.01 ? `Can't be cancelled: ${r.credit.number} is ${r.credit.status === "refused" ? "marked as not credited" : "recorded"}.` : "" };
 }
 async function returnable(req: Request, id: number): Promise<Returnable> {
   const [g] = await sql`SELECT g.store_id, g.status, g.grn_number, p.po_number, p.cancelled_at, s.lead_days FROM goods_receipts g JOIN purchase_orders p ON p.id = g.po_id JOIN suppliers s ON s.id = p.supplier_id WHERE g.id = ${id}` as any[];
   if (!g) throw new ShopError("Goods receipt not found.", 404);
-  const rows = await sql`SELECT l.id, l.quantity_received, l.unit_cost, i.code, i.name, i.unit_of_measure AS unit, COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.grn_line_id = l.id AND r.status = 'posted'), 0) AS returned,
-      COALESCE((SELECT SUM(CASE WHEN k.direction = 'in' THEN k.quantity ELSE -k.quantity END) FROM stock_ledger k WHERE k.item_id = l.item_id AND k.store_id = ${g.store_id}), 0) AS stock FROM goods_receipt_lines l JOIN inventory_items i ON i.id = l.item_id WHERE l.grn_id = ${id} ORDER BY l.id` as any[];
+  const rows = await sql`SELECT l.id, l.quantity_received, l.unit_cost, l.item_id, COALESCE(i.code, 'D') AS code, COALESCE(i.name, o.description) AS name, COALESCE(i.unit_of_measure, o.unit_of_measure, '') AS unit, COALESCE((SELECT SUM(x.quantity) FROM supplier_return_lines x JOIN supplier_returns r ON r.id = x.return_id WHERE x.grn_line_id = l.id AND r.status = 'posted'), 0) AS returned,
+      COALESCE((SELECT SUM(CASE WHEN k.direction = 'in' THEN k.quantity ELSE -k.quantity END) FROM stock_ledger k WHERE k.item_id = l.item_id AND k.store_id = ${g.store_id}), 0) AS stock FROM goods_receipt_lines l LEFT JOIN inventory_items i ON i.id = l.item_id JOIN purchase_order_lines o ON o.id = l.po_line_id WHERE l.grn_id = ${id} ORDER BY l.id` as any[];
   return { cant: refusal(req) || (g.status !== "completed" ? `${g.grn_number} is ${g.status}.` : ""), replaceCant: noReplacement(g), leadDays: g.lead_days,
-    lines: rows.map((l) => { const left = Math.max(0, n(l.quantity_received) - n(l.returned)); return { id: l.id, code: l.code, name: l.name, unit: l.unit, received: q3(n(l.quantity_received)), returned: q3(n(l.returned)), inStore: q3(n(l.stock)), most: q3(Math.max(0, Math.min(left, n(l.stock)))), cost: r2(n(l.unit_cost)) }; }) };
+    lines: rows.map((l) => { const left = Math.max(0, n(l.quantity_received) - n(l.returned)), direct = l.item_id == null; return { id: l.id, code: l.code, name: l.name, unit: l.unit, received: q3(n(l.quantity_received)), returned: q3(n(l.returned)), direct, inStore: q3(n(l.stock)), most: q3(direct ? left : Math.max(0, Math.min(left, n(l.stock)))), cost: r2(n(l.unit_cost)) }; }) };
 }
 /** How much of each receipt has gone back, for the list. */
 export const receiptStates = async () => new Map<number, { status: string; reversedBy: string | null; reversedAt: number | null; reason: string | null }>((await sql`SELECT g.id, g.reversed_by, g.reversed_at, g.reverse_reason, CASE WHEN g.status <> 'completed' THEN g.status WHEN COALESCE(b.q, 0) < 0.0001 THEN 'completed' WHEN b.q >= a.q - 0.0001 THEN 'returned' ELSE 'part' END AS state
@@ -215,7 +218,7 @@ export async function returnPdf(r: ReturnFull): Promise<Buffer> {
     doc.fillColor(dark).font("Helvetica-Bold").fontSize(17).text("GOODS RETURN NOTE", 325, 50, { width: 220, align: "right" });
     doc.font("Helvetica").fontSize(10).fillColor(muted).text(r.status === "cancelled" ? `${r.number}  ·  Cancelled` : r.number, 325, 74, { width: 220, align: "right" });
     let y = 112;
-    const facts: [string, string][] = [["Supplier", r.supplier], ["Date", day(r.at)], ["Purchase order", r.order], ["Goods receipt", r.receipt], ["From store", r.store], ["We ask for", r.replace ? "Replacement goods" : r.credit ? "Credit note" : "Goods taken off our account"]];
+    const facts: [string, string][] = [["Supplier", r.supplier], ["Date", day(r.at)], ["Purchase order", r.order], ["Goods receipt", r.receipt], ["From store", r.store || "Direct expense"], ["We ask for", r.replace ? "Replacement goods" : r.credit ? "Credit note" : "Goods taken off our account"]];
     facts.forEach(([l, v], i) => { const x = i % 2 ? 310 : 50; doc.font("Helvetica").fontSize(8.5).fillColor(muted).text(l, x, y); doc.font("Helvetica-Bold").fontSize(10.5).fillColor(dark).text(v || "-", x, y + 11, { width: 235, height: 26, ellipsis: true }); if (i % 2) y += 42; });
     doc.font("Helvetica").fontSize(8.5).fillColor(muted).text("Reason", 50, y); doc.font("Helvetica-Bold").fontSize(10.5).fillColor(dark).text(r.reason, 50, y + 11, { width: 495 }); y = doc.y + 18;
     const cols: [string, number, number, "left" | "right"][] = [["Code", 50, 90, "left"], ["Item", 145, 290, "left"], ["Quantity returned", 440, 105, "right"]];
@@ -258,7 +261,7 @@ export function registerReturnRoutes(app: Express) {
     must(req);
     const reason = str(req.body?.reason, 300), { po, g } = await reverseReceipt(idOf(req), reason, who(req));
     res.json({ id: g.id, status: "reversed" });
-    quiet(tell(req, { title: `${g.grn_number} reversed`, body: `${po.po_number}, ${po.supplier}: the goods are off stock and the order is open again. ${who(req)}: ${reason}` }));
+    quiet(tell(req, { title: `${g.grn_number} reversed`, body: `${po.po_number}, ${po.supplier}: ${g.store_id ? "the goods are off stock and" : "the expense is reversed and"} the order is open again. ${who(req)}: ${reason}` }));
   }));
   app.get(R, can, wrap(async (req, res) => { res.json(inMyStores(req, await listReturns()).slice(0, 200)); }));
   app.get(`${R}/:id`, can, wrap(async (req, res) => { res.json(await readReturn(req, idOf(req))); }));
@@ -267,6 +270,6 @@ export function registerReturnRoutes(app: Express) {
     must(req);
     const reason = str(req.body?.reason, 300), r = await cancelReturn(idOf(req), reason, who(req));
     res.json(await readReturn(req, r.id));
-    quiet(tell(req, { title: `${r.return_number} cancelled`, body: `The goods are back in stock. ${who(req)}: ${reason}` }));
+    quiet(tell(req, { title: `${r.return_number} cancelled`, body: `${r.store_id ? "The goods are back in stock" : "The expense is back on"}. ${who(req)}: ${reason}` }));
   }));
 }

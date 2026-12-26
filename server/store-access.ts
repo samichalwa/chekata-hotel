@@ -7,7 +7,7 @@ import { parseStoreAccess, storeAllowed } from "@shared/store-access";
 
 const userOf = (req: Request) => (req as any).user;
 export const canUseStore = (req: Request, storeId: unknown) => storeAllowed(userOf(req), Number(storeId));
-export const inMyStores = <T extends { storeId: number }>(req: Request, rows: T[]) => rows.filter((r) => canUseStore(req, r.storeId));
+export const inMyStores = <T extends { storeId: number | null }>(req: Request, rows: T[]) => rows.filter((r) => r.storeId == null || canUseStore(req, r.storeId));
 
 /** Checks what an administrator sends: null for every store, or a list of stores that exist. */
 export async function readStoreAccess(v: unknown): Promise<string | null> {

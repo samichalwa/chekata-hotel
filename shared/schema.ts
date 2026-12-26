@@ -1331,8 +1331,8 @@ export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
 export type Supplier = typeof suppliers.$inferSelect;
 
 // ---------- Purchasing: Purchase Requisitions ----------
-// type "stock" replenishes a store (feeds Goods Receipt); type "direct" is a
-// one-off expense purchase that skips stock entirely once its PO is received.
+// Set on each line. "stock" goes into a store and its stock account when received; "direct" never touches stock,
+// and its GL expense account is charged when it is received. The requisition's own type sums its lines up: stock, direct or mixed.
 export const PR_TYPES = ["stock", "direct"] as const;
 export type PrType = typeof PR_TYPES[number];
 export const PR_STATUSES = ["draft", "pending_review", "pending_approval", "approved", "rejected", "cancelled"] as const;
@@ -1344,7 +1344,7 @@ export const purchaseRequisitions = pgTable("purchase_requisitions", {
   requestedBy: text("requested_by").notNull(),
   department: text("department"),
   purpose: text("purpose").notNull(),
-  type: text("type").notNull().default("stock"), // stock | direct
+  type: text("type").notNull().default("stock"), // from its lines: stock | direct | mixed
   status: text("status").notNull().default("draft"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   // Approval Matrix rule matched at submit time — drives who may review/approve.
@@ -1364,7 +1364,9 @@ export type PurchaseRequisition = typeof purchaseRequisitions.$inferSelect;
 export const purchaseRequisitionLines = pgTable("purchase_requisition_lines", {
   id: serial("id").primaryKey(),
   requisitionId: integer("requisition_id").notNull(),
-  itemId: integer("item_id"), // nullable — a direct-type line may describe a non-catalogued purchase
+  type: text("type").notNull().default("stock"), // stock | direct
+  accountId: integer("account_id"), // direct lines only: the GL expense account asked for, settled at approval
+  itemId: integer("item_id"), // stock lines only
   description: text("description").notNull(),
   quantity: real("quantity").notNull(),
   unitOfMeasure: text("unit_of_measure"),
@@ -1384,10 +1386,10 @@ export const purchaseOrders = pgTable("purchase_orders", {
   poNumber: text("po_number").notNull().unique(),
   requisitionId: integer("requisition_id"), // every order comes from an approved requisition; older ones may have none
   supplierId: integer("supplier_id").notNull(),
-  type: text("type").notNull().default("stock"), // stock | direct
+  type: text("type").notNull().default("stock"), // from its lines: stock | direct | mixed
   status: text("status").notNull().default("draft"),
   payableAccountId: integer("payable_account_id").notNull(), // liability account, credit side on receipt
-  expenseAccountId: integer("expense_account_id"), // required only for type "direct"; debit side on receipt
+  expenseAccountId: integer("expense_account_id"), // set when every line is direct on one account; the lines hold the accounts that are used
   totalAmount: real("total_amount").notNull().default(0),
   createdBy: text("created_by").notNull(),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
@@ -1411,6 +1413,7 @@ export type PurchaseOrder = typeof purchaseOrders.$inferSelect;
 export const purchaseOrderLines = pgTable("purchase_order_lines", {
   id: serial("id").primaryKey(),
   poId: integer("po_id").notNull(),
+  type: text("type").notNull().default("stock"), // stock | direct
   itemId: integer("item_id"),
   description: text("description").notNull(),
   quantity: real("quantity").notNull(),
@@ -1424,12 +1427,12 @@ export const insertPurchaseOrderLineSchema = createInsertSchema(purchaseOrderLin
 export type InsertPurchaseOrderLine = z.infer<typeof insertPurchaseOrderLineSchema>;
 export type PurchaseOrderLine = typeof purchaseOrderLines.$inferSelect;
 
-// ---------- Purchasing: Goods Receipts (stock-type POs only) ----------
+// ---------- Purchasing: Goods Receipts ----------
 export const goodsReceipts = pgTable("goods_receipts", {
   id: serial("id").primaryKey(),
   grnNumber: text("grn_number").notNull().unique(),
   poId: integer("po_id").notNull(),
-  storeId: integer("store_id").notNull(),
+  storeId: integer("store_id"), // none when only direct expense lines came
   receivedBy: text("received_by").notNull(),
   receivedAt: bigint("received_at", { mode: "number" }).notNull(),
   status: text("status").notNull().default("completed"), // completed | cancelled
@@ -1443,7 +1446,7 @@ export const goodsReceiptLines = pgTable("goods_receipt_lines", {
   id: serial("id").primaryKey(),
   grnId: integer("grn_id").notNull(),
   poLineId: integer("po_line_id").notNull(),
-  itemId: integer("item_id").notNull(),
+  itemId: integer("item_id"), // none on a direct expense line
   quantityReceived: real("quantity_received").notNull(),
   unitCost: real("unit_cost").notNull().default(0),
   replaces: integer("replaces"), // the return line these goods replaced

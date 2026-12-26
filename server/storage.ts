@@ -18,7 +18,7 @@ import {
   temporaryLaborRequisitions, temporaryLaborRequisitionLines,
 } from '@shared/schema';
 import { returnByProblem } from "@shared/loans";
-import { PO_NEEDS_PR, openChange, poHeld, poPlain, prChanges } from "@shared/orders";
+import { LINE_TYPE, PO_NEEDS_PR, lineType, openChange, poHeld, poPlain, prChanges, typeOf } from "@shared/orders";
 import type {
   Room, InsertRoom,
   AttendanceRecord, InsertAttendanceRecord,
@@ -1065,6 +1065,16 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
     posted_by TEXT, posted_at BIGINT, journal_entry_id INTEGER, reversed_by TEXT, reversed_at BIGINT, reverse_reason TEXT, reversal_journal_entry_id INTEGER)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS picking_slips_one_open ON picking_slips (requisition_id) WHERE status IN ('waiting', 'posted')`);
   await ensureColumn("purchase_order_lines", "account_id", "INTEGER");
+  // Stock or direct expense is set on each line. Lines made before that take the type their document had.
+  await ensureColumn("purchase_requisition_lines", "account_id", "INTEGER");
+  for (const [t, h, k] of [["purchase_requisition_lines", "purchase_requisitions", "requisition_id"], ["purchase_order_lines", "purchase_orders", "po_id"]]) {
+    await ensureColumn(t, "type", "TEXT");
+    await sql.unsafe(`UPDATE ${t} l SET type = CASE WHEN h.type = 'direct' THEN 'direct' ELSE 'stock' END FROM ${h} h WHERE h.id = l.${k} AND l.type IS NULL`);
+  }
+  await sql.unsafe(`ALTER TABLE goods_receipts ALTER COLUMN store_id DROP NOT NULL`);
+  await sql.unsafe(`ALTER TABLE goods_receipt_lines ALTER COLUMN item_id DROP NOT NULL`);
+  // Direct orders used to be received whole, with no goods receipt.
+  await sql.unsafe(`UPDATE purchase_order_lines l SET quantity_received = l.quantity FROM purchase_orders p WHERE p.id = l.po_id AND p.type = 'direct' AND p.status = 'received' AND l.quantity_received = 0 AND NOT EXISTS (SELECT 1 FROM goods_receipts g WHERE g.po_id = p.id)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS loan_date_changes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, old_date TEXT, new_date TEXT NOT NULL, reason TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL)`);
   // Supplier bills (bills.ts, vouchers.ts)
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_bills (id SERIAL PRIMARY KEY, bill_number TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL, po_id INTEGER, invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL, payable_account_id INTEGER NOT NULL,
@@ -1079,6 +1089,8 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
     created_by TEXT NOT NULL, created_at BIGINT NOT NULL, journal_entry_id INTEGER, cancelled_by TEXT, cancelled_at BIGINT, cancel_reason TEXT, reversal_journal_id INTEGER)`);
   // value: what we owed for these goods. billed: they were on an approved bill. replaced: come in since. short: never will be.
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_return_lines (id SERIAL PRIMARY KEY, return_id INTEGER NOT NULL, grn_line_id INTEGER NOT NULL, po_line_id INTEGER NOT NULL, item_id INTEGER NOT NULL, quantity DOUBLE PRECISION NOT NULL, billed INTEGER NOT NULL DEFAULT 0, unit_cost DOUBLE PRECISION NOT NULL, value DOUBLE PRECISION NOT NULL, replaced DOUBLE PRECISION NOT NULL DEFAULT 0, short DOUBLE PRECISION NOT NULL DEFAULT 0)`);
+  await sql.unsafe(`ALTER TABLE supplier_returns ALTER COLUMN store_id DROP NOT NULL`); // direct expense lines have no store or item
+  await sql.unsafe(`ALTER TABLE supplier_return_lines ALTER COLUMN item_id DROP NOT NULL`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_credits (id SERIAL PRIMARY KEY, credit_number TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL, po_id INTEGER NOT NULL, return_id INTEGER, bill_id INTEGER, payable_account_id INTEGER NOT NULL, expected DOUBLE PRECISION NOT NULL, amount DOUBLE PRECISION NOT NULL, status TEXT NOT NULL,
     note_number TEXT, note_date TEXT, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, recorded_by TEXT, recorded_at BIGINT, journal_entry_id INTEGER, reversal_journal_id INTEGER)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_credit_lines (id SERIAL PRIMARY KEY, credit_id INTEGER NOT NULL, return_line_id INTEGER, po_line_id INTEGER NOT NULL, quantity DOUBLE PRECISION NOT NULL, cleared_value DOUBLE PRECISION NOT NULL DEFAULT 0, amount DOUBLE PRECISION NOT NULL, vat DOUBLE PRECISION NOT NULL DEFAULT 0)`);
@@ -2356,7 +2368,7 @@ export interface IStorage {
   updatePurchaseRequisition(id: number, data: Partial<InsertPurchaseRequisition>, lines?: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]): Promise<PurchaseRequisition | undefined>;
   submitPurchaseRequisition(id: number): Promise<PurchaseRequisition | undefined>;
   reviewPurchaseRequisition(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseRequisition | undefined>;
-  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null; expectedDate: string }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
+  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
   rejectPurchaseRequisition(id: number, actor: ApprovalActor, reason: string): Promise<PurchaseRequisition | undefined>;
   cancelPurchaseRequisition(id: number, reason: string): Promise<PurchaseRequisition | undefined>;
 
@@ -2367,8 +2379,7 @@ export interface IStorage {
   reviewPurchaseOrder(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseOrder | undefined>;
   approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string): Promise<PurchaseOrder | undefined>;
   rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string): Promise<PurchaseOrder | undefined>;
-  receiveGoods(poId: number, data: { storeId: number; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }): Promise<GoodsReceipt>;
-  receivePurchaseOrderDirect(poId: number, receivedBy: string): Promise<PurchaseOrder | undefined>;
+  receiveGoods(poId: number, data: { storeId?: number | null; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }): Promise<GoodsReceipt>;
 
   listGoodsReceipts(): Promise<GoodsReceipt[]>;
   getGoodsReceipt(id: number): Promise<GoodsReceipt | undefined>;
@@ -3648,11 +3659,34 @@ export class DatabaseStorage implements IStorage {
     return (await db.select().from(suppliers).where(eq(suppliers.id, id)))[0];
   }
   /** Orders go only to active suppliers of the right type. Checked when an order is raised, submitted and approved. */
-  private async mustSupply(supplierId: number, orderType: string) {
+  private async mustSupply(supplierId: number, lines: { type: string }[]) {
     const s = await this.getSupplier(supplierId);
     if (!s) throw new Error("Choose the supplier.");
     if (s.status !== "active") throw new Error(`${s.name} is ${supplierStatus(s.status).toLowerCase()}, so it can't be given an order. Change the status on the supplier card first.`);
-    if (!supplies(s.supplierType, orderType)) throw new Error(`${s.name} is set up as "${supplierType(s.supplierType)}" only, so it can't take a ${orderType === "stock" ? "stock" : "direct expense"} order. Change the supplier type to Both on the supplier card first.`);
+    const no = lines.map((l) => lineType(l.type)).find((t) => !supplies(s.supplierType, t));
+    if (no) throw new Error(`${s.name} is set up as "${supplierType(s.supplierType)}" only, so it can't take ${LINE_TYPE[no].toLowerCase()} lines. Change the supplier type to Both on the supplier card first.`);
+  }
+
+  /** Checks an account is one purchases may be charged to. */
+  private async expenseCheck() {
+    const accounts = await this.listChartOfAccounts(), [saved] = await sql`SELECT data FROM bill_settings WHERE id = 1` as any[];
+    let chosen = BILL_DEFAULTS.accounts;
+    try { chosen = JSON.parse(saved?.data ?? "{}").accounts ?? chosen; } catch { /* defaults */ }
+    return (id: number | null | undefined, what: string) => {
+      const a = accounts.find((x) => x.id === id);
+      if (!id) throw new Error(`Choose the GL expense account for "${what}".`);
+      if (!a || !billable(a, chosen)) throw new Error(`${a ? `${a.code} ${a.name} isn't` : "That account isn't"} offered for purchases. Choose another account, or ask an administrator to add it in Bill settings.`);
+      return a;
+    };
+  }
+  /** A stock line has an item and no account of its own. A direct expense line has a GL expense account and no item. */
+  private async readLines<T extends { type?: string; itemId?: number | null; accountId?: number | null; description: string }>(lines: T[]) {
+    const check = await this.expenseCheck();
+    return lines.map((l) => {
+      const type = lineType(l.type), direct = type === "direct";
+      if (direct && l.accountId) check(l.accountId, l.description);
+      return { ...l, type, itemId: direct ? null : l.itemId ?? null, accountId: direct ? l.accountId || null : null };
+    });
   }
 
   async listPurchaseRequisitions() {
@@ -3666,9 +3700,10 @@ export class DatabaseStorage implements IStorage {
   }
   async createPurchaseRequisition(data: Omit<InsertPurchaseRequisition, "prNumber">, lines: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]) {
     if (!lines || lines.length === 0) throw new Error("A purchase requisition needs at least one line");
+    lines = await this.readLines(lines);
     const prNumber = await this.getNextSequenceNumber("purchase_requisition");
     return db.transaction(async (tx) => {
-      const [created] = await tx.insert(purchaseRequisitions).values({ ...data, prNumber, status: "draft" } as InsertPurchaseRequisition).returning();
+      const [created] = await tx.insert(purchaseRequisitions).values({ ...data, type: typeOf(lines), prNumber, status: "draft" } as InsertPurchaseRequisition).returning();
       for (const line of lines) {
         await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: created.id });
       }
@@ -3679,8 +3714,10 @@ export class DatabaseStorage implements IStorage {
     const current = await this.getPurchaseRequisition(id);
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Cannot edit a purchase requisition that is ${current.status.replace("_", " ")}`);
+    const { type: _t, ...head } = data;
+    if (lines) lines = await this.readLines(lines);
     return db.transaction(async (tx) => {
-      const [updated] = await tx.update(purchaseRequisitions).set(data).where(eq(purchaseRequisitions.id, id)).returning();
+      const [updated] = await tx.update(purchaseRequisitions).set({ ...head, type: lines ? typeOf(lines) : current.type }).where(eq(purchaseRequisitions.id, id)).returning();
       if (lines) {
         await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
         for (const line of lines) {
@@ -3695,8 +3732,8 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase requisition can be submitted (this one is ${current.status.replace("_", " ")})`);
     const lines = await this.getPurchaseRequisitionLines(id);
-    const loose = current.type === "stock" ? lines.find((l) => !l.itemId) : undefined;
-    if (loose) throw new Error(`"${loose.description}" isn't a stock item. Choose the item, or make this a Direct expense request.`);
+    const loose = lines.find((l) => l.type === "stock" && !l.itemId);
+    if (loose) throw new Error(`"${loose.description}" isn't a stock item. Choose the item, or change its type to D (direct expense).`);
     const amount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
     const rule = await this.resolveApprovalRuleByAmount("purchase_requisition", amount);
     if (!rule) throw new Error("No approval rule is configured for a purchase requisition of this amount — ask an administrator to add one in the Approval Matrix before submitting");
@@ -3711,7 +3748,7 @@ export class DatabaseStorage implements IStorage {
     await this.assertApprovalActor(rule, "review", actor);
     return (await db.update(purchaseRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
-  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; expenseAccountId?: number | null; expectedDate: string }) {
+  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string }) {
     const current = await this.getPurchaseRequisition(id);
     if (!current) throw new Error("Purchase requisition not found");
     if (current.status !== "pending_approval") {
@@ -3721,10 +3758,11 @@ export class DatabaseStorage implements IStorage {
     await this.assertApprovalActor(rule, "approve", actor);
     const lines = await this.getPurchaseRequisitionLines(id);
     if (lines.length === 0) throw new Error("Cannot approve a purchase requisition with no lines");
-    if (current.type === "direct" && !poDetails.expenseAccountId) {
-      throw new Error("A direct-type purchase requisition requires an expense account to raise its purchase order");
-    }
-    await this.mustSupply(poDetails.supplierId, current.type);
+    // The approver settles the GL expense account of each direct line. It is recorded now and charged when the line is received.
+    const check = await this.expenseCheck(), direct = lines.filter((l) => l.type === "direct");
+    for (const l of direct) l.accountId = check(poDetails.accounts?.[l.id] ?? l.accountId ?? poDetails.expenseAccountId, l.description).id;
+    const type = typeOf(lines), expenseAccountId = type === "direct" && direct.every((l) => l.accountId === direct[0].accountId) ? direct[0].accountId : null;
+    await this.mustSupply(poDetails.supplierId, lines);
     const changes = prChanges(current.changes), change = changes.find((c) => !c.outcome);
     if (change) change.outcome = "approved";
     const poNumber = change ? "" : await this.getNextSequenceNumber("purchase_order");
@@ -3738,16 +3776,16 @@ export class DatabaseStorage implements IStorage {
       if (!updatedPr) throw new Error("This purchase requisition has already been decided");
       // A changed requisition brings its own order up to date under the same number. The first approval raises the order.
       const [po] = held ? await tx.update(purchaseOrders).set({
-        supplierId: poDetails.supplierId, payableAccountId: poDetails.payableAccountId, expenseAccountId: poDetails.expenseAccountId ?? null,
+        supplierId: poDetails.supplierId, type, payableAccountId: poDetails.payableAccountId, expenseAccountId,
         expectedDate: poDetails.expectedDate, status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
       }).where(eq(purchaseOrders.id, held.id)).returning() : await tx.insert(purchaseOrders).values({
         poNumber,
         requisitionId: id,
         supplierId: poDetails.supplierId,
-        type: current.type,
+        type,
         status: "approved",
         payableAccountId: poDetails.payableAccountId,
-        expenseAccountId: poDetails.expenseAccountId ?? null,
+        expenseAccountId,
         expectedDate: poDetails.expectedDate,
         totalAmount,
         createdBy: approvedBy,
@@ -3757,8 +3795,11 @@ export class DatabaseStorage implements IStorage {
       } as InsertPurchaseOrder).returning();
       if (held) await tx.delete(purchaseOrderLines).where(eq(purchaseOrderLines.poId, held.id));
       for (const line of lines) {
+        if (line.type === "direct") await tx.update(purchaseRequisitionLines).set({ accountId: line.accountId }).where(eq(purchaseRequisitionLines.id, line.id));
         await tx.insert(purchaseOrderLines).values({
           poId: po.id,
+          type: line.type,
+          accountId: line.accountId,
           itemId: line.itemId,
           description: line.description,
           quantity: line.quantity,
@@ -3766,7 +3807,7 @@ export class DatabaseStorage implements IStorage {
           unitCost: line.estimatedUnitCost,
           lineTotal: line.quantity * line.estimatedUnitCost,
           quantityReceived: 0,
-        });
+        } as typeof purchaseOrderLines.$inferInsert);
       }
       await this.fixOrderAccounts(tx, po.id);
       return { requisition: updatedPr, purchaseOrder: po };
@@ -3785,7 +3826,8 @@ export class DatabaseStorage implements IStorage {
   }
   /** Changing an approved requisition sends it back for approval and holds its order, which can't be received or billed until then. */
   async changePurchaseRequisition(id: number, by: string, reason: string, data: { purpose: string; department: string | null }, lines: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]) {
-    const loose = (type: string) => type === "stock" ? lines.find((l) => !l.itemId) : undefined;
+    lines = await this.readLines(lines);
+    const names = new Map((await this.listChartOfAccounts()).map((a) => [a.id, `${a.code} ${a.name}`]));
     const amount = lines.reduce((s, l) => s + l.quantity * (l.estimatedUnitCost ?? 0), 0);
     const rule = await this.resolveApprovalRuleByAmount("purchase_requisition", amount);
     if (!rule) throw new Error("No approval rule is configured for a purchase requisition of this amount — ask an administrator to add one in the Approval Matrix first");
@@ -3795,22 +3837,22 @@ export class DatabaseStorage implements IStorage {
       if (!pr) return undefined;
       if (pr.status !== "approved") throw new Error(`Only an approved purchase requisition is changed this way (this one is ${pr.status.replace("_", " ")})`);
       if (!po || po.status !== "approved") throw new Error(`${pr.prNumber} can't be changed: its order${po ? ` ${po.poNumber} is ${poPlain(po.status)}` : " is missing"}. Raise a new requisition for anything else needed.`);
-      const bad = loose(pr.type);
-      if (bad) throw new Error(`"${bad.description}" isn't a stock item. Choose the item.`);
+      const bad = lines.find((l) => l.type === "stock" && !l.itemId);
+      if (bad) throw new Error(`"${bad.description}" isn't a stock item. Choose the item, or change its type to D (direct expense).`);
       const bills = await tx.execute(dsql`SELECT bill_number FROM supplier_bills WHERE po_id = ${po.id} AND status NOT IN ('cancelled', 'rejected') ORDER BY id LIMIT 1`) as any;
       const bill = (bills.rows ?? bills)[0];
       const [came] = await tx.select().from(goodsReceipts).where(eq(goodsReceipts.poId, po.id)).limit(1);
       if (came) throw new Error(`${pr.prNumber} can't be changed: ${came.grnNumber} was recorded on its order ${po.poNumber}. Cancel the order and raise a new requisition.`);
       if (bill) throw new Error(`${bill.bill_number} is recorded against ${po.poNumber}. Cancel the bill first.`);
       const old = await tx.select().from(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id)).orderBy(purchaseRequisitionLines.id);
-      const show = (l: any) => `${l.description}: ${l.quantity}${l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ""} at KES ${Number(l.estimatedUnitCost ?? 0).toLocaleString("en-KE")}`;
+      const show = (l: any) => `${l.description}: ${l.quantity}${l.unitOfMeasure ? ` ${l.unitOfMeasure}` : ""} at KES ${Number(l.estimatedUnitCost ?? 0).toLocaleString("en-KE")}${l.type === "direct" ? `, direct expense${l.accountId ? ` on ${names.get(l.accountId) ?? "another account"}` : ""}` : ""}`;
       const was = old.map(show), now = lines.map(show), what = [...was.filter((x) => !now.includes(x)).map((x) => `Was ${x}`), ...now.filter((x) => !was.includes(x)).map((x) => `Now ${x}`)];
       if (pr.purpose !== data.purpose) what.push(`Purpose was ${pr.purpose}`);
       if ((pr.department ?? "") !== (data.department ?? "")) what.push(`Department was ${pr.department || "blank"}`);
-      if (!what.length && JSON.stringify(old.map((l) => [l.itemId, l.notes])) === JSON.stringify(lines.map((l) => [l.itemId ?? null, l.notes ?? null]))) throw new Error("Nothing was changed");
-      const { purpose, department, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt } = pr;
-      const changes = [...prChanges(pr.changes), { at: Date.now(), by, reason, what, before: { purpose, department, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt, lines: old.map(({ id: _i, requisitionId: _r, ...l }) => l) } }];
-      const [updated] = await tx.update(purchaseRequisitions).set({ ...data, status: rule.reviewerUserId != null ? "pending_review" : "pending_approval", approvalRuleId: rule.id, reviewedBy: null, reviewedAt: null, approvedBy: null, approvedAt: null, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning();
+      if (!what.length && JSON.stringify(old.map((l) => [l.type === "direct" ? null : l.itemId, l.notes])) === JSON.stringify(lines.map((l) => [l.itemId ?? null, l.notes ?? null]))) throw new Error("Nothing was changed");
+      const { purpose, department, type, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt } = pr;
+      const changes = [...prChanges(pr.changes), { at: Date.now(), by, reason, what, before: { purpose, department, type, approvalRuleId, reviewedBy, reviewedAt, approvedBy, approvedAt, lines: old.map(({ id: _i, requisitionId: _r, ...l }) => l) } }];
+      const [updated] = await tx.update(purchaseRequisitions).set({ ...data, type: typeOf(lines), status: rule.reviewerUserId != null ? "pending_review" : "pending_approval", approvalRuleId: rule.id, reviewedBy: null, reviewedAt: null, approvedBy: null, approvedAt: null, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning();
       await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
       for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: id });
       await tx.update(purchaseOrders).set({ status: "pending_approval" }).where(eq(purchaseOrders.id, po.id));
@@ -3827,7 +3869,7 @@ export class DatabaseStorage implements IStorage {
       change.outcome = "rejected";
       const { lines, ...before } = change.before;
       await tx.delete(purchaseRequisitionLines).where(eq(purchaseRequisitionLines.requisitionId, id));
-      for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, requisitionId: id });
+      for (const line of lines) await tx.insert(purchaseRequisitionLines).values({ ...line, type: lineType(line.type ?? pr.type), requisitionId: id });
       await tx.update(purchaseOrders).set({ status: "approved" }).where(eq(purchaseOrders.id, po.id));
       return (await tx.update(purchaseRequisitions).set({ ...before, status: "approved", rejectedReason: reason, changes: JSON.stringify(changes) }).where(eq(purchaseRequisitions.id, id)).returning())[0];
     });
@@ -3856,16 +3898,14 @@ export class DatabaseStorage implements IStorage {
     const accounts = await tx.select().from(chartOfAccounts) as any[], owed = accounts.find((a) => a.id === po.payableAccountId);
     if (!owed || !supplierPayable(owed)) throw new Error("Choose Accounts Payable as the payable account.");
     const lines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId)) as any[];
-    if (po.type === "direct") {
-      const [saved] = await sql`SELECT data FROM bill_settings WHERE id = 1` as any[], cost = accounts.find((a) => a.id === po.expenseAccountId);
-      let chosen = BILL_DEFAULTS.accounts;
-      try { chosen = JSON.parse(saved?.data ?? "{}").accounts ?? chosen; } catch { /* defaults */ }
-      if (!cost || !billable(cost, chosen)) throw new Error(`${cost ? `${cost.code} ${cost.name} isn't` : "That account isn't"} offered for purchases. Choose another account, or ask an administrator to add it in Bill settings.`);
-      await tx.update(purchaseOrderLines).set({ accountId: cost.id }).where(eq(purchaseOrderLines.poId, poId));
-      return;
-    }
+    const check = await this.expenseCheck();
     for (const l of lines) {
-      if (!l.itemId) throw new Error(`"${l.description}" isn't a stock item. Choose the item, or make this a Direct expense order.`);
+      if (l.type === "direct") {
+        const { id } = check(l.accountId ?? po.expenseAccountId, l.description);
+        if (id !== l.accountId) await tx.update(purchaseOrderLines).set({ accountId: id }).where(eq(purchaseOrderLines.id, l.id));
+        continue;
+      }
+      if (!l.itemId) throw new Error(`"${l.description}" isn't a stock item. Choose the item, or change its type to D (direct expense).`);
       const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, l.itemId));
       if (!item?.glAssetAccountId) throw new Error(`"${item?.name ?? l.description}" has no stock account. Choose one under GL mapping on its item card first.`);
       await tx.update(purchaseOrderLines).set({ accountId: item.glAssetAccountId }).where(eq(purchaseOrderLines.id, l.id));
@@ -3876,7 +3916,7 @@ export class DatabaseStorage implements IStorage {
     if (!current) return undefined;
     if (current.status !== "draft") throw new Error(`Only a draft purchase order can be submitted (this one is ${poPlain(current.status)})`);
     if (current.requisitionId == null) throw new Error(PO_NEEDS_PR);
-    await this.mustSupply(current.supplierId, current.type);
+    await this.mustSupply(current.supplierId, await this.getPurchaseOrderLines(id));
     await db.transaction((tx) => this.fixOrderAccounts(tx, id));
     const rule = await this.resolveApprovalRuleByAmount("purchase_order", current.totalAmount);
     if (!rule) throw new Error("No approval rule is configured for a purchase order of this amount — ask an administrator to add one in the Approval Matrix before submitting");
@@ -3903,7 +3943,7 @@ export class DatabaseStorage implements IStorage {
     }
     const rule = current.approvalRuleId ? await this.getApprovalMatrixRule(current.approvalRuleId) : undefined;
     await this.assertApprovalActor(rule, "approve", actor);
-    await this.mustSupply(current.supplierId, current.type);
+    await this.mustSupply(current.supplierId, await this.getPurchaseOrderLines(id));
     return (await db.update(purchaseOrders).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
   async rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string) {
@@ -3917,10 +3957,9 @@ export class DatabaseStorage implements IStorage {
     await this.assertApprovalActor(rule, current.status === "pending_review" ? "review" : "approve", actor);
     return (await db.update(purchaseOrders).set({ status: "rejected", rejectedReason: reason }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
-  async receiveGoods(poId: number, data: { storeId: number; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }) {
+  async receiveGoods(poId: number, data: { storeId?: number | null; receivedBy: string; lines: { poLineId: number; quantityReceived: number; unitCost: number }[]; notes?: string }) {
     const po = await this.getPurchaseOrder(poId);
     if (!po) throw new Error("Purchase order not found");
-    if (po.type !== "stock") throw new Error("Only a stock-type purchase order can receive goods into a store — use direct receipt instead");
     if (po.status !== "approved" && po.status !== "partially_received") {
       throw new Error(`Cannot receive goods against a purchase order that is ${poPlain(po.status)}`);
     }
@@ -3937,8 +3976,11 @@ export class DatabaseStorage implements IStorage {
       const [now] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId)).for("update");
       if (now.status !== "approved" && now.status !== "partially_received") throw new Error(`Cannot receive goods against a purchase order that is ${poPlain(now.status)}`);
       const poLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));
+      // Stock lines go into a store. Direct expense lines need none.
+      const stocked = data.lines.some((r) => poLines.find((l) => l.id === r.poLineId)?.type === "stock"), storeId = stocked ? Number(data.storeId) || 0 : null;
+      if (stocked && !(await tx.select().from(stores).where(eq(stores.id, storeId!)))[0]) throw new Error("Choose the store the stock items go into");
       const [grnRow] = await tx.insert(goodsReceipts).values({
-        grnNumber, poId, storeId: data.storeId, receivedBy: data.receivedBy, receivedAt: Date.now(), status: "completed", notes: data.notes,
+        grnNumber, poId, storeId, receivedBy: data.receivedBy, receivedAt: Date.now(), status: "completed", notes: data.notes,
       } as InsertGoodsReceipt).returning();
 
       const lines: { accountId: number; debit: number; credit: number; description: string }[] = [];
@@ -3947,10 +3989,11 @@ export class DatabaseStorage implements IStorage {
       for (const recvLine of data.lines) {
         const poLine = poLines.find((l) => l.id === recvLine.poLineId);
         if (!poLine) throw new Error(`Purchase order line ${recvLine.poLineId} not found on this order`);
-        if (!poLine.itemId) throw new Error(`Purchase order line ${recvLine.poLineId} has no catalogued item and cannot be received into stock`);
+        const direct = poLine.type === "direct";
+        if (!direct && !poLine.itemId) throw new Error(`Purchase order line ${recvLine.poLineId} has no catalogued item and cannot be received into stock`);
         const remaining = poLine.quantity - poLine.quantityReceived;
         if (recvLine.quantityReceived > remaining + 0.0001) {
-          throw new Error(`Cannot receive ${recvLine.quantityReceived} against line ${recvLine.poLineId} — only ${remaining} remaining`);
+          throw new Error(`Cannot receive ${recvLine.quantityReceived} of "${poLine.description}" — only ${Math.round(remaining * 1000) / 1000} remaining`);
         }
         // Goods that replace a return come in first, at the cost the returned ones went out at. The rest come in at the cost entered.
         const owed = await tx.execute(dsql`SELECT l.id, l.quantity, l.value, l.quantity - l.replaced - l.short AS rest FROM supplier_return_lines l JOIN supplier_returns r ON r.id = l.return_id
@@ -3965,30 +4008,40 @@ export class DatabaseStorage implements IStorage {
           left -= quantity;
         }
         if (left > 0.0001) parts.push({ quantity: left, unitCost: recvLine.unitCost, replaces: null });
-        for (const p of parts) await tx.insert(goodsReceiptLines).values({ grnId: grnRow.id, poLineId: poLine.id, itemId: poLine.itemId, quantityReceived: p.quantity, unitCost: p.unitCost, replaces: p.replaces });
+        for (const p of parts) await tx.insert(goodsReceiptLines).values({ grnId: grnRow.id, poLineId: poLine.id, itemId: direct ? null : poLine.itemId, quantityReceived: p.quantity, unitCost: p.unitCost, replaces: p.replaces });
         await tx.update(purchaseOrderLines).set({ quantityReceived: poLine.quantityReceived + recvLine.quantityReceived }).where(eq(purchaseOrderLines.id, poLine.id));
 
-        const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, poLine.itemId));
+        const lineValue = parts.reduce((s, p) => s + p.quantity * p.unitCost, 0);
+        totalValue += lineValue;
+        const charge = (accountId: number, name: string) => {
+          const same = lines.find((l) => l.accountId === accountId);
+          if (same) same.debit += lineValue;
+          else lines.push({ accountId, debit: lineValue, credit: 0, description: `Goods receipt ${grnNumber} — ${name}` });
+        };
+        if (direct) {
+          // This is where the expense recorded on the order is recognised. Stock is not touched.
+          const account = poLine.accountId ?? po.expenseAccountId;
+          if (!account) throw new Error(`"${poLine.description}" has no GL expense account. Change the requisition and choose one.`);
+          charge(account, poLine.description);
+          continue;
+        }
+
+        const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, poLine.itemId!));
         if (!item) throw new Error(`Inventory item ${poLine.itemId} not found`);
         const stockAccount = poLine.accountId ?? item.glAssetAccountId;
         if (!stockAccount) throw new Error(`Item "${item.name}" has no stock account. Choose one under GL mapping on its item card, then receive the goods.`);
 
-        const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, poLine.itemId), eq(stockLedger.storeId, data.storeId)));
+        const priorRows = await tx.select().from(stockLedger).where(and(eq(stockLedger.itemId, item.id), eq(stockLedger.storeId, storeId!)));
         let balanceAfter = priorRows.reduce((s, r) => s + (r.direction === "in" ? r.quantity : -r.quantity), 0);
         for (const p of parts) await tx.insert(stockLedger).values({
-          itemId: poLine.itemId, storeId: data.storeId, transactionType: "goods_receipt",
+          itemId: item.id, storeId, transactionType: "goods_receipt",
           quantity: p.quantity, direction: "in", unitCost: p.unitCost,
           referenceType: "goods_receipt", referenceId: grnRow.id, balanceAfter: (balanceAfter += p.quantity),
           notes: data.notes, createdBy: data.receivedBy, createdAt: Date.now(),
         } as InsertStockLedger);
 
-        await tx.update(inventoryItems).set({ lastUnitCost: parts[parts.length - 1].unitCost }).where(eq(inventoryItems.id, poLine.itemId));
-
-        const lineValue = parts.reduce((s, p) => s + p.quantity * p.unitCost, 0);
-        totalValue += lineValue;
-        const existingAssetLine = lines.find((l) => l.accountId === stockAccount);
-        if (existingAssetLine) existingAssetLine.debit += lineValue;
-        else lines.push({ accountId: stockAccount, debit: lineValue, credit: 0, description: `Goods receipt ${grnNumber} — ${item.name}` });
+        await tx.update(inventoryItems).set({ lastUnitCost: parts[parts.length - 1].unitCost }).where(eq(inventoryItems.id, item.id));
+        charge(stockAccount, item.name);
       }
 
       const refreshedLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));
@@ -4014,28 +4067,6 @@ export class DatabaseStorage implements IStorage {
     }
 
     return grn;
-  }
-  async receivePurchaseOrderDirect(poId: number, receivedBy: string) {
-    const po = await this.getPurchaseOrder(poId);
-    if (!po) return undefined;
-    if (po.type !== "direct") throw new Error("Only a direct-type purchase order can be received without stock movement — use goods receipt instead");
-    if (po.status !== "approved") throw new Error(`Cannot receive a purchase order that is ${poPlain(po.status)}`);
-    if (!po.expenseAccountId) throw new Error("This purchase order has no expense account configured");
-    await this.postJournalEntry(
-      {
-        entryDate: new Date().toISOString().slice(0, 10),
-        description: `Direct purchase order ${po.poNumber} received`,
-        sourceModule: "purchasing",
-        sourceId: po.id,
-        createdBy: receivedBy,
-        createdAt: Date.now(),
-      } as any,
-      [
-        { accountId: po.expenseAccountId, debit: po.totalAmount, credit: 0, description: `Direct PO ${po.poNumber}` },
-        { accountId: po.payableAccountId, debit: 0, credit: po.totalAmount, description: `Direct PO ${po.poNumber}` },
-      ],
-    );
-    return (await db.update(purchaseOrders).set({ status: "received" }).where(eq(purchaseOrders.id, poId)).returning())[0];
   }
 
   async listGoodsReceipts() {

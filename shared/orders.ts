@@ -23,3 +23,12 @@ export const prChanges = (raw?: string | null): PrChange[] => { try { return JSO
 export const openChange = (raw?: string | null) => prChanges(raw).find((c) => !c.outcome);
 /** An order raised from a requisition that waits for approval is held by a change to that requisition. */
 export const poHeld = (p: { requisitionId?: number | null; status: string }) => p.requisitionId != null && (p.status === "pending_approval" || p.status === "pending_review");
+
+// Each line is a stock item (S) or a direct expense (D). A document's own type sums its lines up.
+export type LineType = "stock" | "direct";
+export const lineType = (v: unknown): LineType => (v === "direct" ? "direct" : "stock");
+export const LINE_CODE: Record<LineType, string> = { stock: "S", direct: "D" };
+export const LINE_TYPE: Record<LineType, string> = { stock: "Stock", direct: "Direct expense" };
+export const typeOf = (lines: { type?: string | null }[]) => { const d = lines.filter((l) => l.type === "direct").length; return !d ? "stock" : d === lines.length ? "direct" : "mixed"; };
+export const typeCode = (t: string) => (t === "mixed" ? "S + D" : LINE_CODE[lineType(t)]);
+export const typeText = (t: string) => (t === "mixed" ? "Stock and direct expense" : LINE_TYPE[lineType(t)]);

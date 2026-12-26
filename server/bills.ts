@@ -12,7 +12,7 @@ import { ShopError, kes, n, r2, str, who, wrap as shopWrap } from "./shop";
 import { dropCredit, listCredits, raiseCredit, type CreditLine } from "./credits";
 import { accountByCode, actor, askApprovers, idOf, isDate, may, mustDecide, nextNumber, plain, postJournal, routeTo, signed, tellRequester, type JLine } from "./payables";
 import { BILL_DEFAULTS, BILL_FILE_MAX, addDaysIso, billable, invoiceKey, lineAmounts, matchBill, supplierPayable, type BillLineInput, type BillSettings, type PoLine } from "@shared/bills";
-import { poPlain } from "@shared/orders";
+import { lineType, poPlain, type LineType } from "@shared/orders";
 import { supplierStatus } from "@shared/supplier-card";
 import type { AutomationSettings } from "@shared/automations";
 
@@ -30,11 +30,12 @@ export async function billSettings(tx: any = sql): Promise<BillSettings> {
 }
 
 // ---------- the order side of the match ----------
-type OrderLine = PoLine & { cleared: number; clearedQty: number; accountId: number | null };
+type OrderLine = PoLine & { type: LineType; cleared: number; clearedQty: number; accountId: number | null };
 /** Ordered, received and already billed, line by line. Bills held for quantity don't count as billed. Goods returned are taken off,
  *  except billed ones the supplier is replacing: those stay billed and are still to come. */
 export async function poLines(tx: any, po: any, exceptBill = 0): Promise<OrderLine[]> {
-  const direct = po.type === "direct", got = po.status === "received";
+  // Direct orders received before goods receipts covered them came in whole.
+  const whole = po.type === "direct" && po.status === "received" && !(await tx`SELECT 1 FROM goods_receipts WHERE po_id = ${po.id} LIMIT 1`).length;
   const rows = await tx`SELECT l.*, (SELECT i.gl_asset_account_id FROM inventory_items i WHERE i.id = l.item_id) AS item_account, COALESCE(g.q, 0) AS gq, COALESCE(g.v, 0) AS gv, COALESCE(b.q, 0) AS bq, COALESCE(b.cq, 0) AS cq, COALESCE(b.cv, 0) AS cv, COALESCE(t.q, 0) AS tq, COALESCE(t.v, 0) AS tv, COALESCE(t.wq, 0) AS wq, COALESCE(t.wv, 0) AS wv, COALESCE(t.late, 0) AS late, COALESCE(c.q, 0) AS nq, COALESCE(c.v, 0) AS nv, COALESCE(c.late, 0) AS nlate FROM purchase_order_lines l
     LEFT JOIN LATERAL (SELECT SUM(x.quantity_received::text::numeric) AS q, SUM(x.quantity_received::text::numeric * x.unit_cost::text::numeric) AS v FROM goods_receipt_lines x JOIN goods_receipts r ON r.id = x.grn_id WHERE x.po_line_id = l.id AND r.status NOT IN ('cancelled', 'reversed')) g ON TRUE
     LEFT JOIN LATERAL (SELECT SUM(x.quantity) AS q, SUM(x.value) AS v, SUM(x.quantity - x.replaced - x.short) FILTER (WHERE x.billed = 1 AND r.replace = 1) AS wq, SUM(x.value * (x.quantity - x.replaced - x.short) / x.quantity) FILTER (WHERE x.billed = 1 AND r.replace = 1) AS wv, SUM(CASE WHEN r.replace = 1 THEN x.short ELSE x.quantity END) FILTER (WHERE x.billed = 0) AS late
@@ -44,7 +45,7 @@ export async function poLines(tx: any, po: any, exceptBill = 0): Promise<OrderLi
       WHERE x.po_line_id = l.id AND s.id <> ${exceptBill} AND s.status IN ('pending_review', 'pending_approval', 'approved')) b ON TRUE
     WHERE l.po_id = ${po.id} ORDER BY l.id` as any[];
   return rows.map((r) => ({ id: r.id, description: r.description, unit: r.unit_of_measure, ordered: n(r.quantity), price: n(r.unit_cost),
-    received: direct ? (got ? n(r.quantity) : 0) : n(r.gq) - n(r.tq) + n(r.wq), receivedValue: r2(direct ? (got ? n(r.line_total) : 0) : n(r.gv) - n(r.tv) + n(r.wv)), billed: Math.max(0, n(r.bq) - n(r.nq)), clearedQty: n(r.cq) - n(r.nq), cleared: n(r.cv) - n(r.nv), extra: Math.max(0, n(r.late) - n(r.nlate)), accountId: r.account_id ?? (direct ? po.expense_account_id : r.item_account) ?? null }));
+    type: lineType(r.type), received: whole ? n(r.quantity) : n(r.gq) - n(r.tq) + n(r.wq), receivedValue: r2(whole ? n(r.line_total) : n(r.gv) - n(r.tv) + n(r.wv)), billed: Math.max(0, n(r.bq) - n(r.nq)), clearedQty: n(r.cq) - n(r.nq), cleared: n(r.cv) - n(r.nv), extra: Math.max(0, n(r.late) - n(r.nlate)), accountId: r.account_id ?? (r.type === "direct" ? po.expense_account_id : r.item_account) ?? null }));
 }
 
 const camelLine = (l: any): BillLineInput & { id: number } => ({ id: l.id, poLineId: l.po_line_id, accountId: l.account_id, description: l.description, quantity: n(l.quantity), unitPrice: n(l.unit_price), vatable: !!l.vatable });
@@ -56,7 +57,8 @@ async function postBill(tx: any, b: any, by: string) {
   const [po] = b.po_id ? await tx`SELECT * FROM purchase_orders WHERE id = ${b.po_id} FOR UPDATE` as any[] : [];
   const order = po ? await poLines(tx, po, b.id) : [];
   const post: JLine[] = [], credit: CreditLine[] = [];
-  let received = 0, own = 0;
+  const direct: { accountId: number; amount: number }[] = [];
+  let received = 0, own = 0, stocked = false;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i], p = order.find((x) => x.id === l.poLineId);
     if (!p) { const cost = r2(claim ? amounts[i].net : amounts[i].gross); post.push(signed(l.accountId!, cost, `${b.bill_number} ${l.description}`)); own += cost; continue; }
@@ -68,10 +70,18 @@ async function postBill(tx: any, b: any, by: string) {
     const value = l.quantity >= leftQty - 0.0001 ? leftValue : r2(leftValue * (l.quantity / leftQty));
     await tx`UPDATE supplier_bill_lines SET cleared_value = ${value} WHERE id = ${l.id}`;
     received += value;
+    // What a direct expense line cost above or below the order belongs to its own expense account.
+    if (p.type === "direct" && p.accountId) direct.push({ accountId: p.accountId, amount: r2((claim ? amounts[i].net : amounts[i].gross) - value) });
+    else stocked = true;
   }
   // What is left after VAT, own lines and goods already received: price differences and rounding.
-  const difference = r2(n(b.total) - claim - own - received);
-  if (difference && po) post.push(signed(po.type === "direct" && po.expense_account_id ? po.expense_account_id : await accountByCode(tx, "5220", "Purchase Price Differences"), difference, `${b.bill_number} price difference on ${po.po_number}`));
+  let difference = r2(n(b.total) - claim - own - received);
+  for (const [i, d] of Array.from(direct.entries())) {
+    const amount = !stocked && i === direct.length - 1 ? difference : d.amount;
+    if (amount) post.push(signed(d.accountId, amount, `${b.bill_number} price difference on ${po.po_number}`));
+    difference = r2(difference - amount);
+  }
+  if (difference && po) post.push(signed(await accountByCode(tx, "5220", "Purchase Price Differences"), difference, `${b.bill_number} price difference on ${po.po_number}`));
   else if (difference) post[0] = signed(post[0].accountId, post[0].debit - post[0].credit + difference, post[0].description);
   if (claim) post.push(signed(await accountByCode(tx, "1220", "Input VAT Claimable"), claim, `${b.bill_number} VAT`));
   post.push(signed(b.payable_account_id, -r2(n(b.total) - received), `${b.bill_number} invoice ${b.invoice_number}`));

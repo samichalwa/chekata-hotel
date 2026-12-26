@@ -2,12 +2,12 @@
 export type ReturnStatus = "posted" | "cancelled";
 /** A goods receipt as listed: "completed" until some or all of it goes back. */
 export const RECEIPT_LABEL: Record<string, string> = { completed: "Received", part: "Part returned", returned: "Returned", reversed: "Reversed", cancelled: "Cancelled" };
-export type ReturnRow = { id: number; number: string; receipt: string; order: string; supplier: string; storeId: number; store: string; replace: boolean; reason: string; status: ReturnStatus; by: string; at: number; items: string; value: number;
+export type ReturnRow = { id: number; number: string; receipt: string; order: string; supplier: string; storeId: number | null; store: string; replace: boolean; reason: string; status: ReturnStatus; by: string; at: number; items: string; value: number;
   waiting: number; credit: { number: string; status: string; expected: number } | null; cancelledBy: string | null; cancelledAt: number | null; cancelReason: string | null };
 export type ReturnLine = { code: string; name: string; unit: string; quantity: number; cost: number; replaced: number };
 export type ReturnFull = ReturnRow & { lines: ReturnLine[]; cant: string };
 /** What can still go back from one receipt. */
-export type Returnable = { cant: string; replaceCant: string; leadDays: number | null; lines: { id: number; code: string; name: string; unit: string; received: number; returned: number; inStore: number; most: number; cost: number }[] };
+export type Returnable = { cant: string; replaceCant: string; leadDays: number | null; lines: { id: number; code: string; name: string; unit: string; received: number; returned: number; direct: boolean; inStore: number; most: number; cost: number }[] };
 
 export type CreditStatus = "awaiting" | "open" | "refused" | "cancelled";
 export type CreditUse = { id: number; kind: "bill" | "refund"; bill: string | null; amount: number; date: string; reference: string | null; by: string };
