@@ -31,7 +31,7 @@ export function UploadBudgetDialog({ plans, from, onClose, onCreated }: { plans:
     onSuccess: (c) => setName(c.name),
   });
   const create = useMutation({
-    mutationFn: async () => (await (await apiRequest("POST", "/api/budget-file", { dataBase64: file!.data, name, create: true })).json()) as BudgetPlan,
+    mutationFn: async () => (await (await apiRequest("POST", "/api/budget-file", { dataBase64: file!.data, fileName: file!.name, name, create: true })).json()) as BudgetPlan,
     onSuccess: onCreated,
     onError: (e: Error) => { toast({ title: "Draft not created", description: errText(e), variant: "destructive" }); },
   });

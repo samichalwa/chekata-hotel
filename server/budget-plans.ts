@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS budget_versions (
 CREATE UNIQUE INDEX IF NOT EXISTS budget_versions_one_approved ON budget_versions (status) WHERE status = 'approved';
 CREATE TABLE IF NOT EXISTS budget_version_lines (
   id SERIAL PRIMARY KEY, version_id INTEGER NOT NULL, month TEXT NOT NULL, line_code TEXT NOT NULL, line_name TEXT NOT NULL, line_group TEXT NOT NULL, stream TEXT, sort INTEGER NOT NULL, amount DOUBLE PRECISION NOT NULL, UNIQUE (version_id, month, line_code));
-CREATE TABLE IF NOT EXISTS budget_account_links (account_code TEXT PRIMARY KEY, line_code TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL);`;
+CREATE TABLE IF NOT EXISTS budget_account_links (account_code TEXT PRIMARY KEY, line_code TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at BIGINT NOT NULL);
+ALTER TABLE budget_versions ADD COLUMN IF NOT EXISTS file_name TEXT, ADD COLUMN IF NOT EXISTS updated_by_id TEXT, ADD COLUMN IF NOT EXISTS approved_by_id TEXT;`;
 export const createBudgetPlanTables = (db: any) => db.unsafe(TABLES);
 
 /** Where a cost account counts until someone changes it under Account links. */
@@ -45,12 +46,16 @@ function tidy(a: Assumptions, adj: Adjustments): Adjustments {
   for (const [line, by] of Object.entries(adj)) if (lines.has(line)) { const kept = Object.fromEntries(Object.entries(by).filter(([m]) => months.has(m))); if (Object.keys(kept).length) out[line] = kept; }
   return out;
 }
-const summary = (r: any): BudgetPlanSummary => ({ id: r.id, name: r.name, status: r.status, startMonth: r.start_month, note: r.note ?? "", basedOn: r.based_on, basedOnName: r.based_on_name ?? null, revision: r.revision, updatedBy: r.updated_by, updatedAt: Number(r.updated_at), approvedBy: r.approved_by, approvedAt: r.approved_at == null ? null : Number(r.approved_at) });
+const summary = (r: any): BudgetPlanSummary => ({ id: r.id, name: r.name, status: r.status, startMonth: r.start_month, note: r.note ?? "", basedOn: r.based_on, basedOnName: r.based_on_name ?? null, revision: r.revision, updatedBy: r.updated_by, updatedAt: Number(r.updated_at), approvedBy: r.approved_by, approvedAt: r.approved_at == null ? null : Number(r.approved_at), fileName: r.file_name ?? null, userId: r.approved_at == null ? r.updated_by_id ?? r.updated_by_login ?? r.updated_by : r.approved_by_id ?? r.approved_by_login ?? r.approved_by });
 const plan = (r: any): BudgetPlan => ({ ...summary(r), assumptions: JSON.parse(r.assumptions), adjustments: JSON.parse(r.adjustments), replaced: r.replaced_lines ? JSON.parse(r.replaced_lines) : [] });
+/** Versions saved before sign-in names were kept: found from the person's name when only one user has it. */
+const logins = (db: any) => db`(SELECT MIN(u.username) FROM users u WHERE u.full_name = v.updated_by HAVING COUNT(*) = 1) AS updated_by_login, (SELECT MIN(u.username) FROM users u WHERE u.full_name = v.approved_by HAVING COUNT(*) = 1) AS approved_by_login`;
 async function find(id: string | number, tx: any = sql, lock = false) {
-  const [r] = await tx`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on WHERE v.id = ${Number(id)} ${lock ? tx`FOR UPDATE OF v` : tx``}`;
+  const [r] = await tx`SELECT v.*, b.name AS based_on_name, ${logins(tx)} FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on WHERE v.id = ${Number(id)} ${lock ? tx`FOR UPDATE OF v` : tx``}`;
   return r ?? fail("This budget no longer exists.", 404);
 }
+/** The sign-in name of whoever is making the change. */
+const signIn = (req: Request): string | null => (req as any).user?.username ?? null;
 const sameRevision = (r: any, revision: unknown) => { if (Number(revision) !== r.revision) fail(`${r.updated_by} changed this budget after you opened it. Reload the page before saving.`, 409); };
 
 // ---------- the income targets used by Today, Daily Close, the daily report and Reports ----------
@@ -199,12 +204,12 @@ const view = requireModule("budgeting");
 
 export function registerBudgetPlanRoutes(app: Express) {
   app.get("/api/budget-plans", view, wrap(async (_req, res) => {
-    res.json((await sql`SELECT v.*, b.name AS based_on_name FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
+    res.json((await sql`SELECT v.*, b.name AS based_on_name, ${logins(sql)} FROM budget_versions v LEFT JOIN budget_versions b ON b.id = v.based_on ORDER BY CASE v.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, v.updated_at DESC` as any[]).map(summary));
   }));
   app.post("/api/budget-plans", view, requireCanEditBudget, wrap(async (req, res) => {
     const b = read(newPlan, req.body), by = who(req), now = Date.now(), base = b.fromId ? await find(b.fromId) : null, a: Assumptions = base ? JSON.parse(base.assumptions) : startingAssumptions();
-    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at)
-      VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, based_on, created_by, created_at, updated_by, updated_at, updated_by_id)
+      VALUES (${b.name}, ${a.startMonth}, ${JSON.stringify(a)}, ${base?.adjustments ?? "{}"}, ${""}, ${base?.id ?? null}, ${by}, ${now}, ${by}, ${now}, ${signIn(req)}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-plans/:id", view, wrap(async (req, res) => { res.json(plan(await find(String(req.params.id)))); }));
@@ -214,7 +219,7 @@ export function registerBudgetPlanRoutes(app: Express) {
       const r = await find(String(req.params.id), tx, true);
       if (r.status !== "draft") fail("An approved budget can't be changed. Revise it to make a new draft.", 409);
       sameRevision(r, b.revision);
-      await tx`UPDATE budget_versions SET name = ${b.name}, note = ${b.note.trim()}, start_month = ${b.assumptions.startMonth}, assumptions = ${JSON.stringify(b.assumptions)}, adjustments = ${JSON.stringify(adj)}, revision = revision + 1, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${r.id}`;
+      await tx`UPDATE budget_versions SET name = ${b.name}, note = ${b.note.trim()}, start_month = ${b.assumptions.startMonth}, assumptions = ${JSON.stringify(b.assumptions)}, adjustments = ${JSON.stringify(adj)}, revision = revision + 1, updated_by = ${who(req)}, updated_at = ${Date.now()}, updated_by_id = ${signIn(req)} WHERE id = ${r.id}`;
     });
     res.json(plan(await find(String(req.params.id))));
   }));
@@ -238,7 +243,7 @@ export function registerBudgetPlanRoutes(app: Express) {
       for (let i = 0; i < rows.length; i += 500) await tx`INSERT INTO budget_version_lines ${tx(rows.slice(i, i + 500))}`;
       const replaced = await handEntered(tx, a);
       await tx`UPDATE budget_versions SET status = 'superseded' WHERE status = 'approved'`;
-      await tx`UPDATE budget_versions SET status = 'approved', approved_by = ${who(req)}, approved_at = ${now}, replaced_lines = ${JSON.stringify(replaced)} WHERE id = ${r.id}`;
+      await tx`UPDATE budget_versions SET status = 'approved', approved_by = ${who(req)}, approved_at = ${now}, approved_by_id = ${signIn(req)}, replaced_lines = ${JSON.stringify(replaced)} WHERE id = ${r.id}`;
       await writeTargets(tx, r.id, r.name, a);
       await tagIncomeAccounts(tx);
     });
@@ -264,9 +269,9 @@ export function registerBudgetPlanRoutes(app: Express) {
       const b = calculateBudget(a, f.adjustments), year = (k: "income" | "ebitda" | "profit" | "cash") => r2(b.totals.slice(0, 12).reduce((s, t) => s + t[k], 0)), cells = (x: Record<string, object>) => Object.values(x).reduce((s, by) => s + Object.keys(by).length, 0);
       res.json({ name: f.name, problems: [], preview: { startMonth: a.startMonth, openingMonth: a.openingMonth, income: year("income"), ebitda: year("ebitda"), profit: year("profit"), cash: year("cash"), people: b.people[11], monthly: cells(a.monthly ?? {}), byHand: cells(f.adjustments) } } satisfies BudgetFileCheck); return;
     }
-    const name = read(newPlan, { name: req.body?.name }).name, by = who(req), now = Date.now();
-    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, created_by, created_at, updated_by, updated_at)
-      VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}) RETURNING id`;
+    const name = read(newPlan, { name: req.body?.name }).name, fileName = String(req.body?.fileName ?? "").trim().slice(0, 200) || null, by = who(req), now = Date.now();
+    const [r] = await sql`INSERT INTO budget_versions (name, start_month, assumptions, adjustments, note, created_by, created_at, updated_by, updated_at, updated_by_id, file_name)
+      VALUES (${name}, ${a.startMonth}, ${JSON.stringify(a)}, ${JSON.stringify(f.adjustments)}, ${""}, ${by}, ${now}, ${by}, ${now}, ${signIn(req)}, ${fileName}) RETURNING id`;
     res.status(201).json(plan(await find(r.id)));
   }));
   app.get("/api/budget-actuals", view, wrap(async (req: Request, res) => {
