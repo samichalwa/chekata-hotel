@@ -1,3 +1,4 @@
+import { Req, StillNeeded } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -138,7 +139,7 @@ function ReasonDialog({ trigger, title, label, note, onConfirm, confirmLabel = "
       <DialogContent>
         <DialogHeader><DialogTitle>{title}</DialogTitle>{note && <DialogDescription>{note}</DialogDescription>}</DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium">{label}</label>
+          <label className="text-sm font-medium">{label}<Req /></label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-reason" />
         </div>
         <DialogFooter>
@@ -222,20 +223,20 @@ function NewPrDialog({ items, pr, trigger }: { items: InventoryItem[]; pr?: Purc
               <Input value={department} onChange={(e) => setDepartment(e.target.value)} data-testid="input-pr-department" />
             </div>
             <div>
-              <label className="text-sm font-medium">Purpose</label>
+              <label className="text-sm font-medium">Purpose<Req /></label>
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="input-pr-purpose" />
             </div>
           </div>
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">{TYPE_KEY}</p>
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-[4rem_0.7fr_1.6fr_auto] sm:grid-cols-[4rem_2fr_1.5fr_0.8fr_0.8fr_1fr_auto] gap-2 items-start">
+              <div key={idx} className="grid grid-cols-[5rem_0.7fr_1.3fr_auto] sm:grid-cols-[4rem_2fr_1.5fr_0.8fr_0.8fr_1fr_auto] gap-2 items-start">
                 <Select value={line.type} onValueChange={(v) => updateLine(idx, { type: lineType(v) })}>
                   <SelectTrigger className="px-2 sm:px-3" aria-label="Type" title={LINE_TYPE[line.type]} data-testid={`select-pr-line-type-${idx}`}><SelectValue>{LINE_CODE[line.type]}</SelectValue></SelectTrigger>
                   <SelectContent><SelectItem value="stock">S: Stock</SelectItem><SelectItem value="direct">D: Direct expense</SelectItem></SelectContent>
                 </Select>
                 {line.type === "direct" ? <Select value={line.accountId} onValueChange={(v) => updateLine(idx, { accountId: v })}>
-                  <SelectTrigger className="col-span-3 min-w-0 sm:col-span-1 [&>span]:text-left" aria-label="GL expense account" data-testid={`select-pr-line-account-${idx}`}><SelectValue placeholder="GL expense account" /></SelectTrigger>
+                  <SelectTrigger className="col-span-3 min-w-0 sm:col-span-1 [&>span]:text-left" aria-label="GL expense account" data-testid={`select-pr-line-account-${idx}`}><SelectValue placeholder="GL expense account *" /></SelectTrigger>
                   <SelectContent>{offered.expense.map((a) => <SelectItem key={a.id} value={String(a.id)}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
                 </Select> : <Select value={line.itemId} onValueChange={(v) => updateLine(idx, { itemId: v })}>
                   <SelectTrigger className="col-span-3 min-w-0 sm:col-span-1 [&>span]:text-left" aria-label="Item" data-testid={`select-pr-line-item-${idx}`}><SelectValue placeholder="Choose the item" /></SelectTrigger>
@@ -243,8 +244,8 @@ function NewPrDialog({ items, pr, trigger }: { items: InventoryItem[]; pr?: Purc
                     {items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}
                   </SelectContent>
                 </Select>}
-                <Input placeholder="Description" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-pr-line-desc-${idx}`} />
-                <Input type="number" className="px-2 sm:px-3" placeholder="Qty" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
+                <Input aria-label="Description (required)" placeholder="Description *" value={line.description} onChange={(e) => updateLine(idx, { description: e.target.value })} className="col-span-full sm:col-span-1" data-testid={`input-pr-line-desc-${idx}`} />
+                <Input type="number" className="px-2 sm:px-3" aria-label="Quantity (required)" placeholder="Qty *" value={line.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} data-testid={`input-pr-line-qty-${idx}`} />
                 <Input placeholder="Unit" value={line.unitOfMeasure} onChange={(e) => updateLine(idx, { unitOfMeasure: e.target.value })} data-testid={`input-pr-line-unit-${idx}`} />
                 <Input type="number" className="px-2 sm:px-3" placeholder="Est. unit cost" value={line.estimatedUnitCost} onChange={(e) => updateLine(idx, { estimatedUnitCost: e.target.value })} data-testid={`input-pr-line-cost-${idx}`} />
                 <Button variant="ghost" size="icon" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))} disabled={lines.length <= 1} title="Remove line" data-testid={`button-remove-pr-line-${idx}`}>
@@ -256,10 +257,11 @@ function NewPrDialog({ items, pr, trigger }: { items: InventoryItem[]; pr?: Purc
               <Plus className="h-4 w-4 mr-1" /> Add line
             </Button>
           </div>
-          {change && <div><label className="text-sm font-medium">Reason for the change</label><Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} data-testid="input-pr-change-reason" /></div>}
+          {change && <div><label className="text-sm font-medium">Reason for the change<Req /></label><Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} data-testid="input-pr-change-reason" /></div>}
         </div>
-        <DialogFooter>
-          <Button onClick={() => mutation.mutate()} disabled={!purpose || (change && !reason.trim()) || (!!pr && saved.isFetching) || lines.every((l) => !l.description) || mutation.isPending} data-testid="button-save-pr">
+        <DialogFooter className="gap-2">
+          <StillNeeded fields={[!purpose.trim() && "Purpose", lines.every((l) => !l.description) && "Description", change && !reason.trim() && "Reason for the change"]} />
+          <Button onClick={() => mutation.mutate()} disabled={!purpose.trim() || (change && !reason.trim()) || (!!pr && saved.isFetching) || lines.every((l) => !l.description) || mutation.isPending} data-testid="button-save-pr">
             {mutation.isPending ? "Saving..." : change ? "Send for approval" : pr ? "Save" : "Create draft requisition"}
           </Button>
         </DialogFooter>
@@ -325,19 +327,19 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
         <DialogHeader><DialogTitle>Approve {pr.prNumber}</DialogTitle>{held && <DialogDescription>{held.poNumber} is updated and goes back on order.</DialogDescription>}</DialogHeader>
         <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium">Supplier</label>
+            <label className="text-sm font-medium">Supplier<Req /></label>
             <Select value={supplierId} onValueChange={(v) => { const s = suppliers.find((x) => String(x.id) === v); setSupplierId(v); usualPayable(s, offered, setPayableAccountId); if (s?.leadDays != null) setExpectedDate(hotelDay(s.leadDays)); }}>
               <SelectTrigger data-testid="select-approve-pr-supplier"><SelectValue placeholder="Select supplier" /></SelectTrigger>
               <SelectContent>{suppliers.filter((s) => s.active && lines.every((l) => supplies(s.supplierType, l.type))).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div>
-            <label className="text-sm font-medium" htmlFor="approve-expected">Expected delivery date</label>
+            <label className="text-sm font-medium" htmlFor="approve-expected">Expected delivery date<Req /></label>
             <Input id="approve-expected" type="date" min={hotelDay()} value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} data-testid="input-approve-pr-expected" />
             <LeadTime supplier={supplier} />
           </div>
           <div>
-            <label className="text-sm font-medium">Payable account</label>
+            <label className="text-sm font-medium">Payable account<Req /></label>
             {offered.payable.length === 1 ? <Input readOnly value={`${offered.payable[0].code} — ${offered.payable[0].name}`} data-testid="text-approve-pr-payable" /> : <Select value={payableAccountId} onValueChange={setPayableAccountId}>
               <SelectTrigger data-testid="select-approve-pr-payable"><SelectValue placeholder="Select account" /></SelectTrigger>
               <SelectContent>
@@ -361,7 +363,8 @@ export function ApprovePrDialog({ pr, suppliers, accounts, trigger, onApproved }
             </fieldset>
           )}
         </div>
-        <DialogFooter>
+        <DialogFooter className="gap-2">
+          <StillNeeded fields={[!supplierId && "Supplier", !(expectedDate >= hotelDay()) && "Expected delivery date", !payableAccountId && "Payable account", ready && !direct.every(accountOf) && "GL expense account"]} />
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending} data-testid="button-confirm-approve-pr">
             {mutation.isPending ? "Approving..." : held ? "Approve & update PO" : "Approve & generate PO"}
           </Button>
@@ -582,7 +585,7 @@ function ReceiveGoodsDialog({ po, stores, trigger }: { po: PurchaseOrder; stores
         <div className="space-y-4">
           <ReplacementNote order={po.poNumber} />
           {needStore && <div>
-            <label className="text-sm font-medium">Receiving store</label>
+            <label className="text-sm font-medium">Receiving store<Req /></label>
             <Select value={storeId} onValueChange={setStoreId}>
               <SelectTrigger data-testid="select-receive-store"><SelectValue placeholder="Select store" /></SelectTrigger>
               <SelectContent>{stores.filter((s) => s.active).map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
@@ -698,8 +701,8 @@ function ChangeDate({ po }: { po: Order }) {
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>Expected delivery of {po.poNumber}</DialogTitle><DialogDescription>{po.supplierName}{po.due ? `, now ${loanDate(po.due)}` : ""}</DialogDescription></DialogHeader>
         <div className="space-y-4">
-          <div><label className="text-sm font-medium" htmlFor="new-date">Expected delivery date</label><Input id="new-date" type="date" min={hotelDay()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-new-date" /></div>
-          <div><label className="text-sm font-medium" htmlFor="date-reason">Reason</label><Input id="date-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-date-reason" /></div>
+          <div><label className="text-sm font-medium" htmlFor="new-date">Expected delivery date<Req /></label><Input id="new-date" type="date" min={hotelDay()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-new-date" /></div>
+          <div><label className="text-sm font-medium" htmlFor="date-reason">Reason<Req /></label><Input id="date-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-date-reason" /></div>
         </div>
         <DialogFooter><Button onClick={() => save.mutate()} disabled={!reason.trim() || date < hotelDay() || date === po.due || save.isPending} data-testid="button-save-date">{save.isPending ? "Saving..." : "Save"}</Button></DialogFooter>
       </DialogContent>

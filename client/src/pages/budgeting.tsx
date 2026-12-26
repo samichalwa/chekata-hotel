@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -79,14 +80,14 @@ function BudgetLineFormDialog({ streams, trigger }: { streams: DefinitionListIte
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="month" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Month</FormLabel>
+                  <FormLabel>Month<Req /></FormLabel>
                   <FormControl><Input type="month" {...field} data-testid="input-budget-month" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
               <FormField control={form.control} name="incomeStreamCode" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Income stream</FormLabel>
+                  <FormLabel>Income stream<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value || undefined}>
                     <FormControl><SelectTrigger data-testid="select-budget-income-stream"><SelectValue placeholder="Select income stream" /></SelectTrigger></FormControl>
                     <SelectContent>{streams.map((s) => <SelectItem key={s.id} value={s.code}>{s.label}</SelectItem>)}</SelectContent>
@@ -97,7 +98,7 @@ function BudgetLineFormDialog({ streams, trigger }: { streams: DefinitionListIte
             </div>
             <FormField control={form.control} name="budgetedAmount" render={({ field }) => (
               <FormItem>
-                <FormLabel>Budgeted amount (KES)</FormLabel>
+                <FormLabel>Budgeted amount (KES)<Req /></FormLabel>
                 <FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-budget-amount" /></FormControl>
                 <FormMessage />
               </FormItem>

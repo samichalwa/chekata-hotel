@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -277,10 +278,10 @@ function NewPayRunDialog() {
       <DialogContent>
         <DialogHeader><DialogTitle>New pay run</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <div><Label>Period month</Label><Input type="month" value={form.periodMonth} onChange={(e) => setForm((f) => ({ ...f, periodMonth: e.target.value }))} data-testid="input-payrun-month" /></div>
+          <div><Label>Period month<Req /></Label><Input type="month" value={form.periodMonth} onChange={(e) => setForm((f) => ({ ...f, periodMonth: e.target.value }))} data-testid="input-payrun-month" /></div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><Label>Period start</Label><Input type="date" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} data-testid="input-payrun-start" /></div>
-            <div><Label>Period end</Label><Input type="date" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} data-testid="input-payrun-end" /></div>
+            <div><Label>Period start<Req /></Label><Input type="date" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} data-testid="input-payrun-start" /></div>
+            <div><Label>Period end<Req /></Label><Input type="date" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} data-testid="input-payrun-end" /></div>
           </div>
           <p className="text-sm text-muted-foreground">Calculates gross pay, PAYE, NSSF, SHIF and Housing Levy for every active staff member as of this run.</p>
         </div>

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ClipboardList, Plus, Receipt, ShoppingCart, X } from "lucide-react";
@@ -34,8 +35,8 @@ export function listOptions(list: DefinitionListItem[], now: string) {
   return now && !o.some((x) => x.value === now) ? [{ value: now, label: now }, ...o] : o;
 }
 
-export function Field({ label, hint, id, children, className = "" }: { className?: string; label: string; hint?: string; id: string; children: React.ReactNode }) {
-  return <div className={`min-w-0 space-y-1.5 ${className}`}><Label htmlFor={id}>{label}</Label>{children}{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>;
+export function Field({ label, hint, id, children, className = "", required }: { required?: boolean; className?: string; label: string; hint?: string; id: string; children: React.ReactNode }) {
+  return <div className={`min-w-0 space-y-1.5 ${className}`}><Label htmlFor={id}>{label}{required && <Req />}</Label>{children}{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>;
 }
 
 export function ItemFormDialog({ itemId, categories, units, trigger }: Lists & { itemId?: number; trigger: React.ReactNode }) {
@@ -140,15 +141,15 @@ function ItemForm({ card, stores, categories, units, done }: Lists & { card?: It
           <p className="text-xs text-muted-foreground">Internal use stock is never sold. Loans need approval before issue.</p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-4">
-          <Field className="sm:col-span-3" label="Stock code (SKU)" id="item-code"><Input id="item-code" placeholder="e.g. INV-0001" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-item-code" /></Field>
-          <Field className="sm:col-span-3" label="Item name" id="item-name"><Input id="item-name" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-item-name" /></Field>
+          <Field className="sm:col-span-3" required label="Stock code (SKU)" id="item-code"><Input id="item-code" placeholder="e.g. INV-0001" value={f.code} onChange={(e) => set("code", e.target.value)} data-testid="input-item-code" /></Field>
+          <Field className="sm:col-span-3" required label="Item name" id="item-name"><Input id="item-name" value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-item-name" /></Field>
           <Field className="sm:col-span-2" label="Stock category" id="item-category">
             <Select value={f.category} onValueChange={(v) => set("category", v)}>
               <SelectTrigger id="item-category" data-testid="select-item-category"><SelectValue placeholder="Select category" /></SelectTrigger>
               <SelectContent>{listOptions(categories, f.category).map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field className="sm:col-span-2" label="Unit of measure" id="item-unit">
+          <Field className="sm:col-span-2" required label="Unit of measure" id="item-unit">
             <Select value={f.unitOfMeasure} onValueChange={(v) => set("unitOfMeasure", v)}>
               <SelectTrigger id="item-unit" data-testid="select-item-unit"><SelectValue placeholder="Select unit" /></SelectTrigger>
               <SelectContent>{listOptions(units, f.unitOfMeasure).map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>

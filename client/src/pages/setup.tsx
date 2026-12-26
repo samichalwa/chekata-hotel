@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -62,7 +63,7 @@ export default function SetupPage() {
               name="fullName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Full name</FormLabel>
+                  <FormLabel>Full name<Req /></FormLabel>
                   <FormControl>
                     <Input autoFocus data-testid="input-fullname" {...field} />
                   </FormControl>
@@ -75,7 +76,7 @@ export default function SetupPage() {
               name="username"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Username</FormLabel>
+                  <FormLabel>Username<Req /></FormLabel>
                   <FormControl>
                     <Input autoComplete="username" data-testid="input-username" {...field} />
                   </FormControl>
@@ -88,7 +89,7 @@ export default function SetupPage() {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Password</FormLabel>
+                  <FormLabel>Password<Req /></FormLabel>
                   <FormControl>
                     <Input type="password" autoComplete="new-password" data-testid="input-password" {...field} />
                   </FormControl>

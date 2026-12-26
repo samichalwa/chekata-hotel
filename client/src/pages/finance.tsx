@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -151,23 +152,23 @@ function PeriodFormDialog({ period, trigger }: { period?: AccountingPeriod; trig
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
-                <FormItem><FormLabel>Period name</FormLabel><FormControl><Input placeholder="e.g. September 2026" {...field} data-testid="input-period-name" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Period name<Req /></FormLabel><FormControl><Input placeholder="e.g. September 2026" {...field} data-testid="input-period-name" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="financialYear" render={({ field }) => (
-                <FormItem><FormLabel>Financial year</FormLabel><FormControl><Input placeholder="e.g. FY2026" {...field} data-testid="input-period-fy" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Financial year<Req /></FormLabel><FormControl><Input placeholder="e.g. FY2026" {...field} data-testid="input-period-fy" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="startDate" render={({ field }) => (
-                <FormItem><FormLabel>Start date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-period-start" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Start date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-period-start" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="endDate" render={({ field }) => (
-                <FormItem><FormLabel>End date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-period-end" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>End date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-period-end" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-period-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -312,11 +313,11 @@ function NewJournalEntryDialog({ accounts }: { accounts: ChartOfAccount[] }) {
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Entry date</label>
+              <label className="text-sm font-medium">Entry date<Req /></label>
               <Input type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} data-testid="input-je-date" />
             </div>
             <div>
-              <label className="text-sm font-medium">Description</label>
+              <label className="text-sm font-medium">Description<Req /></label>
               <Input value={description} onChange={(e) => setDescription(e.target.value)} data-testid="input-je-description" />
             </div>
           </div>
@@ -374,7 +375,7 @@ function CancelEntryDialog({ onConfirm, label }: { onConfirm: (reason: string) =
       <DialogContent>
         <DialogHeader><DialogTitle>{label}</DialogTitle></DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium">Reason for cancellation</label>
+          <label className="text-sm font-medium">Reason for cancellation<Req /></label>
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-reason" />
         </div>
         <DialogFooter>
@@ -495,7 +496,7 @@ function BankAccountFormDialog({ account, accounts, trigger }: { account?: BankA
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Account name</FormLabel><FormControl><Input {...field} data-testid="input-bank-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Account name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-bank-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="bankName" render={({ field }) => (
@@ -507,7 +508,7 @@ function BankAccountFormDialog({ account, accounts, trigger }: { account?: BankA
             </div>
             <FormField control={form.control} name="glAccountId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Linked GL account</FormLabel>
+                <FormLabel>Linked GL account<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-bank-gl-account"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -630,19 +631,19 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="voucherDate" render={({ field }) => (
-                <FormItem><FormLabel>Date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-pv-date" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-pv-date" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="payeeName" render={({ field }) => (
-                <FormItem><FormLabel>Payee</FormLabel><FormControl><Input {...field} data-testid="input-pv-payee" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Payee<Req /></FormLabel><FormControl><Input {...field} data-testid="input-pv-payee" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="amount" render={({ field }) => (
-                <FormItem><FormLabel>Amount (KES)</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-pv-amount" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Amount (KES)<Req /></FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-pv-amount" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="paymentMethod" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Payment method</FormLabel>
+                  <FormLabel>Payment method<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-pv-method"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>{Object.entries(PAY_METHODS).map(([m, l]) => <SelectItem key={m} value={m}>{l}</SelectItem>)}</SelectContent>
@@ -657,7 +658,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="expenseAccountId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Expense / liability account (debit)</FormLabel>
+                  <FormLabel>Expense / liability account (debit)<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                     <FormControl><SelectTrigger data-testid="select-pv-expense-account"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -671,7 +672,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
               )} />
               <FormField control={form.control} name="bankAccountId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Pay from (credit)</FormLabel>
+                  <FormLabel>Pay from (credit)<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                     <FormControl><SelectTrigger data-testid="select-pv-bank-account"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -683,7 +684,7 @@ function VoucherFormDialog({ accounts, bankAccounts, trigger }: { accounts: Char
               )} />
             </div>
             <FormField control={form.control} name="description" render={({ field }) => (
-              <FormItem><FormLabel>Description</FormLabel><FormControl><Textarea {...field} data-testid="input-pv-description" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Description<Req /></FormLabel><FormControl><Textarea {...field} data-testid="input-pv-description" /></FormControl><FormMessage /></FormItem>
             )} />
             <DialogFooter>
               <Button type="submit" disabled={mutation.isPending} data-testid="button-save-voucher">{mutation.isPending ? "Saving..." : "Create draft voucher"}</Button>
@@ -708,7 +709,7 @@ function PostVoucherDialog({ v, busy, onPost, onClose }: { v: PaymentVoucher; bu
       <DialogContent>
         <DialogHeader><DialogTitle>Post {v.voucherNumber}</DialogTitle><DialogDescription>{v.payeeName}, {formatKES(v.amount)}. This records the payment in the accounts.</DialogDescription></DialogHeader>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5"><Label htmlFor="post-date">Date paid</Label><Input id="post-date" type="date" value={f.voucherDate} onChange={(e) => setF({ ...f, voucherDate: e.target.value })} data-testid="input-post-date" /></div>
+          <div className="space-y-1.5"><Label htmlFor="post-date">Date paid<Req /></Label><Input id="post-date" type="date" value={f.voucherDate} onChange={(e) => setF({ ...f, voucherDate: e.target.value })} data-testid="input-post-date" /></div>
           <div className="space-y-1.5"><Label htmlFor="post-ref">Payment reference</Label><Input id="post-ref" value={f.paymentReference} onChange={(e) => setF({ ...f, paymentReference: e.target.value })} data-testid="input-post-reference" /></div>
         </div>
         <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" onClick={onClose}>Back</Button><Button disabled={busy || !f.voucherDate} onClick={() => onPost(f)} data-testid="button-confirm-post-voucher">{busy ? "Posting…" : "Post payment"}</Button></DialogFooter>

@@ -1,6 +1,7 @@
 // Bar & Restaurant — customer per visit (C-000001) with separate bar (B-…) and restaurant (R-…)
 // orders, one bill, payments against the customer number (oldest order first), automatic close on
 // full payment, manual close with a reason, and posting to an accommodation guest's room bill.
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -93,7 +94,7 @@ function NewCustomerDialog({ open, onOpenChange, onCreated }: { open: boolean; o
           <DialogDescription>The system gives the customer a number for this visit. Name and phone are optional.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5"><Label>Table</Label><TablePicker value={tableId} onChange={setTableId} /></div>
+          <div className="space-y-1.5"><Label>Table<Req /></Label><TablePicker value={tableId} onChange={setTableId} /></div>
           <div className="space-y-1.5"><Label htmlFor="nc-name">Name (optional)</Label><Input id="nc-name" value={name} onChange={(e) => setName(e.target.value)} data-testid="input-new-customer-name" /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label htmlFor="nc-phone">Phone (optional)</Label><Input id="nc-phone" inputMode="tel" placeholder="07XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="input-new-customer-phone" /></div>
@@ -399,7 +400,7 @@ function CloseBillDialog({ c, onClose }: { c: CustomerView; onClose: () => void 
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
-          <Label htmlFor="close-reason">Reason</Label>
+          <Label htmlFor="close-reason">Reason<Req /></Label>
           <Textarea id="close-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Guest left without paying; manager approved" data-testid="input-close-reason" />
         </div>
         <DialogFooter>
@@ -431,7 +432,7 @@ function PostToRoomDialog({ c, onClose }: { c: CustomerView; onClose: () => void
           <p className="text-sm text-muted-foreground" data-testid="text-no-room-guests">No guest has a confirmed or checked-in room booking right now.</p>
         ) : (
           <div className="space-y-1.5">
-            <Label>Guest</Label>
+            <Label>Guest<Req /></Label>
             <Select value={bookingId} onValueChange={setBookingId}>
               <SelectTrigger data-testid="select-room-guest"><SelectValue placeholder="Choose the guest" /></SelectTrigger>
               <SelectContent>{guests.map((g) => <SelectItem key={g.id} value={String(g.id)}>{g.roomName ?? "Room"} · {g.guestName} ({titleCase(g.status)})</SelectItem>)}</SelectContent>

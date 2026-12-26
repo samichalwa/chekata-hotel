@@ -1,4 +1,5 @@
 // Public table reservation form + booking status check (used by #/book).
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, AlertCircle, Search } from "lucide-react";
@@ -34,15 +35,15 @@ export function TableTab({ info }: { info: Info }) {
     <Card className="p-4 space-y-4">
       <div className="grid gap-3 grid-cols-2">
         <div className="space-y-1.5 col-span-2 sm:col-span-1">
-          <Label>Where</Label>
+          <Label>Where<Req /></Label>
           <Select value={f.outlet} onValueChange={(v) => setF((x) => ({ ...x, outlet: v }))}>
             <SelectTrigger data-testid="select-outlet" aria-label="Restaurant or bar"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="restaurant">Restaurant</SelectItem><SelectItem value="bar">Bar</SelectItem></SelectContent>
           </Select>
         </div>
-        <div className="space-y-1.5 col-span-2 sm:col-span-1"><Label htmlFor="t-party">Guests</Label><Input id="t-party" type="number" min={1} max={info.tableMaxParty} value={f.party} onChange={(e) => setF((x) => ({ ...x, party: e.target.value }))} data-testid="input-party-size" /></div>
-        <div className="space-y-1.5"><Label htmlFor="t-date">Date</Label><Input id="t-date" type="date" min={info.today} value={f.date} onChange={(e) => setF((x) => ({ ...x, date: e.target.value }))} data-testid="input-reservation-date" /></div>
-        <div className="space-y-1.5"><Label htmlFor="t-time">Time</Label><Input id="t-time" type="time" min={info.tableOpenTime} max={info.tableCloseTime} value={f.time} onChange={(e) => setF((x) => ({ ...x, time: e.target.value }))} data-testid="input-reservation-time" /></div>
+        <div className="space-y-1.5 col-span-2 sm:col-span-1"><Label htmlFor="t-party">Guests<Req /></Label><Input id="t-party" type="number" min={1} max={info.tableMaxParty} value={f.party} onChange={(e) => setF((x) => ({ ...x, party: e.target.value }))} data-testid="input-party-size" /></div>
+        <div className="space-y-1.5"><Label htmlFor="t-date">Date<Req /></Label><Input id="t-date" type="date" min={info.today} value={f.date} onChange={(e) => setF((x) => ({ ...x, date: e.target.value }))} data-testid="input-reservation-date" /></div>
+        <div className="space-y-1.5"><Label htmlFor="t-time">Time<Req /></Label><Input id="t-time" type="time" min={info.tableOpenTime} max={info.tableCloseTime} value={f.time} onChange={(e) => setF((x) => ({ ...x, time: e.target.value }))} data-testid="input-reservation-time" /></div>
         <p className="col-span-2 text-xs text-muted-foreground">Open {info.tableOpenTime}–{info.tableCloseTime}. Up to {info.tableMaxParty} guests online; call us for larger groups.</p>
         <div className="space-y-1.5 col-span-2"><Label htmlFor="t-notes">Special requests (optional)</Label><Input id="t-notes" value={f.notes} onChange={(e) => setF((x) => ({ ...x, notes: e.target.value }))} data-testid="input-reservation-notes" /></div>
       </div>

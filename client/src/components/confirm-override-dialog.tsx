@@ -3,6 +3,7 @@
 // the server — the button is still shown to everyone so a user without the
 // right sees the same clear rejection message rather than a mysteriously
 // missing action; the server is the actual gate.
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
@@ -97,7 +98,7 @@ export function ConfirmOverrideDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Label htmlFor="override-reason">Reason</Label>
+          <Label htmlFor="override-reason">Reason<Req /></Label>
           <Textarea
             id="override-reason"
             value={reason}

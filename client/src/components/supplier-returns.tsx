@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
@@ -71,7 +72,7 @@ function ReturnBody({ g, mode, onClose }: { g: ReceiptRef; mode: "return" | "rev
           </fieldset>
           {replace && <div className="space-y-1"><label className="text-sm font-medium" htmlFor="return-due">Replacement expected</label><Input id="return-due" type="date" min={today()} className="w-44" value={date} onChange={(e) => setDue(e.target.value)} data-testid="input-return-date" /></div>}
         </> : <p className="text-sm">Use this when the receipt was recorded by mistake. Stock and accounts are put back and the order opens again. If the goods are going back to the supplier, use <b>Return</b>.</p>}
-        <div className="space-y-1"><label className="text-sm font-medium" htmlFor="return-reason">Reason</label><Textarea id="return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-return-reason" /></div>
+        <div className="space-y-1"><label className="text-sm font-medium" htmlFor="return-reason">Reason<Req /></label><Textarea id="return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-return-reason" /></div>
       </>}
       <Problem text={problem || (wrong ? "A quantity is more than can go back." : "")} />
       <div className="flex justify-end gap-2 border-t border-border/70 pt-4">
@@ -132,7 +133,7 @@ function NoteBody({ id, onClose }: { id: number; onClose: () => void }) {
         {r.cancelledAt && <p className="break-words text-sm">Cancelled by {r.cancelledBy}, {day(r.cancelledAt)}: {r.cancelReason}</p>}
       </>}
       {r && ask && <><p className="text-sm">{r.store ? `The goods go back into ${r.store}` : "The expense is charged again"}{r.credit ? ` and ${r.credit.number} is cancelled` : ""}.</p>
-        <div className="space-y-1"><label className="text-sm font-medium" htmlFor="cancel-return-reason">Reason</label><Textarea id="cancel-return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-return-reason" /></div></>}
+        <div className="space-y-1"><label className="text-sm font-medium" htmlFor="cancel-return-reason">Reason<Req /></label><Textarea id="cancel-return-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-return-reason" /></div></>}
       <Problem text={problem} />
       {r && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">{ask ? <>
         <Button variant="outline" onClick={() => { setAsk(false); setProblem(""); }}>Back</Button>

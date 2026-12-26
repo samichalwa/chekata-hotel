@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { CleaningDialog } from "@/components/cleaning-dialog";
@@ -105,7 +106,7 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
               <FormItem>
-                <FormLabel>Room name</FormLabel>
+                <FormLabel>Room name<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Standard 9" {...field} data-testid="input-room-name" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -113,7 +114,7 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="type" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Room type</FormLabel>
+                  <FormLabel>Room type<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-room-type"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -127,7 +128,7 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
               )} />
               <FormField control={form.control} name="rate" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate per night (KES)</FormLabel>
+                  <FormLabel>Rate per night (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" step="1" {...field} value={field.value as any} data-testid="input-room-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -135,7 +136,7 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
             </div>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-room-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -238,7 +239,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="roomId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Room</FormLabel>
+                <FormLabel>Room<Req /></FormLabel>
                 <Select
                   onValueChange={(v) => {
                     field.onChange(Number(v));
@@ -260,7 +261,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="guestName" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Guest name</FormLabel>
+                  <FormLabel>Guest name<Req /></FormLabel>
                   <FormControl><Input {...field} data-testid="input-guest-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -283,7 +284,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               )} />
               <FormField control={form.control} name="numberOfGuests" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Number of guests (max 2)</FormLabel>
+                  <FormLabel>Number of guests (max 2)<Req /></FormLabel>
                   <FormControl><Input type="number" min={1} max={2} {...field} value={field.value as any} data-testid="input-number-of-guests" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -292,14 +293,14 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="checkIn" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Check-in</FormLabel>
+                  <FormLabel>Check-in<Req /></FormLabel>
                   <FormControl><Input type="date" {...field} data-testid="input-check-in" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
               <FormField control={form.control} name="checkOut" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Check-out</FormLabel>
+                  <FormLabel>Check-out<Req /></FormLabel>
                   <FormControl><Input type="date" {...field} data-testid="input-check-out" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -308,7 +309,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="rate" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate per night (KES)</FormLabel>
+                  <FormLabel>Rate per night (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-booking-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -351,7 +352,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
             </div>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-booking-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -502,7 +503,7 @@ function IdentityDocumentsDialog({ booking, trigger }: { booking: AccommodationB
                   </Select>
                 </div>
                 <div>
-                  <label className="text-sm font-medium">ID type</label>
+                  <label className="text-sm font-medium">ID type<Req /></label>
                   <Select onValueChange={setIdType} value={idType}>
                     <SelectTrigger data-testid="select-id-type"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="national_id">National ID</SelectItem><SelectItem value="passport">Passport</SelectItem></SelectContent>
@@ -510,12 +511,12 @@ function IdentityDocumentsDialog({ booking, trigger }: { booking: AccommodationB
                 </div>
               </div>
               <div>
-                <label className="text-sm font-medium">Guest name</label>
+                <label className="text-sm font-medium">Guest name<Req /></label>
                 <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-id-guest-name" />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Front of ID (photo)</label>
+                  <label className="text-sm font-medium">Front of ID (photo)<Req /></label>
                   <div className="flex gap-2">
                     <Input type="file" accept="image/*" onChange={(e) => setFrontFile(e.target.files?.[0] ?? null)} data-testid="input-id-front-image" />
                     <CameraCapture onCapture={setFrontFile} testId="button-camera-front" />
@@ -526,7 +527,7 @@ function IdentityDocumentsDialog({ booking, trigger }: { booking: AccommodationB
                 </div>
                 {idType === "national_id" && (
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Back of ID (photo)</label>
+                    <label className="text-sm font-medium">Back of ID (photo){idType === "national_id" && <Req />}</label>
                     <div className="flex gap-2">
                       <Input type="file" accept="image/*" onChange={(e) => setBackFile(e.target.files?.[0] ?? null)} data-testid="input-id-back-image" />
                       <CameraCapture onCapture={setBackFile} testId="button-camera-back" />

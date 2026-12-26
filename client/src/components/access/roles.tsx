@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -53,8 +54,8 @@ export function Roles() {
         {form && <DialogContent>
           <DialogHeader><DialogTitle>{form.isNew ? "New role" : `Edit ${form.code}`}</DialogTitle><DialogDescription>{form.isNew ? "The code can't be changed later." : "The code stays the same."}</DialogDescription></DialogHeader>
           <div className="space-y-3">
-            {form.isNew && <div><Label htmlFor="role-code">Code (3 to 8 letters)</Label><Input id="role-code" className="font-mono" value={form.code} maxLength={8} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") })} data-testid="input-role-code" /></div>}
-            <div><Label htmlFor="role-name">Name</Label><Input id="role-name" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="input-role-name" /></div>
+            {form.isNew && <div><Label htmlFor="role-code">Code (3 to 8 letters)<Req /></Label><Input id="role-code" className="font-mono" value={form.code} maxLength={8} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") })} data-testid="input-role-code" /></div>}
+            <div><Label htmlFor="role-name">Name<Req /></Label><Input id="role-name" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="input-role-name" /></div>
             <div><Label htmlFor="role-about">Description (optional)</Label><Input id="role-about" value={form.description} maxLength={200} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="input-role-description" /></div>
             {!form.isNew && <label className="flex items-center gap-2 text-sm"><Switch checked={form.active} onCheckedChange={(active) => setForm({ ...form, active })} data-testid="switch-role-active" />Active. When off, it gives nobody anything.</label>}
           </div>

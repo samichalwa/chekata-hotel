@@ -86,6 +86,7 @@ import { registerDailyReportRoutes, registerPublicDailyReportRoute } from "./dai
 import ExcelJS from "exceljs";
 import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
+import { availableStock } from "./available";
 import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
@@ -2502,8 +2503,15 @@ export async function registerRoutes(
     res.json(inMyStores(req, await storage.listInternalRequisitions()).map((r) => ({ ...r, onLoan: r.type === "loan" && r.status === "issued" ? left.get(r.id) ?? 0 : 0, daysLeft: r.returnBy ? daysTo(r.returnBy) : null, slipId: slips.get(r.id)?.id ?? null, slipNumber: slips.get(r.id)?.slip_number ?? null })));
   });
   registerLoanRoutes(app);
+  // What each store can still issue, for the lines of a new requisition.
+  app.get("/api/internal-requisitions/available", requireModule("internal-requisitions"), async (req, res) => {
+    try { res.json(inMyStores(req, await availableStock())); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load available stock" }); }
+  });
   app.get("/api/internal-requisitions/:id/lines", requireModule("internal-requisitions"), async (req, res) => {
-    res.json(await storage.getInternalRequisitionLines(Number(req.params.id)));
+    try {
+      const id = Number(req.params.id), [r, lines, stock] = await Promise.all([storage.getInternalRequisition(id), storage.getInternalRequisitionLines(id), availableStock(id)]);
+      res.json(lines.map((l) => ({ ...l, stock: stock.find((x) => x.storeId === r?.storeId && x.itemId === l.itemId) ?? { storeId: r?.storeId ?? 0, itemId: l.itemId, inStock: 0, booked: 0, shop: 0, available: 0 } })));
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load requisition lines" }); }
   });
   app.post("/api/internal-requisitions", requireModule("internal-requisitions"), async (req, res) => {
     try {

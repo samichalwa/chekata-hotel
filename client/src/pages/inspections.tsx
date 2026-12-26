@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/stat-card";
@@ -73,7 +74,7 @@ function NewInspection() {
   return (
     <form className="space-y-3 max-w-3xl" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <Card className="grid gap-3 p-4 sm:grid-cols-2">
-        <div className="space-y-1"><Label htmlFor="in-area">Area</Label>
+        <div className="space-y-1"><Label htmlFor="in-area">Area<Req /></Label>
           <Select value={area} onValueChange={(x) => { setArea(x); setAnswers({}); }}>
             <SelectTrigger id="in-area" data-testid="select-area"><SelectValue placeholder="Choose the area" /></SelectTrigger>
             <SelectContent>
@@ -83,14 +84,14 @@ function NewInspection() {
             </SelectContent>
           </Select>
           {kind === OTHER && <Input aria-label="Name of the area" placeholder="Name of the area" required maxLength={80} value={place} onChange={(e) => setPlace(e.target.value)} data-testid="input-place" />}</div>
-        <div className="space-y-1"><Label htmlFor="in-who">Inspected by</Label>
+        <div className="space-y-1"><Label htmlFor="in-who">Inspected by<Req /></Label>
           <Select value={person} onValueChange={setPicked}>
             <SelectTrigger id="in-who" data-testid="select-inspector"><SelectValue placeholder="Choose the person" /></SelectTrigger>
             <SelectContent>{opt?.staff.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name} ({s.role})</SelectItem>)}<SelectItem value={OTHER}>Someone not on the staff list</SelectItem></SelectContent>
           </Select>
           {person === OTHER && <Input aria-label="Inspector's name" placeholder="Inspector's name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} data-testid="input-inspector" />}</div>
-        <div className="space-y-1"><Label htmlFor="in-date">Date</Label><Input id="in-date" type="date" required max={today()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-date" /></div>
-        <div className="space-y-1"><Label htmlFor="in-time">Time</Label><Input id="in-time" type="time" required value={time} onChange={(e) => setTime(e.target.value)} data-testid="input-time" /></div>
+        <div className="space-y-1"><Label htmlFor="in-date">Date<Req /></Label><Input id="in-date" type="date" required max={today()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="input-date" /></div>
+        <div className="space-y-1"><Label htmlFor="in-time">Time<Req /></Label><Input id="in-time" type="time" required value={time} onChange={(e) => setTime(e.target.value)} data-testid="input-time" /></div>
       </Card>
       {!kind && <p className="text-sm text-muted-foreground">Choose the area to see its checklist.</p>}
       {list.map((s) => (

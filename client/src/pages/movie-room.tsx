@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -94,14 +95,14 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
               <FormItem>
-                <FormLabel>Movie / event name</FormLabel>
+                <FormLabel>Movie / event name<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Friday Night Screening" {...field} data-testid="input-show-name" /></FormControl>
                 <FormMessage />
               </FormItem>
             )} />
             <FormField control={form.control} name="showDate" render={({ field }) => (
               <FormItem>
-                <FormLabel>Show date</FormLabel>
+                <FormLabel>Show date<Req /></FormLabel>
                 <FormControl><Input type="date" {...field} data-testid="input-show-date" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -109,7 +110,7 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="startTime" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Start time</FormLabel>
+                  <FormLabel>Start time<Req /></FormLabel>
                   <FormControl><Input type="time" {...field} data-testid="input-show-start" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -124,14 +125,14 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
             </div>
             <FormField control={form.control} name="ticketPrice" render={({ field }) => (
               <FormItem>
-                <FormLabel>Ticket price per seat (KES)</FormLabel>
+                <FormLabel>Ticket price per seat (KES)<Req /></FormLabel>
                 <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-show-price" /></FormControl>
                 <FormMessage />
               </FormItem>
             )} />
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-show-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>
@@ -400,7 +401,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
         <h3 className="font-semibold">Guest details & payment</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label>Guest name</Label>
+            <Label>Guest name<Req /></Label>
             <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-guest-name" />
           </div>
           <div className="space-y-1.5">
@@ -522,7 +523,7 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="guestName" render={({ field }) => (
-              <FormItem><FormLabel>Guest name</FormLabel><FormControl><Input {...field} data-testid="input-edit-guest-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Guest name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-edit-guest-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="guestPhone" render={({ field }) => (
@@ -557,7 +558,7 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
             )} />
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-edit-booking-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>

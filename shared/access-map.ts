@@ -224,6 +224,7 @@ const READS: Record<string, string> = {
   "integrity/runs/:id": "SYS013",
   "integrity/runs/:id/excel": "SYS013",
   "internal-requisitions": "REQ007|REQ001",
+  "internal-requisitions/available": "REQ001",
   "internal-requisitions/:id/lines": "REQ001",
   "internal-requisitions/:id/return-by": "REQ001",
   "inventory/gl-accounts": "INV002",

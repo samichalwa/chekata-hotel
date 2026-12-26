@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Minus } from "lucide-react";
@@ -92,7 +93,7 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
           <div className="-mx-1 min-h-0 space-y-2 overflow-y-auto px-1 pb-1 text-sm" data-testid="access-changes">
             {line("Roles given", newRoles)}{line("Roles taken away", oldRoles)}{line("Permissions added", added)}{line("Permissions removed", removed)}{line("User access on", areasOn)}{line("User access off", areasGone)}
             {!added.length && !removed.length && !areasOn.length && !areasGone.length && <p>What this person can do stays the same.</p>}
-            {fresh.length > 0 && <div className="space-y-2 pt-1"><Label htmlFor="access-reason">Reason for {codeList(fresh.map((f) => f.code), 4)}</Label><Input id="access-reason" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-testid="input-access-reason" /></div>}
+            {fresh.length > 0 && <div className="space-y-2 pt-1"><Label htmlFor="access-reason">Reason for {codeList(fresh.map((f) => f.code), 4)}<Req /></Label><Input id="access-reason" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-testid="input-access-reason" /></div>}
           </div>
         ) : (
           <Tabs defaultValue="roles" className="min-h-0 overflow-y-auto">

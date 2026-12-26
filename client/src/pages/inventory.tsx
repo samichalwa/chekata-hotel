@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useContext, useMemo, useState } from "react";
 import { LimitedTabs } from "@/lib/limited-page";
@@ -379,7 +380,7 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="itemId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Item</FormLabel>
+                <FormLabel>Item<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-adjustment-item"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>{items.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} — {i.name}</SelectItem>)}</SelectContent>
@@ -389,7 +390,7 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
             )} />
             <FormField control={form.control} name="storeId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Store</FormLabel>
+                <FormLabel>Store<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-adjustment-store"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>{stores.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
@@ -400,7 +401,7 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
             <div className="grid grid-cols-2 gap-4">
               <FormField control={form.control} name="direction" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Direction</FormLabel>
+                  <FormLabel>Direction<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-adjustment-direction"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -412,7 +413,7 @@ function StockAdjustmentDialog({ items, stores }: { items: InventoryItem[]; stor
                 </FormItem>
               )} />
               <FormField control={form.control} name="quantity" render={({ field }) => (
-                <FormItem><FormLabel>Quantity</FormLabel><FormControl><Input type="number" {...field} onChange={(e) => field.onChange(e.target.valueAsNumber || 0)} data-testid="input-adjustment-quantity" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Quantity<Req /></FormLabel><FormControl><Input type="number" {...field} onChange={(e) => field.onChange(e.target.valueAsNumber || 0)} data-testid="input-adjustment-quantity" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
             <FormField control={form.control} name="notes" render={({ field }) => (

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { addMonths } from "@shared/budget-model";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -71,7 +72,7 @@ export function UploadBudgetDialog({ plans, from, onClose, onCreated }: { plans:
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-border p-3 text-sm sm:grid-cols-3">
                 {([["Budget starts", monthName(p.startMonth)], ["Hotel opens", monthName(p.openingMonth)], [`People, ${monthName(addMonths(p.startMonth, 11))}`, p.people.toLocaleString("en-KE")], [`Income, ${p.startMonth.slice(0, 4)}`, formatKES(p.income)], [`Operating profit, ${p.startMonth.slice(0, 4)}`, formatKES(p.ebitda)], [`Net profit, ${p.startMonth.slice(0, 4)}`, formatKES(p.profit)], [`Cash after loan, ${p.startMonth.slice(0, 4)}`, formatKES(p.cash)], ["Monthly values set", p.monthly.toLocaleString("en-KE")], ["Amounts by hand", p.byHand.toLocaleString("en-KE")]]).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium tabular-nums">{v}</dd></div>)}
               </dl>
-              <div className="space-y-1.5"><Label htmlFor="upload-name">Name</Label><Input id="upload-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} data-testid="input-upload-name" /></div>
+              <div className="space-y-1.5"><Label htmlFor="upload-name">Name<Req /></Label><Input id="upload-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} data-testid="input-upload-name" /></div>
             </section>
           )}
         </div>

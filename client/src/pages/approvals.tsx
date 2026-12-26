@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { qtyText, whyLess } from "@shared/available";
 import { loanDate } from "@shared/loans";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -203,7 +204,7 @@ function invalidateAfterDecision() {
 }
 
 function LinesPreview({ item, glAccounts, can }: { item: Item; glAccounts: ChartOfAccount[]; can: { staff: boolean } }) {
-  const { data: lines = [], isLoading } = useQuery<any[]>({ queryKey: [item.linesUrl!], enabled: !!item.linesUrl });
+  const { data: lines = [], isLoading } = useQuery<any[]>({ queryKey: [item.linesUrl!], enabled: !!item.linesUrl, ...(item.kind === "internal_requisition" ? { staleTime: 0, refetchOnMount: "always" as const } : {}) });
   const { data: invItems = [] } = useQuery<any[]>({ queryKey: ["/api/inventory/items"], enabled: item.kind === "internal_requisition" });
   const { data: staff = [] } = useQuery<any[]>({ queryKey: ["/api/staff"], enabled: item.kind === "payroll_run" && can.staff });
   const itemName = new Map(invItems.map((i: any) => [i.id, i.name]));
@@ -215,20 +216,20 @@ function LinesPreview({ item, glAccounts, can }: { item: Item; glAccounts: Chart
     switch (item.kind) {
       case "purchase_requisition": return { t: l.description, d: `${kind(l)}${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.estimatedUnitCost ?? 0)} (est.)`, a: (l.quantity ?? 0) * (l.estimatedUnitCost ?? 0) };
       case "purchase_order": return { t: l.description, d: `${kind(l)}${l.quantity} ${l.unitOfMeasure ?? ""} × ${formatKES(l.unitCost ?? 0)}`, a: l.lineTotal };
-      case "internal_requisition": return { t: itemName.get(l.itemId) ?? `Item #${l.itemId}`, d: `Qty requested ${l.quantityRequested}${l.notes ? " · " + l.notes : ""}` };
+      case "internal_requisition": return { t: itemName.get(l.itemId) ?? `Item #${l.itemId}`, d: `Qty requested ${l.quantityRequested}${l.stock ? ` · ${qtyText(l.stock.available)} available to issue${whyLess(l.stock) ? ` (${whyLess(l.stock)})` : ""}` : ""}${l.notes ? " · " + l.notes : ""}`, short: l.stock && l.stock.available < l.quantityRequested };
       case "temporary_labor_requisition": return { t: l.role, d: `${l.headcount} × ${l.durationValue} ${l.durationUnit}${l.dateNeeded ? " · from " + l.dateNeeded : ""}${l.notes ? " · " + l.notes : ""}` };
       case "payroll_run": return { t: staffName.get(l.staffId) ?? `Staff #${l.staffId}`, d: `Gross ${formatKES(l.grossPay ?? 0)} · Deductions ${formatKES(l.totalDeductions ?? 0)}`, a: l.netPay };
       case "supplier_bill": return { t: l.description, d: l.order ? `Ordered ${l.order.ordered}, received ${l.order.received}, on this bill ${l.quantity} at ${l.unitPrice} (order price ${l.order.price})` : `${l.quantity} × ${l.unitPrice}${l.account ? " · " + l.account : ""}`, a: l.amount };
       default: return { t: String(l.description ?? l.id), d: "" };
     }
-  }) as { t: string; d: string; a?: number }[];
+  }) as { t: string; d: string; a?: number; short?: boolean }[];
   const hasAmounts = rows.some((r) => typeof r.a === "number");
   const total = rows.reduce((s, r) => s + (r.a ?? 0), 0);
   return (
     <div className="divide-y divide-border rounded-md border border-border bg-background">
       {rows.map((r, i) => (
         <div key={i} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
-          <div className="min-w-0"><p className="truncate">{r.t}</p>{r.d && <p className="text-xs text-muted-foreground">{r.d}</p>}</div>
+          <div className="min-w-0"><p className="truncate">{r.t}</p>{r.d && <p className={`text-xs ${r.short ? "font-medium text-destructive" : "text-muted-foreground"}`}>{r.d}</p>}</div>
           {typeof r.a === "number" && <span className="shrink-0 tabular-nums">{formatKES(r.a)}</span>}
         </div>
       ))}

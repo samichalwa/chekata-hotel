@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -112,16 +113,16 @@ function RecipeFormDialog({ recipe, trigger }: { recipe?: RecipeWithCost; trigge
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
-                <FormItem><FormLabel>Recipe / dish name</FormLabel><FormControl><Input {...field} data-testid="input-recipe-name" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Recipe / dish name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-recipe-name" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="servingsPerBatch" render={({ field }) => (
-                <FormItem><FormLabel>Servings per batch</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-recipe-servings" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Servings per batch<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-recipe-servings" /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <FormLabel>Ingredients</FormLabel>
+                <FormLabel>Ingredients<Req /></FormLabel>
                 <Button type="button" size="sm" variant="outline" onClick={() => append({ inventoryItemId: 0, quantityPerServing: 0, unit: "" })} data-testid="button-add-ingredient">
                   <Plus className="h-4 w-4 mr-1" /> Add ingredient
                 </Button>
@@ -188,7 +189,7 @@ function RecipeFormDialog({ recipe, trigger }: { recipe?: RecipeWithCost; trigge
             )} />
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-recipe-active"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>

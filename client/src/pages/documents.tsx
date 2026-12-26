@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -70,7 +71,7 @@ function ResendDialog({ doc, trigger }: { doc: Pick<DocumentRecord, "id" | "docT
       <DialogContent>
         <DialogHeader><DialogTitle>Resend {titleCase(doc.docType).toLowerCase()}</DialogTitle></DialogHeader>
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Recipient email</label>
+          <label className="text-xs font-medium text-muted-foreground">Recipient email<Req /></label>
           <Input type="email" placeholder="guest@example.com" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="input-resend-email" />
         </div>
         <DialogFooter>

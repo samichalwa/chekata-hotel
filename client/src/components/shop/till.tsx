@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Minus, Plus, ScanBarcode, ShoppingCart, Trash2, TriangleAlert } from "lucide-react";
@@ -118,7 +119,7 @@ export function Till() {
       <Dialog open={!!pages} onOpenChange={(o) => !o && setPages(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>{pages?.name}</DialogTitle><DialogDescription>{pages && `${kes(pages.price)} per ${pages.unit}`}</DialogDescription></DialogHeader>
-          <div className="space-y-2"><Label htmlFor="pages">How many ({pages?.unit})?</Label><Input id="pages" type="number" inputMode="numeric" min={1} autoFocus value={count} onFocus={(e) => e.target.select()} onChange={(e) => setCount(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPages(); } }} className="h-12 text-lg" data-testid="input-pages" />
+          <div className="space-y-2"><Label htmlFor="pages">How many ({pages?.unit})?<Req /></Label><Input id="pages" type="number" inputMode="numeric" min={1} autoFocus value={count} onFocus={(e) => e.target.select()} onChange={(e) => setCount(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPages(); } }} className="h-12 text-lg" data-testid="input-pages" />
             <div className="grid grid-cols-6 gap-1.5">{[1, 2, 5, 10, 20, 50].map((n) => <Button key={n} type="button" variant="secondary" className="px-0" onClick={() => setCount(String(n))}>{n}</Button>)}</div></div>
           <DialogFooter><Button size="lg" className="w-full" onClick={addPages} disabled={!(Number(count) > 0)} data-testid="button-add-pages">Add {pages && kes((Number(count) || 0) * pages.price)}</Button></DialogFooter>
         </DialogContent>

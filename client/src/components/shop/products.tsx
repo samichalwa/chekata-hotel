@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ImagePlus, Plus } from "lucide-react";
@@ -39,7 +40,7 @@ export function Products() {
   const edit = (p: ShopProduct) => setF({ id: p.id, kind: p.kind, itemId: "new", name: p.name, category: p.category, sku: p.sku ?? "", barcode: p.barcode ?? "", price: String(p.price), cost: String(p.cost ?? 0), unit: p.unit, reorderLevel: String(p.reorderLevel), description: p.description ?? "", imageUrl: p.imageUrl ?? "", online: p.online, quick: p.quick, needsFile: p.needsFile, active: p.active, internalUse: p.internalUse });
   const words = q.trim().toLowerCase(), shown = rows.filter((p) => !words || [p.name, p.sku, p.barcode, p.category].some((x) => x?.toLowerCase().includes(words)));
   const goods = f?.kind === "goods", linked = goods && !f?.id && f?.itemId !== "new";
-  const text = (k: "name" | "category" | "sku" | "barcode" | "unit" | "price" | "cost" | "reorderLevel", label: string, extra: any = {}) => <div className="space-y-1.5"><Label htmlFor={`p-${k}`}>{label}</Label><Input id={`p-${k}`} value={f![k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`input-product-${k}`} {...extra} /></div>;
+  const text = (k: "name" | "category" | "sku" | "barcode" | "unit" | "price" | "cost" | "reorderLevel", label: string, extra: any = {}) => <div className="space-y-1.5"><Label htmlFor={`p-${k}`}>{label}{["name", "category", "sku", "price"].includes(k) && <Req />}</Label><Input id={`p-${k}`} value={f![k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`input-product-${k}`} {...extra} /></div>;
   const tick = (k: "online" | "quick" | "needsFile" | "active", label: string) => <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={f![k]} onCheckedChange={(v) => set({ [k]: v === true })} data-testid={`checkbox-product-${k}`} />{label}</label>;
   const number = { type: "number", inputMode: "decimal", min: 0, step: "any" };
   return (
@@ -56,7 +57,7 @@ export function Products() {
         </TableBody></Table></Card>
       <Dialog open={!!f} onOpenChange={(o) => !o && setF(null)}><DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">{f && <>
         <DialogHeader><DialogTitle>{f.id ? `Edit ${f.name || "item"}` : goods ? "Add goods" : "Add a service"}</DialogTitle><DialogDescription>{goods ? "Goods are counted in Inventory. Buy them through Purchasing to raise the stock." : "Services have no stock, for example printing or lamination."}</DialogDescription></DialogHeader>
-        {goods && !f.id && <div className="space-y-1.5"><Label htmlFor="p-item">Stock item</Label><Select value={f.itemId} onValueChange={(v) => { const i = stock.find((x) => String(x.id) === v); set(i ? { itemId: v, name: i.name, category: i.category || f.category, sku: i.code, unit: i.unit || "piece", barcode: i.barcode ?? "", price: i.price ? String(i.price) : f.price } : { itemId: "new", sku: "" }); }}><SelectTrigger id="p-item" data-testid="select-stock-item"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">Create a new stock item</SelectItem>{stock.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} · {i.name}</SelectItem>)}</SelectContent></Select></div>}
+        {goods && !f.id && <div className="space-y-1.5"><Label htmlFor="p-item">Stock item<Req /></Label><Select value={f.itemId} onValueChange={(v) => { const i = stock.find((x) => String(x.id) === v); set(i ? { itemId: v, name: i.name, category: i.category || f.category, sku: i.code, unit: i.unit || "piece", barcode: i.barcode ?? "", price: i.price ? String(i.price) : f.price } : { itemId: "new", sku: "" }); }}><SelectTrigger id="p-item" data-testid="select-stock-item"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">Create a new stock item</SelectItem>{stock.map((i) => <SelectItem key={i.id} value={String(i.id)}>{i.code} · {i.name}</SelectItem>)}</SelectContent></Select></div>}
         <div className="grid gap-3 sm:grid-cols-2">
           {text("name", "Name")}{text("category", "Category", { list: "shop-categories" })}<datalist id="shop-categories">{Array.from(new Set([...SUGGESTED, ...rows.map((p) => p.category)])).map((c) => <option key={c} value={c} />)}</datalist>
           {text("sku", goods ? "SKU" : "SKU (optional)", { disabled: linked || (goods && !!f.id) })}{text("barcode", "Barcode (optional)", { placeholder: "Scan it here" })}

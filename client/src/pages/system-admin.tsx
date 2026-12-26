@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { deniedMessage } from "@shared/access-map";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
@@ -85,11 +86,11 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Rule name</FormLabel><FormControl><Input placeholder="e.g. Payments up to 50,000" {...field} data-testid="input-rule-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Rule name<Req /></FormLabel><FormControl><Input placeholder="e.g. Payments up to 50,000" {...field} data-testid="input-rule-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <FormField control={form.control} name="documentType" render={({ field }) => (
               <FormItem>
-                <FormLabel>Document type</FormLabel>
+                <FormLabel>Document type<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-rule-doctype"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>{APPROVAL_DOCUMENT_TYPES.map((t) => <SelectItem key={t} value={t}>{APPROVAL_DOCUMENT_TYPE_LABELS[t]}</SelectItem>)}</SelectContent>
@@ -138,7 +139,7 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
               )} />
               <FormField control={form.control} name="approverUserId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Final approver</FormLabel>
+                  <FormLabel>Final approver<Req /></FormLabel>
                   <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                     <FormControl><SelectTrigger data-testid="select-rule-approver"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -271,7 +272,7 @@ function EditDefinitionListDialog({ list }: { list: DefinitionList }) {
       <DialogContent>
         <DialogHeader><DialogTitle>Edit definition list</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div><label className="text-sm font-medium">Display label</label><Input value={label} onChange={(e) => setLabel(e.target.value)} data-testid={`input-edit-list-label-${list.listKey}`} /></div>
+          <div><label className="text-sm font-medium">Display label<Req /></label><Input value={label} onChange={(e) => setLabel(e.target.value)} data-testid={`input-edit-list-label-${list.listKey}`} /></div>
           <div><label className="text-sm font-medium">Description (optional)</label><Input value={description} onChange={(e) => setDescription(e.target.value)} data-testid={`input-edit-list-description-${list.listKey}`} /></div>
           <p className="text-xs text-muted-foreground">List key ({list.listKey}) can't be changed since it's referenced directly by the system.</p>
         </div>
@@ -381,11 +382,11 @@ function DefinitionListItemsRow({ list }: { list: DefinitionList }) {
           </div>
           <div className="flex gap-2 items-end">
             <div className="flex-1">
-              <label className="text-xs text-muted-foreground">Code</label>
+              <label className="text-xs text-muted-foreground">Code<Req /></label>
               <Input value={newCode} onChange={(e) => setNewCode(e.target.value)} data-testid={`input-new-item-code-${list.listKey}`} />
             </div>
             <div className="flex-1">
-              <label className="text-xs text-muted-foreground">Label</label>
+              <label className="text-xs text-muted-foreground">Label<Req /></label>
               <Input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} data-testid={`input-new-item-label-${list.listKey}`} />
             </div>
             <Button size="sm" disabled={!newCode || !newLabel || createItem.isPending} onClick={() => createItem.mutate()} data-testid={`button-add-item-${list.listKey}`}>
@@ -415,8 +416,8 @@ function NewDefinitionListDialog() {
       <DialogContent>
         <DialogHeader><DialogTitle>New definition list</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div><label className="text-sm font-medium">List key (stable, no spaces)</label><Input value={listKey} onChange={(e) => setListKey(e.target.value.trim().replace(/\s+/g, "_"))} data-testid="input-new-list-key" /></div>
-          <div><label className="text-sm font-medium">Display label</label><Input value={label} onChange={(e) => setLabel(e.target.value)} data-testid="input-new-list-label" /></div>
+          <div><label className="text-sm font-medium">List key (stable, no spaces)<Req /></label><Input value={listKey} onChange={(e) => setListKey(e.target.value.trim().replace(/\s+/g, "_"))} data-testid="input-new-list-key" /></div>
+          <div><label className="text-sm font-medium">Display label<Req /></label><Input value={label} onChange={(e) => setLabel(e.target.value)} data-testid="input-new-list-label" /></div>
           <div><label className="text-sm font-medium">Description (optional)</label><Input value={description} onChange={(e) => setDescription(e.target.value)} data-testid="input-new-list-description" /></div>
         </div>
         <DialogFooter>

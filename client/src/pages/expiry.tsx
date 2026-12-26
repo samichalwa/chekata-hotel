@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2 } from "lucide-react";
@@ -71,10 +72,10 @@ export default function ExpiryPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>{f?.id ? "Edit or renew" : "Add permit or licence"}</DialogTitle></DialogHeader>
           {f && <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-            <div className="space-y-1"><Label htmlFor="ex-name">Name</Label><Input id="ex-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Liquor licence" required data-testid="input-expiry-name" /></div>
+            <div className="space-y-1"><Label htmlFor="ex-name">Name<Req /></Label><Input id="ex-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Liquor licence" required data-testid="input-expiry-name" /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1"><Label>Type</Label><Select value={f.kind} onValueChange={(kind) => setF({ ...f, kind })}><SelectTrigger data-testid="select-expiry-kind"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(EXPIRY_KINDS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-1"><Label htmlFor="ex-date">Expiry date</Label><Input id="ex-date" type="date" value={f.expiresOn} onChange={(e) => setF({ ...f, expiresOn: e.target.value })} required data-testid="input-expiry-date" /></div>
+              <div className="space-y-1"><Label>Type<Req /></Label><Select value={f.kind} onValueChange={(kind) => setF({ ...f, kind })}><SelectTrigger data-testid="select-expiry-kind"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(EXPIRY_KINDS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-1"><Label htmlFor="ex-date">Expiry date<Req /></Label><Input id="ex-date" type="date" value={f.expiresOn} onChange={(e) => setF({ ...f, expiresOn: e.target.value })} required data-testid="input-expiry-date" /></div>
             </div>
             <div className="space-y-1"><Label htmlFor="ex-ref">Number (optional)</Label><Input id="ex-ref" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="ex-notes">Notes (optional)</Label><Textarea id="ex-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>

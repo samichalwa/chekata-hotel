@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -96,7 +97,7 @@ function FacilityFormDialog({ facility, trigger }: { facility?: Facility; trigge
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
               <FormItem>
-                <FormLabel>Facility name</FormLabel>
+                <FormLabel>Facility name<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Conference Hall" {...field} data-testid="input-facility-name" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -104,7 +105,7 @@ function FacilityFormDialog({ facility, trigger }: { facility?: Facility; trigge
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="rateType" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate type</FormLabel>
+                  <FormLabel>Rate type<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-rate-type"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -118,7 +119,7 @@ function FacilityFormDialog({ facility, trigger }: { facility?: Facility; trigge
               )} />
               <FormField control={form.control} name="rate" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate (KES)</FormLabel>
+                  <FormLabel>Rate (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-facility-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -210,7 +211,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="facilityId" render={({ field }) => (
               <FormItem>
-                <FormLabel>Facility</FormLabel>
+                <FormLabel>Facility<Req /></FormLabel>
                 <Select
                   onValueChange={(v) => {
                     field.onChange(Number(v));
@@ -232,7 +233,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="clientName" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Client name</FormLabel>
+                  <FormLabel>Client name<Req /></FormLabel>
                   <FormControl><Input {...field} data-testid="input-client-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -254,7 +255,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
             )} />
             <FormField control={form.control} name="eventDate" render={({ field }) => (
               <FormItem>
-                <FormLabel>Event date</FormLabel>
+                <FormLabel>Event date<Req /></FormLabel>
                 <FormControl><Input type="date" {...field} data-testid="input-event-date" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -280,7 +281,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="rate" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate (KES)</FormLabel>
+                  <FormLabel>Rate (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-booking-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -323,7 +324,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
             </div>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl><SelectTrigger data-testid="select-facility-booking-status"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Copy, FileSpreadsheet, Link2, Plus, Save, Trash2, TrendingDown, TrendingUp, Undo2, Upload, Wallet } from "lucide-react";
@@ -204,7 +205,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
         <DialogContent>
           <DialogHeader><DialogTitle>{naming?.fromId ? "New draft from this budget" : "New budget"}</DialogTitle><DialogDescription>{naming?.fromId ? "Everything saved in it is copied. The original stays as it is." : "Starts with the planning model's figures."}</DialogDescription></DialogHeader>
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (naming?.name.trim()) create.mutate(naming); }}>
-            <div className="space-y-1.5"><Label htmlFor="budget-name">Name</Label><Input id="budget-name" maxLength={80} value={naming?.name ?? ""} onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })} data-testid="input-budget-name" /></div>
+            <div className="space-y-1.5"><Label htmlFor="budget-name">Name<Req /></Label><Input id="budget-name" maxLength={80} value={naming?.name ?? ""} onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })} data-testid="input-budget-name" /></div>
             <DialogFooter><Button type="submit" disabled={!naming?.name.trim() || create.isPending} data-testid="button-create-budget">{create.isPending ? "Creating…" : "Create draft"}</Button></DialogFooter>
           </form>
         </DialogContent>

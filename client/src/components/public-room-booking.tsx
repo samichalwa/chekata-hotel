@@ -1,4 +1,5 @@
 // Public room booking (used by #/book): pick dates, see available room categories, pay by M-Pesa, paste the SMS.
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertCircle, BedDouble, Loader2, ArrowLeft } from "lucide-react";
@@ -86,10 +87,10 @@ export function RoomTab({ info }: { info: Info }) {
     <div className="space-y-4">
       <Card className="p-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="space-y-1.5"><Label htmlFor="r-in">Check-in</Label><Input id="r-in" className="min-w-0 px-2 text-sm sm:px-3" type="date" min={info.today} value={dates.checkIn} onChange={(e) => setDate("checkIn", e.target.value)} data-testid="input-check-in" /></div>
-          <div className="space-y-1.5"><Label htmlFor="r-out">Check-out</Label><Input id="r-out" className="min-w-0 px-2 text-sm sm:px-3" type="date" min={dates.checkIn ? plusDays(dates.checkIn, 1) : info.today} value={dates.checkOut} onChange={(e) => setDate("checkOut", e.target.value)} data-testid="input-check-out" /></div>
+          <div className="space-y-1.5"><Label htmlFor="r-in">Check-in<Req /></Label><Input id="r-in" className="min-w-0 px-2 text-sm sm:px-3" type="date" min={info.today} value={dates.checkIn} onChange={(e) => setDate("checkIn", e.target.value)} data-testid="input-check-in" /></div>
+          <div className="space-y-1.5"><Label htmlFor="r-out">Check-out<Req /></Label><Input id="r-out" className="min-w-0 px-2 text-sm sm:px-3" type="date" min={dates.checkIn ? plusDays(dates.checkIn, 1) : info.today} value={dates.checkOut} onChange={(e) => setDate("checkOut", e.target.value)} data-testid="input-check-out" /></div>
           <div className="col-span-2 space-y-1.5 sm:col-span-1">
-            <Label>Guests</Label>
+            <Label>Guests<Req /></Label>
             <Select value={guests} onValueChange={setGuests}>
               <SelectTrigger aria-label="Guests" data-testid="select-room-guests"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="1">1 guest</SelectItem><SelectItem value="2">2 guests</SelectItem></SelectContent>

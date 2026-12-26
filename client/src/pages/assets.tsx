@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { postable } from "@shared/gl-account";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -104,18 +105,18 @@ function CategoryFormDialog({ category, accounts, trigger }: { category?: AssetC
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="name" render={({ field }) => (
-              <FormItem><FormLabel>Category name</FormLabel><FormControl><Input {...field} data-testid="input-category-name" /></FormControl><FormMessage /></FormItem>
+              <FormItem><FormLabel>Category name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-category-name" /></FormControl><FormMessage /></FormItem>
             )} />
             <FormField control={form.control} name="description" render={({ field }) => (
               <FormItem><FormLabel>Description (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-category-description" /></FormControl><FormMessage /></FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="defaultUsefulLifeMonths" render={({ field }) => (
-                <FormItem><FormLabel>Default useful life (months)</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-category-useful-life" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Default useful life (months)<Req /></FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-category-useful-life" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="defaultDepreciationMethod" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Default method</FormLabel>
+                  <FormLabel>Default method<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-category-method"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>{DEPRECIATION_METHODS.map((m) => <SelectItem key={m} value={m}>{titleCase(m)}</SelectItem>)}</SelectContent>
@@ -149,7 +150,7 @@ function CategoryFormDialog({ category, accounts, trigger }: { category?: AssetC
             <p className="text-xs text-muted-foreground">Leave GL accounts blank to use the system default Depreciation Expense (6100) and Accumulated Depreciation (1600) accounts when running depreciation.</p>
             <FormField control={form.control} name="active" render={({ field }) => (
               <FormItem>
-                <FormLabel>Status</FormLabel>
+                <FormLabel>Status<Req /></FormLabel>
                 <Select onValueChange={(v) => field.onChange(Number(v))} value={String(field.value)}>
                   <FormControl><SelectTrigger data-testid="select-category-active"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent><SelectItem value="1">Active</SelectItem><SelectItem value="0">Inactive</SelectItem></SelectContent>
@@ -243,11 +244,11 @@ function AssetFormDialog({ asset, categories, trigger }: { asset?: Asset; catego
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
-                <FormItem><FormLabel>Asset name</FormLabel><FormControl><Input {...field} data-testid="input-asset-name" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Asset name<Req /></FormLabel><FormControl><Input {...field} data-testid="input-asset-name" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="categoryId" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Category</FormLabel>
+                  <FormLabel>Category<Req /></FormLabel>
                   <Select onValueChange={(v) => onCategoryChange(Number(v))} value={field.value ? String(field.value) : undefined}>
                     <FormControl><SelectTrigger data-testid="select-asset-category"><SelectValue placeholder="Select category" /></SelectTrigger></FormControl>
                     <SelectContent>{categories.filter((c) => c.active).map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}</SelectContent>
@@ -269,10 +270,10 @@ function AssetFormDialog({ asset, categories, trigger }: { asset?: Asset; catego
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <FormField control={form.control} name="acquisitionDate" render={({ field }) => (
-                <FormItem><FormLabel>Acquisition date</FormLabel><FormControl><Input type="date" {...field} data-testid="input-asset-acquisition-date" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Acquisition date<Req /></FormLabel><FormControl><Input type="date" {...field} data-testid="input-asset-acquisition-date" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="acquisitionCost" render={({ field }) => (
-                <FormItem><FormLabel>Acquisition cost (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-asset-cost" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Acquisition cost (KES)<Req /></FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-asset-cost" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="salvageValue" render={({ field }) => (
                 <FormItem><FormLabel>Salvage value (KES)</FormLabel><FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-asset-salvage" /></FormControl><FormMessage /></FormItem>
@@ -280,11 +281,11 @@ function AssetFormDialog({ asset, categories, trigger }: { asset?: Asset; catego
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="usefulLifeMonths" render={({ field }) => (
-                <FormItem><FormLabel>Useful life (months)</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-asset-useful-life" /></FormControl><FormMessage /></FormItem>
+                <FormItem><FormLabel>Useful life (months)<Req /></FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-asset-useful-life" /></FormControl><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="depreciationMethod" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Depreciation method</FormLabel>
+                  <FormLabel>Depreciation method<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-asset-method"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>{DEPRECIATION_METHODS.map((m) => <SelectItem key={m} value={m}>{titleCase(m)}</SelectItem>)}</SelectContent>

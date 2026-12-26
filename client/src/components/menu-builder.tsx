@@ -1,5 +1,6 @@
 // Menu builder: chef-defined dishes with components (cooked/uncooked, mixed/separate), combos that
 // include other dishes, and optional choice groups the guest picks from when ordering.
+import { Req } from "@/components/required";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, Wine, UtensilsCrossed, ChefHat, X, Lock, ListChecks } from "lucide-react";
@@ -78,15 +79,15 @@ function DishDialog({ dish, dishes, onClose }: { dish: MenuDish | null; dishes: 
         </DialogHeader>
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="dish-name">Name</Label><Input id="dish-name" value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Rice and chicken" data-testid="input-dish-name" /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="dish-name">Name<Req /></Label><Input id="dish-name" value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Rice and chicken" data-testid="input-dish-name" /></div>
             <div className="space-y-1.5">
-              <Label>Outlet</Label>
+              <Label>Outlet<Req /></Label>
               <Select value={d.category} onValueChange={(v) => set({ category: v as any, sendToKitchen: v === "restaurant" ? 1 : d.sendToKitchen })}>
                 <SelectTrigger data-testid="select-dish-outlet"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="restaurant">Restaurant</SelectItem><SelectItem value="bar">Bar</SelectItem></SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5"><Label htmlFor="dish-price">Price (KES)</Label><Input id="dish-price" type="number" min={0} value={d.price} onChange={(e) => set({ price: e.target.value })} data-testid="input-dish-price" /></div>
+            <div className="space-y-1.5"><Label htmlFor="dish-price">Price (KES)<Req /></Label><Input id="dish-price" type="number" min={0} value={d.price} onChange={(e) => set({ price: e.target.value })} data-testid="input-dish-price" /></div>
             <div className="space-y-1.5">
               <Label htmlFor="dish-section">Menu section</Label>
               <Input id="dish-section" list="menu-sections" value={d.section} onChange={(e) => set({ section: e.target.value })} placeholder="e.g. Breakfast, Mains, Hot drinks" data-testid="input-dish-section" />

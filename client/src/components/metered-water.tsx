@@ -1,4 +1,5 @@
 // Metered water customers: monthly meter readings → monthly bills (m³), payments, statements.
+import { Req } from "@/components/required";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Unplug, Plus, Pencil, Trash2, FileText, MessageCircle, Send, Ban, FileSpreadsheet, Gauge, Users, Wallet, AlertTriangle, Save, Receipt, Camera, ScanLine, ImageIcon, PiggyBank, CheckCircle2, BellRing, XCircle, Smartphone } from "lucide-react";
@@ -201,7 +202,7 @@ function ReadingsTab({ onBilled }: { onBilled: () => void }) {
     <div className="space-y-4">
       <Card className="p-4 flex flex-wrap items-end gap-3">
         <div className="space-y-1.5"><Label htmlFor="wr-month">Billing month</Label><Input id="wr-month" type="month" className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="input-readings-month" /></div>
-        <div className="space-y-1.5"><Label htmlFor="wr-date">Date read</Label><Input id="wr-date" type="date" className="w-44" value={readingDate} onChange={(e) => setReadingDate(e.target.value)} data-testid="input-readings-date" /></div>
+        <div className="space-y-1.5"><Label htmlFor="wr-date">Date read<Req /></Label><Input id="wr-date" type="date" className="w-44" value={readingDate} onChange={(e) => setReadingDate(e.target.value)} data-testid="input-readings-date" /></div>
         <div className="flex-1" />
         {settings?.visionReady && <Button variant="outline" onClick={() => openCamera(null)} disabled={!rows.length} data-testid="button-scan-meter"><ScanLine className="h-4 w-4 mr-1" />Scan a meter</Button>}
         <Button variant="outline" disabled={!changed.length || blocking || save.isPending} onClick={() => save.mutate()} data-testid="button-save-readings"><Save className="h-4 w-4 mr-1" />{save.isPending ? "Saving…" : `Save readings${changed.length ? ` (${changed.length})` : ""}`}</Button>
@@ -416,7 +417,7 @@ function BillsTab() {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{cancel?.kind === "penalty" ? `Waive penalty ${cancel?.billNumber}?` : `Cancel bill ${cancel?.billNumber}?`}</DialogTitle>
             {cancel?.kind === "penalty" ? <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the account as credit. A waived penalty is not charged again.</DialogDescription> : <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the customer's account as credit. The reading is unlocked so you can correct it and bill again. Only the customer's latest bill can be cancelled. Any late payment penalty on it is cancelled too.</DialogDescription>}</DialogHeader>
-          <div className="space-y-1.5"><Label htmlFor="wb-reason">Reason</Label><Textarea id="wb-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={cancel?.kind === "penalty" ? "e.g. Agreed with the customer" : "e.g. Wrong meter reading"} data-testid="input-cancel-reason" /></div>
+          <div className="space-y-1.5"><Label htmlFor="wb-reason">Reason<Req /></Label><Textarea id="wb-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={cancel?.kind === "penalty" ? "e.g. Agreed with the customer" : "e.g. Wrong meter reading"} data-testid="input-cancel-reason" /></div>
           <DialogFooter><Button variant="outline" onClick={() => setCancel(null)}>{cancel?.kind === "penalty" ? "Keep penalty" : "Keep bill"}</Button><Button variant="destructive" disabled={!reason.trim() || doCancel.isPending} onClick={() => doCancel.mutate()} data-testid="button-confirm-cancel-bill">{cancel?.kind === "penalty" ? "Waive penalty" : "Cancel bill"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
@@ -589,15 +590,15 @@ function CustomerDialog({ customer, tariffs, onClose }: { customer: Customer | n
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{customer ? `Edit ${customer.accountNo}` : "New metered customer"}</DialogTitle></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="wc-name">Customer name</Label><Input id="wc-name" value={f.name} onChange={set("name")} data-testid="input-wc-name" /></div>
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="wc-name">Customer name<Req /></Label><Input id="wc-name" value={f.name} onChange={set("name")} data-testid="input-wc-name" /></div>
           <div className="space-y-1.5"><Label htmlFor="wc-phone">Phone (for SMS & WhatsApp)</Label><Input id="wc-phone" value={f.phone} onChange={set("phone")} placeholder="07…" data-testid="input-wc-phone" /></div>
           <div className="space-y-1.5"><Label htmlFor="wc-email">Email (bills are emailed as PDF)</Label><Input id="wc-email" type="email" value={f.email} onChange={set("email")} data-testid="input-wc-email" /></div>
           <div className="space-y-1.5"><Label htmlFor="wc-loc">Location / plot</Label><Input id="wc-loc" value={f.location} onChange={set("location")} data-testid="input-wc-location" /></div>
           <div className="space-y-1.5"><Label htmlFor="wc-meter">Meter number</Label><Input id="wc-meter" value={f.meterNumber} onChange={set("meterNumber")} data-testid="input-wc-meter" /></div>
-          <div className="space-y-1.5"><Label>Tariff</Label>
+          <div className="space-y-1.5"><Label>Tariff<Req /></Label>
             <Select value={f.tariffId} onValueChange={set("tariffId")}><SelectTrigger data-testid="select-wc-tariff"><SelectValue placeholder="Choose tariff" /></SelectTrigger>
               <SelectContent>{tariffs.filter((t) => t.active || String(t.id) === f.tariffId).map((t) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent></Select></div>
-          <div className="space-y-1.5"><Label htmlFor="wc-open">Opening meter reading (m³)</Label><Input id="wc-open" type="number" step="0.001" min="0" value={f.openingReading} onChange={set("openingReading")} disabled={!!customer?.lastMonth} data-testid="input-wc-opening" />{customer?.lastMonth && <p className="text-xs text-muted-foreground">Locked — readings exist.</p>}</div>
+          <div className="space-y-1.5"><Label htmlFor="wc-open">Opening meter reading (m³)<Req /></Label><Input id="wc-open" type="number" step="0.001" min="0" value={f.openingReading} onChange={set("openingReading")} disabled={!!customer?.lastMonth} data-testid="input-wc-opening" />{customer?.lastMonth && <p className="text-xs text-muted-foreground">Locked — readings exist.</p>}</div>
           <div className="space-y-1.5"><Label htmlFor="wc-conn">Connection date</Label><Input id="wc-conn" type="date" value={f.connectionDate} onChange={set("connectionDate")} /></div>
           <div className="space-y-1.5"><Label>Status</Label>
             <Select value={f.status} onValueChange={set("status")}><SelectTrigger data-testid="select-wc-status"><SelectValue /></SelectTrigger>
@@ -652,7 +653,7 @@ function StatementDialog({ customer, onClose }: { customer: Customer; onClose: (
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>Reverse this payment?</DialogTitle>
           <DialogDescription>{rev && `${formatKES(rev.payments)} · ${rev.ref} · ${prettyDate(rev.date)}. `}The payment stays on the statement marked Reversed, the bills owe this amount again, the receipt no longer counts as money received and any Finance posting is cancelled. The customer is not messaged.</DialogDescription></DialogHeader>
-        <div className="space-y-1.5"><Label htmlFor="rev-why">Reason</Label><Textarea id="rev-why" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Recorded in error – no money received" data-testid="input-reverse-reason" /></div>
+        <div className="space-y-1.5"><Label htmlFor="rev-why">Reason<Req /></Label><Textarea id="rev-why" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Recorded in error – no money received" data-testid="input-reverse-reason" /></div>
         <DialogFooter><Button variant="outline" onClick={() => setRev(null)}>Back</Button><Button variant="destructive" disabled={why.trim().length < 3 || doReverse.isPending} onClick={() => doReverse.mutate()} data-testid="button-confirm-reverse">{doReverse.isPending ? "Reversing…" : "Reverse payment"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -676,8 +677,8 @@ function DisconnectCard({ settings }: { settings: any }) {
     <Card className="p-4 space-y-3" data-testid="card-water-disconnect">
       <label className="flex items-center gap-2 text-sm font-medium"><Switch checked={on} onCheckedChange={(v) => save.mutate({ waterDisconnectEnabled: v ? 1 : 0 })} data-testid="switch-water-disconnect" /><Unplug className="h-4 w-4" />Deposit use &amp; disconnection notice</label>
       <div className="flex flex-wrap items-end gap-4">
-        <div className="space-y-1.5"><Label htmlFor="wd-day">Disconnection day</Label><Input id="wd-day" type="number" min="1" max="28" className="w-24" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} data-testid="input-disconnect-day" /></div>
-        <div className="space-y-1.5"><Label htmlFor="wd-months">Deposit: average over (months)</Label><Input id="wd-months" type="number" min="1" max="12" className="w-24" value={f.months} onChange={(e) => setF({ ...f, months: e.target.value })} data-testid="input-deposit-months" /></div>
+        <div className="space-y-1.5"><Label htmlFor="wd-day">Disconnection day<Req /></Label><Input id="wd-day" type="number" min="1" max="28" className="w-24" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} data-testid="input-disconnect-day" /></div>
+        <div className="space-y-1.5"><Label htmlFor="wd-months">Deposit: average over (months)<Req /></Label><Input id="wd-months" type="number" min="1" max="12" className="w-24" value={f.months} onChange={(e) => setF({ ...f, months: e.target.value })} data-testid="input-deposit-months" /></div>
         <Button disabled={!dirty || save.isPending || !(d >= 1 && d <= 28) || !(Number(f.months) >= 1)} onClick={() => save.mutate({ waterDisconnectDay: d, waterDepositMonths: Number(f.months) })} data-testid="button-save-disconnect"><Save className="h-4 w-4 mr-1" />Save</Button>
       </div>
       <p className="text-xs text-muted-foreground">If a bill is still unpaid on the {d >= 1 ? ord(d) : "—"} of the month after the reading month, at the penalty time the deposit held is applied to the unpaid balance, and the customer gets an SMS and email saying the supply is due for disconnection and asking them to reinstate the deposit at one month's water (their average monthly bill over the last {f.months || 0} months). Customers are told bills must be paid by the {d > 1 ? ord(d - 1) : "1st"} of the following month. If a balance is still owing, users with Meter Readings access get an alert not to pump water to that customer, and another once it is paid. The customer list shows "Due for disconnection" until the bill is paid. Paused while a pasted payment is being checked.</p>
@@ -715,7 +716,7 @@ function RemindersCard({ settings }: { settings: any }) {
         <div className="space-y-3 rounded-md border p-3">
           <label className="flex items-center gap-2 text-sm font-medium"><Switch checked={on("waterReminderEnabled")} onCheckedChange={(v) => save.mutate({ waterReminderEnabled: v ? 1 : 0 })} data-testid="switch-water-reminders" />Daily reminders</label>
           <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1.5"><Label htmlFor="wr-time">Send at</Label><Input id="wr-time" type="time" className="w-32" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} data-testid="input-reminder-time" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wr-time">Send at<Req /></Label><Input id="wr-time" type="time" className="w-32" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} data-testid="input-reminder-time" /></div>
             <label className="flex items-center gap-2 text-sm pb-2"><Switch checked={on("waterReminderSms")} onCheckedChange={(v) => save.mutate({ waterReminderSms: v ? 1 : 0 })} data-testid="switch-reminder-sms" />SMS</label>
             <label className="flex items-center gap-2 text-sm pb-2"><Switch checked={on("waterReminderEmail")} onCheckedChange={(v) => save.mutate({ waterReminderEmail: v ? 1 : 0 })} data-testid="switch-reminder-email" />Email with statement PDF</label>
           </div>
@@ -723,11 +724,11 @@ function RemindersCard({ settings }: { settings: any }) {
         <div className="space-y-3 rounded-md border p-3">
           <label className="flex items-center gap-2 text-sm font-medium"><Switch checked={on("waterPenaltyEnabled")} onCheckedChange={(v) => save.mutate({ waterPenaltyEnabled: v ? 1 : 0 })} data-testid="switch-water-penalty" />Late payment penalty</label>
           <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1.5"><Label htmlFor="wp-pct">Penalty (%)</Label><Input id="wp-pct" type="number" min="0" max="100" step="0.5" className="w-24" value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} data-testid="input-penalty-percent" /></div>
-            <div className="space-y-1.5"><Label htmlFor="wp-daily">Daily increase (%)</Label><Input id="wp-daily" type="number" min="0" max="100" step="0.5" className="w-24" value={f.daily} onChange={(e) => setF({ ...f, daily: e.target.value })} data-testid="input-penalty-daily" /></div>
-            <div className="space-y-1.5"><Label htmlFor="wp-grace">Grace days</Label><Input id="wp-grace" type="number" min="0" max="365" className="w-24" value={f.grace} onChange={(e) => setF({ ...f, grace: e.target.value })} data-testid="input-penalty-grace" /></div>
-            <div className="space-y-1.5"><Label htmlFor="wp-time">Charge at</Label><Input id="wp-time" type="time" className="w-32" value={f.ptime} onChange={(e) => setF({ ...f, ptime: e.target.value })} data-testid="input-penalty-time" /></div>
-            <div className="space-y-1.5"><Label htmlFor="wp-from">For bills due from</Label><Input id="wp-from" type="date" className="w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} data-testid="input-penalty-from" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wp-pct">Penalty (%)<Req /></Label><Input id="wp-pct" type="number" min="0" max="100" step="0.5" className="w-24" value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} data-testid="input-penalty-percent" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wp-daily">Daily increase (%)<Req /></Label><Input id="wp-daily" type="number" min="0" max="100" step="0.5" className="w-24" value={f.daily} onChange={(e) => setF({ ...f, daily: e.target.value })} data-testid="input-penalty-daily" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wp-grace">Grace days<Req /></Label><Input id="wp-grace" type="number" min="0" max="365" className="w-24" value={f.grace} onChange={(e) => setF({ ...f, grace: e.target.value })} data-testid="input-penalty-grace" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wp-time">Charge at<Req /></Label><Input id="wp-time" type="time" className="w-32" value={f.ptime} onChange={(e) => setF({ ...f, ptime: e.target.value })} data-testid="input-penalty-time" /></div>
+            <div className="space-y-1.5"><Label htmlFor="wp-from">For bills due from<Req /></Label><Input id="wp-from" type="date" className="w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} data-testid="input-penalty-from" /></div>
           </div>
           <p className="text-xs text-muted-foreground">Bills are due on the 1st of the month after the reading month. Grace runs from the 1st to the {ord(Number(f.grace || 0))}. At {f.ptime || "00:01"} on the {ord(Number(f.grace || 0) + 1)}, {f.pct || 0}% of what is still unpaid is charged{Number(f.daily) > 0 ? <>, then {f.daily}% more every day until the bill is paid</> : null}. Each penalty invoice is sent by SMS and email straight away. Penalties never attract penalties. Penalties pause while a pasted payment is being checked; if the office rejects it, the skipped days are charged. Waiving a penalty stops further ones on that bill (cancel button in Bills).</p>
         </div>
@@ -849,9 +850,9 @@ function TariffDialog({ tariff, onClose }: { tariff: Tariff | null; onClose: () 
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{tariff ? "Edit tariff" : "New tariff"}</DialogTitle><DialogDescription>Prices are in KES per m³ and include tax (Settings → Taxes, water).</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5"><Label htmlFor="tf-name">Name</Label><Input id="tf-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Domestic" data-testid="input-tariff-name" /></div>
+          <div className="space-y-1.5"><Label htmlFor="tf-name">Name<Req /></Label><Input id="tf-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Domestic" data-testid="input-tariff-name" /></div>
           <div className="space-y-2">
-            <Label>{bands.length === 1 ? "Price per m³" : "Price bands"}</Label>
+            <Label>{bands.length === 1 ? "Price per m³" : "Price bands"}<Req /></Label>
             {bands.map((b, i) => {
               const last = i === bands.length - 1;
               const from = i === 0 ? 0 : Number(bands[i - 1].upTo || 0);
@@ -974,13 +975,13 @@ function DepositDialog({ customer, onClose }: { customer: Customer; onClose: () 
               setF((x) => ({ ...x, ...(d.amount != null ? { amount: String(d.amount) } : {}), ...(d.code ? { paymentReference: d.code, paymentMethod: "mpesa" } : {}),
                 ...(d.paidOn && d.paidOn <= todayISO() ? { paidOn: d.paidOn } : {}) }));
             }} /></div>
-            <div className="space-y-1.5"><Label htmlFor="dep-amt">Amount received (KES)</Label><Input id="dep-amt" type="number" min="0" value={f.amount} onChange={set("amount")} data-testid="input-deposit-amount" /></div>
-            <div className="space-y-1.5"><Label>How they paid</Label>
+            <div className="space-y-1.5"><Label htmlFor="dep-amt">Amount received (KES)<Req /></Label><Input id="dep-amt" type="number" min="0" value={f.amount} onChange={set("amount")} data-testid="input-deposit-amount" /></div>
+            <div className="space-y-1.5"><Label>How they paid<Req /></Label>
               <Select value={f.paymentMethod} onValueChange={set("paymentMethod")}><SelectTrigger data-testid="select-deposit-method"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(METHOD_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-1.5"><Label htmlFor="dep-ref">{f.paymentMethod === "mpesa" ? "M-Pesa code" : "Reference (optional)"}</Label><Input id="dep-ref" value={f.paymentReference} onChange={set("paymentReference")} className="uppercase" data-testid="input-deposit-reference" /></div>
-            <div className="space-y-1.5"><Label htmlFor="dep-date">Date paid</Label><Input id="dep-date" type="date" max={todayISO()} value={f.paidOn} onChange={set("paidOn")} data-testid="input-deposit-date" /></div>
-            <div className="space-y-1.5 sm:col-span-2"><Label>Paid into</Label>
+            <div className="space-y-1.5"><Label htmlFor="dep-ref">{f.paymentMethod === "mpesa" ? "M-Pesa code" : "Reference (optional)"}{f.paymentMethod === "mpesa" && <Req />}</Label><Input id="dep-ref" value={f.paymentReference} onChange={set("paymentReference")} className="uppercase" data-testid="input-deposit-reference" /></div>
+            <div className="space-y-1.5"><Label htmlFor="dep-date">Date paid<Req /></Label><Input id="dep-date" type="date" max={todayISO()} value={f.paidOn} onChange={set("paidOn")} data-testid="input-deposit-date" /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label>Paid into<Req /></Label>
               <Select value={f.bankAccountId} onValueChange={set("bankAccountId")}><SelectTrigger data-testid="select-deposit-bank"><SelectValue placeholder="Choose bank / cash account" /></SelectTrigger>
                 <SelectContent>{(acc?.banks ?? []).map((b: any) => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent></Select></div>
             {(data?.handEntered ?? 0) > 0.5 && (
@@ -1010,7 +1011,7 @@ function DepositDialog({ customer, onClose }: { customer: Customer; onClose: () 
         <Dialog open={!!cancel} onOpenChange={(o) => { if (!o) { setCancel(null); setReason(""); } }}>
           <DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Cancel deposit {cancel ? formatKES(cancel.amount) : ""}?</DialogTitle>
             <DialogDescription>Only for a deposit entered by mistake. The Finance entry is reversed today and the payment reference can be used again.</DialogDescription></DialogHeader>
-            <div className="space-y-1.5"><Label htmlFor="dep-reason">Reason</Label><Textarea id="dep-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-deposit-reason" /></div>
+            <div className="space-y-1.5"><Label htmlFor="dep-reason">Reason<Req /></Label><Textarea id="dep-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-cancel-deposit-reason" /></div>
             <DialogFooter><Button variant="outline" onClick={() => setCancel(null)}>Keep</Button><Button variant="destructive" disabled={reason.trim().length < 3 || doCancel.isPending} onClick={() => doCancel.mutate()} data-testid="button-confirm-cancel-deposit">Cancel deposit</Button></DialogFooter>
           </DialogContent>
         </Dialog>
@@ -1109,7 +1110,7 @@ function PastePaymentCard() {
       {open && <>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="pp-find">Find customer</Label><Input id="pp-find" placeholder="Name, account or meter no." value={find} onChange={(e) => setFind(e.target.value)} data-testid="input-paste-find" /></div>
-          <div className="space-y-1.5"><Label>Customer</Label>
+          <div className="space-y-1.5"><Label>Customer<Req /></Label>
             <Select value={customerId} onValueChange={setCustomerId}><SelectTrigger data-testid="select-paste-customer"><SelectValue placeholder="Choose customer" /></SelectTrigger>
               <SelectContent>{list.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name} · {c.accountNo}</SelectItem>)}{list.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No match</div>}</SelectContent></Select></div>
         </div>
@@ -1117,7 +1118,7 @@ function PastePaymentCard() {
         <PaymentSmsPaste value={sms} onChange={setSms} onRead={() => {}} testId="paste-payment-sms" />
         {check && <div className="rounded-md border p-3 space-y-2"><div className="text-sm font-medium">Checks</div><CheckList checks={check.checks} testId="list-paste-checks" /></div>}
         {check && !check.blocked && <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="space-y-1.5"><Label htmlFor="pp-amount">Amount to post (KES)</Label><Input id="pp-amount" type="number" inputMode="decimal" className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-paste-amount" />
+          <div className="space-y-1.5"><Label htmlFor="pp-amount">Amount to post (KES)<Req /></Label><Input id="pp-amount" type="number" inputMode="decimal" className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-paste-amount" />
             {over && <p className="text-xs text-destructive">More than the message amount of {formatKES(check.amount!)}.</p>}
             {!over && amt > 0 && check.balance != null && <p className="text-xs text-muted-foreground" data-testid="text-paste-split">{paymentSplit(amt, bal, dep)}</p>}</div>
           <Button disabled={!customerId || !(amt > 0) || over || post.isPending} onClick={() => post.mutate()} data-testid="button-paste-post"><CheckCircle2 className="h-4 w-4 mr-1" />{post.isPending ? "Posting…" : `Post ${amt > 0 ? formatKES(amt) : "payment"}`}</Button>
@@ -1178,7 +1179,7 @@ function PaymentClaimsCard() {
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>Post {confirm?.reference}?</DialogTitle>
             <DialogDescription>Only confirm once you have seen this payment on the M-Pesa or bank statement. It clears {confirm?.customerName}'s pending bills first, then any deposit to reinstate; the rest is kept as an advance. A receipt is sent.</DialogDescription></DialogHeader>
-          <div className="space-y-1.5"><Label htmlFor="pc-amount">Amount to post (KES)</Label><Input id="pc-amount" type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-claim-amount" />
+          <div className="space-y-1.5"><Label htmlFor="pc-amount">Amount to post (KES)<Req /></Label><Input id="pc-amount" type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-claim-amount" />
             {confirm && (Number(amount) > confirm.amount + 0.5 ? <p className="text-xs text-destructive">More than the message amount of {formatKES(confirm.amount)}.</p>
               : Number(amount) > 0 && <p className="text-xs text-muted-foreground" data-testid="text-claim-split">{paymentSplit(Number(amount), confirm.balance, confirm.depositToReinstate ?? 0)}</p>)}</div>
           <DialogFooter><Button variant="outline" onClick={() => setConfirm(null)}>Back</Button><Button disabled={!(Number(amount) > 0) || (!!confirm && Number(amount) > confirm.amount + 0.5) || doConfirm.isPending} onClick={() => doConfirm.mutate()} data-testid="button-confirm-claim-post">{doConfirm.isPending ? "Posting…" : "Confirm & post"}</Button></DialogFooter>
@@ -1188,7 +1189,7 @@ function PaymentClaimsCard() {
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>Reject {reject?.reference}?</DialogTitle>
             <DialogDescription>Nothing is posted and payment reminders to {reject?.customerName} resume. {reject?.submittedBy} is told why.</DialogDescription></DialogHeader>
-          <div className="space-y-1.5"><Label htmlFor="pc-reason">Reason</Label><Textarea id="pc-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Not on the M-Pesa statement" data-testid="input-claim-reject-reason" /></div>
+          <div className="space-y-1.5"><Label htmlFor="pc-reason">Reason<Req /></Label><Textarea id="pc-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Not on the M-Pesa statement" data-testid="input-claim-reject-reason" /></div>
           <DialogFooter><Button variant="outline" onClick={() => setReject(null)}>Back</Button><Button variant="destructive" disabled={reason.trim().length < 3 || doReject.isPending} onClick={() => doReject.mutate()} data-testid="button-confirm-claim-reject">Reject</Button></DialogFooter>
         </DialogContent>
       </Dialog>

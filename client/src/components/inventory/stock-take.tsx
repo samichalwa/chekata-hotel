@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileDown, FileSpreadsheet, Printer } from "lucide-react";
@@ -26,7 +27,7 @@ export function StockTakeTab() {
   return (
     <Card>
       <div className="flex flex-wrap items-end gap-3 p-4">
-        <div className="w-full min-w-0 sm:w-56"><label className="text-sm font-medium" id="take-store">Store</label>
+        <div className="w-full min-w-0 sm:w-56"><label className="text-sm font-medium" id="take-store">Store<Req /></label>
           <Select value={store} onValueChange={choose}><SelectTrigger aria-labelledby="take-store" data-testid="select-take-store"><SelectValue placeholder={isLoading ? "Loading…" : "Select store"} /></SelectTrigger>
             <SelectContent>{active.length > 1 && <SelectItem value={ALL}>All stores</SelectItem>}{rows.map((r) => <SelectItem key={r.id} value={String(r.id)}>{r.store}{r.active ? "" : " (inactive)"}</SelectItem>)}</SelectContent></Select></div>
         <div className="w-full min-w-0 sm:w-56"><label className="text-sm font-medium" id="take-category">Category</label>

@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
@@ -158,14 +159,14 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Full name</FormLabel>
+                  <FormLabel>Full name<Req /></FormLabel>
                   <FormControl><Input {...field} data-testid="input-staff-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
               <FormField control={form.control} name="role" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Job title</FormLabel>
+                  <FormLabel>Job title<Req /></FormLabel>
                   <FormControl><Input placeholder="e.g. Receptionist" {...field} data-testid="input-staff-role" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -174,7 +175,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="department" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Department</FormLabel>
+                  <FormLabel>Department<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-staff-department"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -186,7 +187,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
               )} />
               <FormField control={form.control} name="employmentType" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Employment type</FormLabel>
+                  <FormLabel>Employment type<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-staff-employment-type"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -202,7 +203,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
             {employmentType === "permanent" ? (
               <FormField control={form.control} name="salary" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Monthly salary (KES)</FormLabel>
+                  <FormLabel>Monthly salary (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-staff-salary" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -253,7 +254,7 @@ function StaffFormDialog({ member, trigger }: { member?: StaffMember; trigger: R
               )} />
               <FormField control={form.control} name="status" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Status</FormLabel>
+                  <FormLabel>Status<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-staff-status"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>

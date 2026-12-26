@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -170,7 +171,7 @@ function HotelEmailTab() {
           <h2 className="text-sm font-semibold flex items-center gap-2"><Building2 className="h-4 w-4" /> Hotel details</h2>
           <FormField control={form.control} name="hotelName" render={({ field }) => (
             <FormItem>
-              <FormLabel>Hotel name</FormLabel>
+              <FormLabel>Hotel name<Req /></FormLabel>
               <FormControl><Input {...field} data-testid="input-hotel-name" /></FormControl>
               <FormMessage />
             </FormItem>
@@ -419,14 +420,14 @@ function TaxFormDialog({ tax, trigger }: { tax?: Tax; trigger: React.ReactNode }
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Tax name</FormLabel>
+                  <FormLabel>Tax name<Req /></FormLabel>
                   <FormControl><Input placeholder="e.g. VAT, Catering Levy" {...field} data-testid="input-tax-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
               <FormField control={form.control} name="ratePercent" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Rate (%)</FormLabel>
+                  <FormLabel>Rate (%)<Req /></FormLabel>
                   <FormControl><Input type="number" step="0.01" {...field} value={field.value as any} data-testid="input-tax-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
@@ -644,14 +645,14 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="fullName" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Full name</FormLabel>
+                  <FormLabel>Full name<Req /></FormLabel>
                   <FormControl><Input {...field} data-testid="input-user-fullname" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
               <FormField control={form.control} name="username" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{isAdminWatch ? "Username or email" : "Email address"}</FormLabel>
+                  <FormLabel>{isAdminWatch ? "Username or email" : "Email address"}<Req /></FormLabel>
                   <FormControl><Input type={isAdminWatch ? "text" : "email"} placeholder={isAdminWatch ? undefined : "name@thechekata.com"} {...field} data-testid="input-user-username" /></FormControl>
                   {!isAdminWatch && <FormDescription>Staff sign in with their @thechekata.com email address.</FormDescription>}
                   <FormMessage />
@@ -660,7 +661,7 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
             </div>
             <FormField control={form.control} name="password" render={({ field }) => (
               <FormItem>
-                <FormLabel>{user ? "New password (leave blank to keep current)" : "Password"}</FormLabel>
+                <FormLabel>{user ? "New password (leave blank to keep current)" : "Password"}{!user && <Req />}</FormLabel>
                 <FormControl><Input type="password" {...field} value={field.value ?? ""} data-testid="input-user-password" /></FormControl>
                 <FormMessage />
               </FormItem>

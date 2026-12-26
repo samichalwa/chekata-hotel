@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BedDouble, Check, FileDown, Loader2, Phone, Store, TriangleAlert, X } from "lucide-react";
@@ -96,14 +97,14 @@ export function OnlineOrders() {
       <Dialog open={!!ask} onOpenChange={(v) => !v && setAsk(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{ask?.what === "cancel" ? `Cancel ${ask.o.orderNo}?` : "Payment not received"}</DialogTitle><DialogDescription>{ask?.what === "cancel" ? "The items go back on sale and the customer gets this reason by SMS." : "The customer gets this reason by SMS and can pay again."}</DialogDescription></DialogHeader>
-          <Label htmlFor="ask-reason">Reason</Label><Textarea id="ask-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-order-reason" />
+          <Label htmlFor="ask-reason">Reason<Req /></Label><Textarea id="ask-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-order-reason" />
           <DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsk(null)}>Back</Button><Button variant="destructive" disabled={reason.trim().length < 3 || act.isPending} onClick={() => ask && act.mutate({ url: url(ask.o, ask.what), body: { reason }, ok: ask.what === "cancel" ? `${ask.o.orderNo} cancelled` : "Payment rejected" })} data-testid="button-order-reason-ok">{ask?.what === "cancel" ? "Cancel order" : "Reject payment"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>{edit?.o.lines.find((l) => l.id === edit.lineId)?.name}</DialogTitle><DialogDescription>Correct the quantity, for example after counting the pages.</DialogDescription></DialogHeader>
-          <Label htmlFor="edit-qty">Quantity</Label><Input id="edit-qty" type="number" inputMode="numeric" min={1} value={edit?.quantity ?? ""} onChange={(e) => setEdit((x) => x && { ...x, quantity: e.target.value })} data-testid="input-edit-qty" />
+          <Label htmlFor="edit-qty">Quantity<Req /></Label><Input id="edit-qty" type="number" inputMode="numeric" min={1} value={edit?.quantity ?? ""} onChange={(e) => setEdit((x) => x && { ...x, quantity: e.target.value })} data-testid="input-edit-qty" />
           <DialogFooter><Button disabled={act.isPending || !(Number(edit?.quantity) > 0)} onClick={() => edit && act.mutate({ url: url(edit.o, "lines"), method: "PATCH", body: { lineId: edit.lineId, quantity: Number(edit.quantity) }, ok: "Quantity changed" })} data-testid="button-save-qty">Save</Button></DialogFooter>
         </DialogContent>
       </Dialog>

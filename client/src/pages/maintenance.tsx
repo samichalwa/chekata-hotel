@@ -1,3 +1,4 @@
+import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -102,7 +103,7 @@ export function ReportIssueDialog({ presetAsset, trigger }: { presetAsset?: Asse
           <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
             <FormField control={form.control} name="title" render={({ field }) => (
               <FormItem>
-                <FormLabel>Issue title</FormLabel>
+                <FormLabel>Issue title<Req /></FormLabel>
                 <FormControl><Input placeholder="e.g. Leaking pipe in Room 203 bathroom" {...field} data-testid="input-issue-title" /></FormControl>
                 <FormMessage />
               </FormItem>
@@ -110,7 +111,7 @@ export function ReportIssueDialog({ presetAsset, trigger }: { presetAsset?: Asse
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="category" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Category</FormLabel>
+                  <FormLabel>Category<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-issue-category"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -122,7 +123,7 @@ export function ReportIssueDialog({ presetAsset, trigger }: { presetAsset?: Asse
               )} />
               <FormField control={form.control} name="priority" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Priority</FormLabel>
+                  <FormLabel>Priority<Req /></FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl><SelectTrigger data-testid="select-issue-priority"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -163,7 +164,7 @@ export function ReportIssueDialog({ presetAsset, trigger }: { presetAsset?: Asse
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField control={form.control} name="reportedBy" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Reported by</FormLabel>
+                  <FormLabel>Reported by<Req /></FormLabel>
                   <FormControl><Input placeholder="Staff or guest name" {...field} data-testid="input-issue-reported-by" /></FormControl>
                   <FormMessage />
                 </FormItem>
