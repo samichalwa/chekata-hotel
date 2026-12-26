@@ -3,6 +3,7 @@
 // first; each order gets its own receipt (so income lands per outlet with the right tax). The visit
 // closes automatically when fully paid, can be closed manually with a reason (the unpaid part is not
 // income), or its orders can be posted to an accommodation bill.
+import { firstName } from "@shared/names";
 import type { Express, Request } from "express";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
@@ -349,7 +350,7 @@ export function registerPosRoutes(app: Express, deps: {
       if (c.phone) {
         const s = await storage.getSettings();
         void sendSms({ source: "Bar & Restaurant", settings: s, to: c.phone,
-          message: `Hi${c.name ? ` ${c.name}` : ""}, payment received for bill ${c.customerNo} at ${s.hotelName}: ${kes(r.paid)}${chk.reference ? ` (${chk.reference})` : ""}. ${r.balance > 0.5 ? `Balance: ${kes(r.balance)}.` : "Paid in full."} Thank you!` }).catch(() => {});
+          message: `Hi${c.name ? ` ${firstName(c.name)}` : ""}, payment received for bill ${c.customerNo} at ${s.hotelName}: ${kes(r.paid)}${chk.reference ? ` (${chk.reference})` : ""}. ${r.balance > 0.5 ? `Balance: ${kes(r.balance)}.` : "Paid in full."} Thank you!` }).catch(() => {});
       }
       res.status(201).json({ ...r, customer: await billJson((await getCustomer(c.id))!) });
     } catch (err: any) {
