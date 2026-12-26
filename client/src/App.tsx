@@ -9,6 +9,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { firstAllowedUrl } from "@/lib/menu";
+import { deniedMessage } from "@shared/access-map";
+import { screenAt } from "@shared/access-codes";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-bell";
@@ -69,25 +71,27 @@ import type { ModuleKey } from "@shared/schema";
 import { SplitView, goInFocusedScreen } from "@/components/split-view";
 import { IN_PANE } from "@/lib/desk";
 
+/** A screen the person has no right to: the two codes and a way back. */
+function AccessDenied() {
+  const [location] = useLocation();
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center" data-testid="access-denied">
+      <ShieldOff className="h-8 w-8 text-muted-foreground" />
+      <p role="alert">{deniedMessage(screenAt(location)?.code)}</p>
+      <Button variant="outline" onClick={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = "/"))} data-testid="button-go-back">Go back</Button>
+    </div>
+  );
+}
+
 function Guarded({ moduleKey, component: Component, requireAdminUsername }: { moduleKey: ModuleKey; component: React.ComponentType; requireAdminUsername?: boolean }) {
   const { data: user } = useCurrentUser();
   const [location] = useLocation();
   const limit = pageLimit(user, moduleKey, location);
   if (!limit.open) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
-        <ShieldOff className="h-8 w-8" />
-        <p>You don't have access to this section. Ask your administrator to grant access.</p>
-      </div>
-    );
+    return <AccessDenied />;
   }
   if (requireAdminUsername && user?.username !== "admin") {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
-        <ShieldOff className="h-8 w-8" />
-        <p>This section is restricted to the primary administrator account.</p>
-      </div>
-    );
+    return <AccessDenied />;
   }
   return <LimitedTabs.Provider value={limit.tabs}><Component /></LimitedTabs.Provider>;
 }
@@ -110,12 +114,7 @@ function OnlineBookingsGate() {
     return <LimitedTabs.Provider value={["reservations"]}><OnlineBookingsPage /></LimitedTabs.Provider>;
   }
   if (!canAccess(user, "movie-room") && !canAccess(user, "bar-restaurant") && !canAccess(user, "accommodation") && !canAccess(user, "shop")) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
-        <ShieldOff className="h-8 w-8" />
-        <p>You don't have access to this section. Ask your administrator to grant access.</p>
-      </div>
-    );
+    return <AccessDenied />;
   }
   return <OnlineBookingsPage />;
 }

@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, Response } from "express";
-import { ACCESS_LINES, AREA_OF, OWNER_ONLY, SCREEN_OF, codesNeeded, holdsCodes, lineFor, type Asked, type Held } from "@shared/access-map";
+import { ACCESS_LINES, AREA_OF, OWNER_ONLY, SCREEN_OF, codesNeeded, deniedReply, holdsCodes, lineFor, type Asked, type Held } from "@shared/access-map";
 import { ACTION_CODES, SCREEN_CODES } from "@shared/access-codes";
 import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
 import type { ModuleKey } from "@shared/schema";
@@ -8,9 +8,11 @@ import { sql, storage } from "./storage";
 import { parsePermissions, requireAdmin, requireAuth, tableKeyForWrite } from "./auth";
 
 /**
- * Step 2 of the new access control: beside today's decision on each request, work out what the permission
- * codes would decide, and keep any difference. Today's rights always decide; nothing here refuses anyone.
+ * The permission codes decide every request after sign-in. The codes are worked out from the rights each person
+ * holds, and the older checks still stand behind them, so nobody gains anything. Any difference between the two is kept.
+ * ACCESS_DECIDED_BY=rights in the server's .env, then a restart, hands the decision back to the older checks.
  */
+const CODES_DECIDE = process.env.ACCESS_DECIDED_BY !== "rights";
 export type Person = { username: string; isAdmin: number; permissions: string; [tick: string]: unknown };
 type Guard = { modules?: readonly ModuleKey[]; tick?: string; admin?: boolean; owner?: boolean; anyBooking?: boolean; tableKey?: string };
 export type Today = Map<string, Guard[]>;
@@ -111,7 +113,7 @@ export function codesAllow(p: Person, held: Held, a: Asked): boolean {
   return holdsCodes(held, codesNeeded(a));
 }
 
-/** Watches real requests after sign-in. It never refuses, slows or fails one: any trouble here is only logged. */
+/** Decides each request after sign-in by the codes, and records where the older checks would have said otherwise. */
 export function registerAccessCompare(app: Express) {
   let today: Today | undefined;
   const people = new Map<string, { at: number; blocked: Set<string>; held: Held }>();
@@ -138,7 +140,14 @@ export function registerAccessCompare(app: Express) {
         VALUES (${user.id}, ${a.method}, ${address}, ${old || let_through ? 1 : 0}, ${now ? 1 : 0}, ${needs}, 1, ${Date.now()}, ${Date.now()})
         ON CONFLICT (user_id, method, address, today, codes) DO UPDATE SET times = access_differences.times + 1, needs = EXCLUDED.needs, last_at = EXCLUDED.last_at`;
     })().catch((e) => console.error("access compare:", e?.message ?? e)));
-    next();
+    if (!CODES_DECIDE) return next();
+    (async () => {
+      today ??= readToday(app);
+      if (!lineFor(a.method, a.path)) return void res.status(404).json({ error: "Not found" }); // an address without a code is never served
+      const { held } = await lookUp(user);
+      if (codesAllow(user, held, a)) return next();
+      res.status(403).json(deniedReply(codesNeeded(a), held));
+    })().catch(next); // if the rights can't be read, the request fails; it is never let through
   });
   app.get("/api/admin/access-differences", requireAdmin, async (_req, res) => {
     try {
