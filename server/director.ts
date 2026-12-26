@@ -87,7 +87,7 @@ const STREAMS: StreamDef[] = [
   {
     key: "bar", label: "Bar", module: "bar-restaurant", link: "/bar-restaurant",
     query: async ({ from, to }) => {
-      const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, amount_paid - credited_amount) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
+      const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, LEAST(amount_paid, total_amount - credited_amount)) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
         FROM orders WHERE outlet = 'bar' AND status IN ('paid','room_posted','closed_unpaid') AND order_date BETWEEN ${from} AND ${to}`;
       return { amount: n(r.amount), count: n(r.count) };
     },
@@ -95,7 +95,7 @@ const STREAMS: StreamDef[] = [
   {
     key: "restaurant", label: "Restaurant", module: "bar-restaurant", link: "/bar-restaurant",
     query: async ({ from, to }) => {
-      const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, amount_paid - credited_amount) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
+      const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, LEAST(amount_paid, total_amount - credited_amount)) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
         FROM orders WHERE outlet = 'restaurant' AND status IN ('paid','room_posted','closed_unpaid') AND order_date BETWEEN ${from} AND ${to}`;
       return { amount: n(r.amount), count: n(r.count) };
     },

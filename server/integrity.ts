@@ -137,6 +137,7 @@ async function checkDuplicateRefs(): Promise<CheckResult> {
     ["movie_seat_bookings", "Movie booking", "booking_ref", "booking_ref"], ["orders", "Bar/restaurant order", "id", null], ["pos_payments", "Bar/restaurant bill payment", "id", null],
     ["payment_vouchers", "Payment voucher", "id", null], ["rent_invoice_payments", "Rent payment", "id", null],
     ["wifi_vouchers", "Wi-Fi voucher", "id", null], ["water_sales", "Water sale", "id", null], ["water_bill_payments", "Metered water payment", "id", null], ["table_reservations", "Table reservation", "reservation_ref", "reservation_ref"],
+    ["credit_refunds", "Credit note refund", "id", null], ["payroll_runs", "Salaries paid", "id", null], ["assets", "Asset sale", "id", null],
   ];
   for (const [table, label, key, refCol] of T) {
     const rows = await sql.unsafe(`SELECT ${key} AS k${refCol ? `, ${refCol} AS bref` : ""}, payment_reference FROM ${table} WHERE COALESCE(payment_reference,'') <> ''`) as any[];
@@ -158,6 +159,9 @@ async function checkBookingBalances(): Promise<CheckResult> {
   const lastDoc = new Map<string, number>();
   const docs = await sql`SELECT d.category, d.source_id, d.payload_json FROM documents d WHERE d.doc_type IN ('receipt','invoice') AND ${ORIGINAL_DOC("d")} ORDER BY d.id` as any[];
   for (const d of docs) lastDoc.set(`${d.category}:${d.source_id}`, n(parse(d.payload_json).amountPaid));
+  // A refund after a credit note lowers what the booking shows as paid; the receipt keeps the amount received.
+  const back = new Map((await sql`SELECT category, source_id, SUM(r.amount)::float8 AS amount FROM credit_refunds r
+    WHERE r.document_id > COALESCE((SELECT MAX(d.id) FROM documents d WHERE d.category = r.category AND d.source_id = r.source_id AND d.doc_type IN ('receipt','invoice') AND ${ORIGINAL_DOC("d")}), 0) GROUP BY 1, 2` as any[]).map((r) => [`${r.category}:${r.source_id}`, n(r.amount)]));
   const rooms = await sql`SELECT id, guest_name, total_amount, amount_paid, credited_amount, status FROM accommodation_bookings WHERE status <> 'cancelled'` as any[];
   const events = await sql`SELECT id, client_name AS guest_name, total_amount, amount_paid, credited_amount, status FROM facility_bookings WHERE status <> 'cancelled'` as any[];
   const seats = await sql`SELECT booking_ref, MIN(id) AS id, MIN(guest_name) AS guest_name, SUM(ticket_price) AS total_amount, SUM(amount_paid) AS amount_paid, SUM(credited_amount) AS credited_amount
@@ -168,7 +172,7 @@ async function checkBookingBalances(): Promise<CheckResult> {
       const label = `${what} ${r.booking_ref ?? `#${r.id}`} · ${r.guest_name}`;
       if (paid < -0.01) items.push({ label, detail: `Amount paid is negative (${kes(paid)}).`, link: LINK[cat] });
       else if (paid > total + 0.5) items.push({ label, detail: `Paid ${kes(paid)} is more than the total ${kes(total)} — overpaid by ${kes(paid - total)}.`, link: LINK[cat] });
-      const docPaid = lastDoc.get(`${cat}:${r.id}`);
+      const key = `${cat}:${r.id}`, docPaid = lastDoc.has(key) ? lastDoc.get(key)! - (back.get(key) ?? 0) : undefined;
       if (paid > 0.5 && docPaid === undefined) items.push({ label, detail: `${kes(paid)} recorded as paid but no invoice or receipt was issued.`, link: LINK[cat] });
       else if (docPaid !== undefined && Math.abs(docPaid - paid) > 0.5) items.push({ label, detail: `Booking shows ${kes(paid)} paid; its latest invoice/receipt shows ${kes(docPaid)}.`, link: LINK[cat] });
     }

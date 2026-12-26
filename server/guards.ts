@@ -72,6 +72,9 @@ const OWNERS: Record<string, string> = {
   "guest-deposits": "This entry came from a guest deposit. Correct it under Online bookings & payments, Deposits held.",
   "fnb-cost": "This entry came from bar and restaurant sales. It is corrected when the order is.",
   expenses: "This entry came from Expenses. Change or delete the expense there instead.",
+  "credit-notes": "This entry came from a credit note. Post a correcting entry instead.",
+  "asset-disposal": "This entry came from an asset sold or written off. Put the asset back under Assets instead.",
+  "payroll-payment": "This entry came from paying salaries. Undo the payment under Payroll instead.",
   "water-deposits": "This entry came from a water deposit. Correct the deposit under Water instead.",
 };
 /** Why a Finance entry can't be cancelled on its own, or null. */
@@ -84,6 +87,8 @@ export async function entryOwner(id: number): Promise<string | null> {
 export async function depreciationBlock(entryId: number): Promise<string | null> {
   const [m] = await sql`SELECT MAX(period_month) AS m FROM asset_depreciation_schedules WHERE journal_entry_id = ${entryId}` as any[];
   if (!m?.m) return null;
+  const [gone] = await sql`SELECT a.asset_number FROM asset_depreciation_schedules s JOIN assets a ON a.id = s.asset_id WHERE s.journal_entry_id = ${entryId} AND a.status = 'disposed' LIMIT 1` as any[];
+  if (gone) return `${gone.asset_number} has since been sold or written off using this depreciation. Put it back under Assets first.`;
   const [later] = await sql`SELECT MAX(period_month) AS m FROM asset_depreciation_schedules WHERE period_month > ${m.m}` as any[];
   return later?.m ? `Depreciation has since been run for ${later.m}. Cancel that entry first, then this one.` : null;
 }

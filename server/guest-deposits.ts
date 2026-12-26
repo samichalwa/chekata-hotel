@@ -57,7 +57,8 @@ async function depositsFor(c: PosCustomer): Promise<any[]> {
 }
 /** What the guest still has to pay on this bill once the deposit held is taken off. */
 export async function billDue(c: PosCustomer, balance?: number) {
-  const owed = balance ?? (await customerBill(c)).balance;
+  const bill = balance === undefined ? await customerBill(c) : null;
+  const owed = balance ?? (c.status === "closed_unpaid" ? bill!.unpaidClosed : bill!.balance);
   if (c.status !== "open" || !(owed > 0)) return { balance: owed, deposit: 0, due: owed };
   const held = r2((await depositsFor(c)).reduce((t, d) => t + n(d.remaining), 0));
   const deposit = r2(Math.min(held, owed));

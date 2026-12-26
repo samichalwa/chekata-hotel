@@ -32,6 +32,7 @@ import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
 import { fnbStockAfterSave, registerFnbStockRoutes } from "./fnb-stock";
 import { registerExpenseRoutes } from "./expenses";
+import { creditAndSettle, registerSettlementRoutes } from "./settlements";
 import { registerReversalRoutes, approverInUse } from "./reversals";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
@@ -109,6 +110,18 @@ const STAFF_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@thechekata\.com$/i;
 
 function handleZodError(res: any, err: any) {
   res.status(400).json({ error: err?.message ?? "Invalid request" });
+}
+
+/** Part-month pay uses the hire and leaving dates, so they must make sense. */
+function checkEmployment<T extends { status?: string; hireDate?: string | null; leavingDate?: string | null }>(d: T, cur?: { status: string; hireDate: string | null; leavingDate: string | null }): T {
+  const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+  if (d.leavingDate === "") d.leavingDate = null;
+  if (d.status === "active" && cur && cur.status !== "active" && d.leavingDate === undefined) d.leavingDate = null; // back at work
+  const status = d.status ?? cur?.status ?? "active", hired = d.hireDate !== undefined ? d.hireDate : cur?.hireDate, left = d.leavingDate !== undefined ? d.leavingDate : cur?.leavingDate;
+  if (left && !isDay(left)) throw new Error("Enter a valid leaving date.");
+  if (left && hired && left < hired) throw new Error("The leaving date can't be before the hire date.");
+  if (d.status && status === "inactive" && cur?.status !== "inactive" && !left) throw new Error("Enter the leaving date, so the last month's pay is right.");
+  return d;
 }
 
 function formatDate(): string {
@@ -773,7 +786,8 @@ export async function registerRoutes(
       if (!booking) return res.status(404).json({ error: "Booking not found" });
       const { amount, reason } = z.object({ amount: z.number(), reason: z.string().optional() }).parse(req.body);
       const room = await storage.getRoom(booking.roomId);
-      const result = await issueCreditNote(storage, {
+      const settle = { category: "accommodation", sourceId: id, due: booking.amountPaid - (booking.totalAmount - (booking.creditedAmount ?? 0) - amount), name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail, what: `room booking ${id}`, link: "/accommodation", module: "accommodation" as const };
+      const result = await creditAndSettle(req, settle, () => issueCreditNote(storage, {
         category: "accommodation",
         sourceId: booking.id,
         requestedAmount: amount,
@@ -784,11 +798,11 @@ export async function registerRoutes(
         totalAmount: booking.totalAmount,
         amountPaid: booking.amountPaid,
         lineItemLabel: `${room?.name ?? "Room"} \u2014 credit note`,
-      });
+      }), (d) => sql`UPDATE accommodation_bookings SET amount_paid = GREATEST(0, amount_paid - ${d}) WHERE id = ${id}`);
       if (!result.ok) return res.status(400).json({ error: result.error });
       await storage.updateAccommodationBooking(id, { creditedAmount: result.newCreditedAmount });
       const doc = result.document;
-      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken });
+      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken, settled: (result as any).settled ?? null });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -931,7 +945,8 @@ export async function registerRoutes(
       if (!booking) return res.status(404).json({ error: "Booking not found" });
       const { amount, reason } = z.object({ amount: z.number(), reason: z.string().optional() }).parse(req.body);
       const facility = await storage.getFacility(booking.facilityId);
-      const result = await issueCreditNote(storage, {
+      const settle = { category: "facility", sourceId: id, due: booking.amountPaid - (booking.totalAmount - (booking.creditedAmount ?? 0) - amount), name: booking.clientName, phone: booking.clientPhone, email: booking.clientEmail, what: `event booking ${id}`, link: "/facilities", module: "facilities" as const };
+      const result = await creditAndSettle(req, settle, () => issueCreditNote(storage, {
         category: "facility",
         sourceId: booking.id,
         requestedAmount: amount,
@@ -942,11 +957,11 @@ export async function registerRoutes(
         totalAmount: booking.totalAmount,
         amountPaid: booking.amountPaid,
         lineItemLabel: `${facility?.name ?? "Facility"} \u2014 credit note`,
-      });
+      }), (d) => sql`UPDATE facility_bookings SET amount_paid = GREATEST(0, amount_paid - ${d}) WHERE id = ${id}`);
       if (!result.ok) return res.status(400).json({ error: result.error });
       await storage.updateFacilityBooking(id, { creditedAmount: result.newCreditedAmount });
       const doc = result.document;
-      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken });
+      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken, settled: (result as any).settled ?? null });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -1334,7 +1349,8 @@ export async function registerRoutes(
       const amountPaid = group.reduce((sum, b) => sum + b.amountPaid, 0);
       const show = await storage.getMovieShow(booking.showId);
       const seatCodes = group.map((b) => `${b.seatRow}${b.seatNumber}`).join(", ");
-      const result = await issueCreditNote(storage, {
+      const settle = { category: "movie", sourceId: primary.id, due: amountPaid - (totalAmount - (primary.creditedAmount ?? 0) - amount), name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail, what: `movie booking ${booking.bookingRef}`, link: "/movie-room", module: "movie-room" as const };
+      const result = await creditAndSettle(req, settle, () => issueCreditNote(storage, {
         category: "movie",
         sourceId: primary.id,
         requestedAmount: amount,
@@ -1345,11 +1361,15 @@ export async function registerRoutes(
         totalAmount,
         amountPaid,
         lineItemLabel: `${show?.name ?? "Movie Room"} \u2014 Seat(s) ${seatCodes} \u2014 credit note`,
+      }), async (d) => {
+        // The booking is paid as a group, so the refund comes off its seats in order.
+        let left = d;
+        for (const b of group) { const take = Math.min(left, b.amountPaid); if (take > 0) await sql`UPDATE movie_seat_bookings SET amount_paid = amount_paid - ${take} WHERE id = ${b.id}`; left -= take; }
       });
       if (!result.ok) return res.status(400).json({ error: result.error });
       await storage.updateMovieSeatBooking(primary.id, { creditedAmount: result.newCreditedAmount });
       const doc = result.document;
-      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken });
+      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken, settled: (result as any).settled ?? null });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -1408,7 +1428,7 @@ export async function registerRoutes(
   app.post("/api/orders", requireModule("bar-restaurant"), async (req, res) => {
     try {
       const data = insertOrderSchema.parse(req.body);
-      res.status(201).json(await storage.createOrder({ ...data, amountPaid: 0 } as any));
+      res.status(201).json(await storage.createOrder({ ...data, status: "open", amountPaid: 0 } as any));
     } catch (err) { handleZodError(res, err); }
   });
   app.patch("/api/orders/:id", requireModule("bar-restaurant"), async (req, res) => {
@@ -1444,6 +1464,16 @@ export async function registerRoutes(
       if (before.status === "open" && data.status && data.status !== "open" && await hasPendingBillPayment(id)) {
         return res.status(409).json({ error: "The guest has paid this bill by M-Pesa and it is waiting in Online bookings & payments. Verify or reject that payment first." });
       }
+      if (data.status && data.status !== before.status) {
+        if (before.status !== "open") return res.status(400).json({ error: "This order is closed, so its status can't change." });
+        if (data.status !== "cancelled" && data.status !== "paid") return res.status(400).json({ error: "An order can only be paid or cancelled." });
+        if (data.status === "paid") {
+          if (!(before.totalAmount > 0)) return res.status(400).json({ error: "Add items before taking the payment." });
+          if (!["cash", "mpesa", "card", "bank_transfer"].includes(String(data.paymentMethod ?? ""))) return res.status(400).json({ error: "Record how it was paid: cash, M-Pesa, card or bank transfer." });
+          const ref = String(data.paymentReference ?? "").trim();
+          if (data.paymentMethod !== "cash" && ref.length < 3) return res.status(400).json({ error: data.paymentMethod === "mpesa" ? "Enter the M-Pesa code." : "Enter the payment reference." });
+        }
+      }
       const updated = await storage.updateOrder(id, data);
       if (!updated) return res.status(404).json({ error: "Order not found" });
       let docResult: any = null;
@@ -1468,9 +1498,12 @@ export async function registerRoutes(
       if (!order) return res.status(404).json({ error: "Order not found" });
       const { amount, reason } = z.object({ amount: z.number(), reason: z.string().optional() }).parse(req.body);
       const category = order.outlet === "bar" ? "bar" : "restaurant";
-      const received = order.customerId ? (order.amountPaid ?? 0) : order.totalAmount;
+      const credited = order.creditedAmount ?? 0, net = order.totalAmount - credited;
+      const paid = order.amountPaid || (order.customerId || credited > 0 ? 0 : order.status === "paid" ? order.totalAmount : 0);
+      const received = Math.min(paid, net);
       if (!(received > 0)) return res.status(400).json({ error: "Nothing has been paid on this order yet, so there is nothing to credit." });
-      const result = await issueCreditNote(storage, {
+      const settle = { category, sourceId: id, due: paid - (net - amount), name: order.customerName || "Guest", phone: order.customerPhone, email: order.customerEmail, what: `order ${order.orderNo ?? id}`, link: "/bar-restaurant", module: "bar-restaurant" as const };
+      const result = await creditAndSettle(req, settle, () => issueCreditNote(storage, {
         category,
         sourceId: order.id,
         requestedAmount: amount,
@@ -1478,14 +1511,14 @@ export async function registerRoutes(
         recipientName: order.customerName || "Guest",
         recipientEmail: order.customerEmail,
         currentCreditedAmount: order.creditedAmount ?? 0,
-        totalAmount: received,
+        totalAmount: received + credited,
         amountPaid: received,
         lineItemLabel: `${order.orderNo ?? `Order #${order.id}`} \u2014 credit note`,
-      });
+      }), (d) => sql`UPDATE orders SET amount_paid = GREATEST(0, amount_paid - ${d}) WHERE id = ${id}`);
       if (!result.ok) return res.status(400).json({ error: result.error });
       await storage.updateOrder(id, { creditedAmount: result.newCreditedAmount });
       const doc = result.document;
-      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken });
+      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken, settled: (result as any).settled ?? null });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -1557,13 +1590,14 @@ export async function registerRoutes(
   });
   app.post("/api/staff", requireModule("staff"), async (req, res) => {
     try {
-      const data = insertStaffSchema.parse(req.body);
+      const data = checkEmployment(insertStaffSchema.parse(req.body));
       res.status(201).json(await storage.createStaff(data));
     } catch (err) { handleZodError(res, err); }
   });
   app.patch("/api/staff/:id", requireModule("staff"), async (req, res) => {
     try {
-      const data = insertStaffSchema.partial().parse(req.body);
+      const cur = await storage.getStaff(Number(req.params.id));
+      const data = checkEmployment(insertStaffSchema.partial().parse(req.body), cur);
       const updated = await storage.updateStaff(Number(req.params.id), data);
       if (!updated) return res.status(404).json({ error: "Staff not found" });
       res.json(updated);
@@ -3164,6 +3198,9 @@ export async function registerRoutes(
     res.status(204).end();
   });
 
+  app.get("/api/leave-requests/days-left", requireModule("leave"), async (req, res) => {
+    try { res.json(await storage.leaveLeft({ staffId: Number(req.query.staffId), leaveTypeId: Number(req.query.leaveTypeId), year: Number(req.query.year) }, true)); } catch (err) { handleZodError(res, err); }
+  });
   app.get("/api/leave-requests", requireModule("leave"), async (req, res) => {
     const staffId = req.query.staffId ? Number(req.query.staffId) : undefined;
     res.json(await storage.listLeaveRequests(staffId));
@@ -3308,6 +3345,7 @@ export async function registerRoutes(
     try {
       const approvedBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
       const run = await storage.approvePayrollRun(Number(req.params.id), approvedBy);
+      void officeAlert("payroll", { category: "payment", title: `Salaries to pay: ${run.runNumber}`, body: `${run.periodMonth} was approved by ${approvedBy}. Pay the staff, then record it with Pay salaries.`, linkPath: "/payroll" });
       const settings = await storage.getSettings();
       // Fire-and-forget-ish: we await it so the response reflects real send status, but a slow
       // email provider never blocks the ledger posting above, which has already committed.
@@ -3476,23 +3514,17 @@ export async function registerRoutes(
   });
   app.post("/api/assets", requireModule("assets"), async (req, res) => {
     try {
-      const data = insertAssetSchema.parse({ ...req.body, status: req.body.status ?? "active" });
+      const data = insertAssetSchema.parse({ ...req.body, status: !req.body.status || req.body.status === "disposed" ? "active" : req.body.status });
       res.status(201).json(await storage.createAsset(data));
     } catch (err) { handleZodError(res, err); }
   });
   app.patch("/api/assets/:id", requireModule("assets"), async (req, res) => {
     try {
       const data = insertAssetSchema.partial().parse(req.body);
+      const cur = await storage.getAsset(Number(req.params.id));
+      if (cur?.status === "disposed") return res.status(409).json({ error: "This asset is sold or written off, so it can't be changed. Put it back first." });
+      if (data.status === "disposed") return res.status(400).json({ error: "Use Sell or write off, so the asset leaves the books in Finance too." });
       const updated = await storage.updateAsset(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Asset not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.post("/api/assets/:id/dispose", requireModule("assets"), async (req, res) => {
-    try {
-      const schema = z.object({ disposalValue: z.number(), disposalNotes: z.string().optional() });
-      const data = schema.parse(req.body);
-      const updated = await storage.disposeAsset(Number(req.params.id), data);
       if (!updated) return res.status(404).json({ error: "Asset not found" });
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
@@ -3605,7 +3637,8 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const sale = await storage.getWaterSale(id);
       if (!sale) return res.status(404).json({ error: "Water sale not found" });
-      const result = await issueCreditNote(storage, {
+      const settle = { category: "water", sourceId: id, due: amount, name: sale.customerName || "Walk-in customer", phone: sale.customerPhone, email: sale.customerEmail, what: `water sale ${sale.saleNumber}`, link: "/water-sales", module: "water-sales" as const };
+      const result = await creditAndSettle(req, settle, () => issueCreditNote(storage, {
         category: "water",
         sourceId: id,
         requestedAmount: amount,
@@ -3616,11 +3649,11 @@ export async function registerRoutes(
         totalAmount: sale.totalAmount,
         amountPaid: sale.totalAmount,
         lineItemLabel: `Water sale ${sale.saleNumber} \u2014 credit note`,
-      });
+      }), async () => {});
       if (!result.ok) return res.status(400).json({ error: result.error });
       await storage.creditWaterSale(id, amount);
       const doc = result.document;
-      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken });
+      res.status(201).json({ status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken, settled: (result as any).settled ?? null });
     } catch (err: any) {
       if (err instanceof z.ZodError) return handleZodError(res, err);
       res.status(400).json({ error: err?.message ?? "Failed to issue credit note" });
@@ -3641,6 +3674,7 @@ export async function registerRoutes(
   registerFnbStockRoutes(app);
   registerExpenseRoutes(app);
   registerReversalRoutes(app);
+  registerSettlementRoutes(app);
   registerMenuRoutes(app);
   registerWaterDepositRoutes(app);
   registerMeterReadingRoutes(app);

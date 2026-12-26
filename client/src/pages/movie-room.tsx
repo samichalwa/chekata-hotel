@@ -785,7 +785,7 @@ export default function MovieRoom() {
                                 <CreditNoteDialog
                                   endpoint={`/api/movie-seat-bookings/${primary.id}/credit-note`}
                                   invalidateKeys={[["/api/movie-seat-bookings"], ["/api/documents"]]}
-                                  maxAmount={groupRemaining}
+                                  maxAmount={groupRemaining} paid={group.reduce((sum, x) => sum + x.amountPaid, 0)}
                                   recipientName={primary.guestName}
                                   recipientPhone={primary.guestPhone}
                                   trigger={

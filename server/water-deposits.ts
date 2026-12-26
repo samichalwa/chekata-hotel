@@ -107,7 +107,7 @@ export async function recordWaterDeposit(input: any, by: string, base: string) {
 
 /** Deposit still to reinstate after a disconnection notice (0 when none). */
 export async function depositShortfall(customerId: number): Promise<number> {
-  const [x] = await sql`SELECT n.deposit_required, c.deposit_amount FROM water_disconnect_notices n JOIN water_customers c ON c.id = n.customer_id WHERE n.customer_id = ${customerId} ORDER BY n.id DESC LIMIT 1` as any[];
+  const [x] = await sql`SELECT n.deposit_required, c.deposit_amount FROM water_disconnect_notices n JOIN water_customers c ON c.id = n.customer_id AND c.status = 'active' WHERE n.customer_id = ${customerId} ORDER BY n.id DESC LIMIT 1` as any[];
   return x ? r2(Math.max(0, n(x.deposit_required) - n(x.deposit_amount))) : 0;
 }
 

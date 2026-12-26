@@ -93,17 +93,18 @@ const orderHeading = (o: Order) =>
  */
 export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number; method: string; reference: string | null; by: string; note?: string }) {
   const bill = await customerBill(c);
-  let left = r2(Math.min(pay.amount, bill.balance));
+  const from = c.status === "closed_unpaid" ? "closed_unpaid" : "open"; // a bill closed unpaid can still be paid later
+  let left = r2(Math.min(pay.amount, from === "open" ? bill.balance : bill.unpaidClosed));
   const allocations: { orderId: number; orderNo: string | null; outlet: string; amount: number }[] = [];
   const receipts: any[] = [];
   for (const o of bill.orders) {
     if (!(left > 0)) break;
-    if (o.status !== "open" || !(o.owed > 0)) continue;
+    if (o.status !== from || !(o.owed > 0)) continue;
     const take = r2(Math.min(o.owed, left));
     left = r2(left - take);
     const newPaid = r2((o.amountPaid ?? 0) + take);
     const full = newPaid + 0.004 >= o.net;
-    await sql`UPDATE orders SET amount_paid = ${newPaid}, status = ${full ? "paid" : "open"}, payment_method = ${pay.method} WHERE id = ${o.id}`;
+    await sql`UPDATE orders SET amount_paid = ${newPaid}, status = ${full ? "paid" : from}, payment_method = ${pay.method} WHERE id = ${o.id}`;
     allocations.push({ orderId: o.id, orderNo: o.orderNo, outlet: o.outlet, amount: take });
     const doc = await issueDocument(storage, {
       docType: "receipt",
@@ -129,13 +130,13 @@ export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number
     VALUES (${c.id}, ${paid}, ${pay.method}, ${pay.reference}, ${JSON.stringify(allocations)}, ${pay.by}, ${Date.now()})`;
   const after = await customerBill(c);
   let settled = false;
-  if (after.balance <= 0.004 && after.orders.some((o) => o.status === "paid")) {
+  if (after.balance <= 0.004 && after.unpaidClosed <= 0.004 && after.orders.some((o) => o.status === "paid")) {
     await sql`UPDATE orders SET status = 'cancelled', notes = COALESCE(notes || ' | ', '') || 'Empty order dropped when the bill was settled'
       WHERE customer_id = ${c.id} AND status = 'open' AND total_amount <= 0`;
-    await sql`UPDATE pos_customers SET status = 'settled', closed_at = ${Date.now()}, closed_by = ${pay.by} WHERE id = ${c.id} AND status = 'open'`;
+    await sql`UPDATE pos_customers SET status = 'settled', closed_at = ${Date.now()}, closed_by = ${pay.by} WHERE id = ${c.id} AND status IN ('open', 'closed_unpaid')`;
     settled = true;
   }
-  return { paid, allocations, receipts, settled, balance: after.balance };
+  return { paid, allocations, receipts, settled, balance: from === "open" ? after.balance : after.unpaidClosed };
 }
 
 export function registerPosRoutes(app: Express, deps: {
@@ -144,7 +145,7 @@ export function registerPosRoutes(app: Express, deps: {
   const M = requireModule("bar-restaurant");
 
   async function billJson(c: PosCustomer) {
-    const b = await customerBill(c), d = await billDue(c, b.balance);
+    const b = await customerBill(c), d = await billDue(c, c.status === "closed_unpaid" ? b.unpaidClosed : b.balance);
     return { ...b.customer, depositHeld: d.deposit, due: d.due, orders: b.orders, total: b.total, paid: b.paid, balance: b.balance, unpaidClosed: b.unpaidClosed, roomPosted: b.roomPosted, pending: await hasPendingCustomerPayment(c) };
   }
 
@@ -154,11 +155,11 @@ export function registerPosRoutes(app: Express, deps: {
     res.json(rows.map((r) => ({ id: Number(r.id), name: r.name, role: r.role, department: r.department })));
   });
 
-  // Accommodation guests a visit can be posted to (confirmed or checked in).
+  // Accommodation guests a visit can be posted to (checked in only).
   app.get("/api/pos/room-guests", M, async (_req, res) => {
     const rows = await sql`SELECT b.id, b.guest_name, b.guest_phone, b.status, b.check_in, b.check_out, r.name AS room_name
       FROM accommodation_bookings b LEFT JOIN rooms r ON r.id = b.room_id
-      WHERE b.status IN ('confirmed','checked_in') ORDER BY r.name, b.guest_name` as any[];
+      WHERE b.status = 'checked_in' ORDER BY r.name, b.guest_name` as any[];
     res.json(rows.map((r) => ({ id: Number(r.id), guestName: r.guest_name, guestPhone: r.guest_phone, status: r.status, checkIn: r.check_in, checkOut: r.check_out, roomName: r.room_name })));
   });
 
@@ -342,8 +343,8 @@ export function registerPosRoutes(app: Express, deps: {
     try {
       const c = await getCustomer(Number(req.params.id));
       if (!c) return res.status(404).json({ error: "Customer not found" });
-      if (c.status !== "open") return res.status(400).json({ error: "This customer's bill is already closed." });
       const owed = await billDue(c);
+      if (c.status !== "open" && !(c.status === "closed_unpaid" && owed.due > 0)) return res.status(400).json({ error: "This customer's bill is already closed." });
       if (owed.deposit > 0 && !(owed.due > 0)) return res.status(409).json({ error: `The deposit held covers this bill. Use "Settle with deposit".` });
       const chk = await deps.checkRecordPayment(req.body, owed.due, { targetRef: c.customerNo });
       if ("error" in chk) return res.status(chk.status).json({ error: chk.error });
@@ -411,7 +412,7 @@ export function registerPosRoutes(app: Express, deps: {
       if (await hasPendingCustomerPayment(c)) return res.status(409).json({ error: "The guest has paid this bill by M-Pesa and it is waiting in Online bookings & payments. Verify or reject that payment first." });
       const bookingId = Number(req.body?.bookingId);
       const bk = bookingId ? await storage.getAccommodationBooking(bookingId) : undefined;
-      if (!bk || !["confirmed", "checked_in"].includes(bk.status)) return res.status(400).json({ error: "Choose a guest whose room booking is confirmed or checked in." });
+      if (!bk || bk.status !== "checked_in") return res.status(400).json({ error: "Choose a guest who has checked in." });
       const dep = await settleDeposit(c, who(req));
       if (dep?.settled) return res.json({ posted: 0, depositUsed: dep.used, bookingId: bk.id, documents: dep.receipts, customer: await billJson((await getCustomer(c.id))!) });
       const bill = await customerBill(c);

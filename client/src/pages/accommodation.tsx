@@ -669,7 +669,7 @@ export default function Accommodation() {
     <CreditNoteDialog
       endpoint={`/api/accommodation-bookings/${b.id}/credit-note`}
       invalidateKeys={[["/api/accommodation-bookings"], ["/api/documents"]]}
-      maxAmount={b.totalAmount - (b.creditedAmount ?? 0)}
+      maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid}
       recipientName={b.guestName}
       recipientPhone={b.guestPhone}
       trigger={

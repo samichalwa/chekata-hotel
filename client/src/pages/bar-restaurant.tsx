@@ -155,9 +155,9 @@ function OrderBlock({ order, dishes, editable }: { order: BillOrder; dishes: Men
           {editable && order.status === "open" && (order.amountPaid ?? 0) <= 0 && (
             <Button size="sm" variant="ghost" className="h-7 px-2 text-destructive" onClick={() => cancel.mutate()} disabled={cancel.isPending} data-testid={`button-cancel-order-${order.id}`}>Cancel order</Button>
           )}
-          {(order.amountPaid ?? 0) - (order.creditedAmount ?? 0) > 0 && (
+          {Math.min(order.amountPaid ?? 0, order.totalAmount - (order.creditedAmount ?? 0)) > 0 && (
             <CreditNoteDialog endpoint={`/api/orders/${order.id}/credit-note`} invalidateKeys={[["/api/pos/customers"], ["/api/orders"], ["/api/documents"]]}
-              maxAmount={(order.amountPaid ?? 0) - (order.creditedAmount ?? 0)} recipientName={order.customerName || "Guest"} recipientPhone={order.customerPhone}
+              maxAmount={Math.min(order.amountPaid ?? 0, order.totalAmount - (order.creditedAmount ?? 0))} paid={Math.min(order.amountPaid ?? 0, order.totalAmount - (order.creditedAmount ?? 0))} recipientName={order.customerName || "Guest"} recipientPhone={order.customerPhone}
               trigger={<Button size="icon" variant="ghost" className="h-7 w-7" title="Issue credit note" data-testid={`button-credit-note-${order.id}`}><Undo2 className="h-4 w-4" /></Button>} />
           )}
         </div>
@@ -351,7 +351,7 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
               {/* Actions */}
               <div className="flex flex-wrap gap-2">
                 {isOpen && !pending && c.depositHeld > 0 && !(c.due > 0) && <Button size="sm" onClick={() => payFromDeposit.mutate()} disabled={payFromDeposit.isPending} data-testid="button-use-deposit">Settle with deposit</Button>}
-                {isOpen && (c.due > 0.5 || pending) && (
+                {(isOpen || c.status === "closed_unpaid") && (c.due > 0.5 || pending) && (
                   <RecordPaymentButton endpoint={`/api/pos/customers/${c.id}/payments`} due={c.due} guestName={c.name || c.customerNo}
                     summary={`Bill ${c.customerNo}${c.tableName ? ` · ${c.tableName}` : ""}`} invalidate={[["/api/pos/customers"], ["/api/orders"]]} pending={pending} testId={`customer-${c.id}`} />
                 )}
@@ -362,6 +362,7 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
                 {isOpen && c.balance > 0 && !pending && <Button size="sm" variant="outline" onClick={() => setRoomOpen(true)} data-testid="button-post-to-room"><BedDouble className="h-4 w-4 mr-1" /> Post to room</Button>}
                 {isOpen && !pending && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setCloseOpen(true)} data-testid="button-close-bill">Close bill</Button>}
               </div>
+              {c.status === "closed_unpaid" && c.due > 0.5 && <p className="text-xs text-muted-foreground">This bill was closed unpaid. It can still be paid with Record payment.</p>}
               {isOpen && <p className="text-xs text-muted-foreground">Payments settle the oldest order first. Each order gets a receipt; the bill closes automatically when fully paid.</p>}
 
               {qrUrl && c && (
@@ -439,7 +440,7 @@ function PostToRoomDialog({ c, onClose }: { c: CustomerView; onClose: () => void
           <DialogDescription>{formatKES(c.balance)} unpaid on {c.customerNo} is added to the guest's accommodation bill and paid with the room.</DialogDescription>
         </DialogHeader>
         {isLoading ? <p className="text-sm text-muted-foreground">Loading guests…</p> : guests.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="text-no-room-guests">No guest has a confirmed or checked-in room booking right now.</p>
+          <p className="text-sm text-muted-foreground" data-testid="text-no-room-guests">No guest is checked in right now. Check the guest in first.</p>
         ) : (
           <div className="space-y-1.5">
             <Label>Guest<Req /></Label>

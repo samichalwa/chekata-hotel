@@ -489,7 +489,7 @@ export default function Facilities() {
                                 <CreditNoteDialog
                                   endpoint={`/api/facility-bookings/${b.id}/credit-note`}
                                   invalidateKeys={[["/api/facility-bookings"], ["/api/documents"]]}
-                                  maxAmount={b.totalAmount - (b.creditedAmount ?? 0)}
+                                  maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid}
                                   recipientName={b.clientName}
                                   recipientPhone={b.clientPhone}
                                   trigger={

@@ -21,6 +21,10 @@ import { saveBase64Upload, UploadValidationError } from "./uploads";
 import { readMeterPhoto, normSerial } from "./meter-vision";
 import { calcWaterCharge, calcWaterChargeStep, consumptionOf, validateTariff, normalizeBands, monthLabel, type WaterBand } from "@shared/water-billing";
 import { firstName } from "@shared/names";
+import { moneyDate, moneyRoute, withFreeRef } from "./settlements";
+import { oneAtATime } from "./guards";
+import { ShopError } from "./shop";
+import { officeAlert } from "./director";
 import { recordWaterDeposit, depositShortfall } from "./water-deposits";
 import { notifyModuleUsers } from "./director";
 
@@ -322,9 +326,9 @@ async function statement(customerId: number) {
   const dayOf = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10);
   const events: { t: number; date: string; ref: string; description: string; charges: number; payments: number; paymentId?: number; reversed?: boolean }[] = [
     ...bills.map((b) => ({ t: Number(b.created_at), date: b.bill_date, ref: b.bill_number, description: b.kind === "penalty" ? `Late payment penalty · ${penaltyDetail(JSON.parse(b.charge_json))}` : `Water bill ${monthLabel(b.period_month)}${b.reading_date ? ` (read ${prettyDate(b.reading_date)})` : ""} · ${fmtM3(n(b.consumption))}`, charges: n(b.current_charges), payments: 0 })),
-    ...pays.map((p) => ({ t: Number(p.paid_at), date: dayOf(Number(p.paid_at)), ref: p.payment_reference || p.void_reference || `${c.account_no}-P${p.id}`, description: `${p.payment_method === "deposit" ? "Deposit applied" : `Payment · ${String(p.payment_method).replace("_", " ")}`}${p.status === "reversed" ? " (reversed)" : ""}`, charges: 0, payments: n(p.amount), paymentId: Number(p.id), reversed: p.status === "reversed" })),
+    ...pays.map((p) => ({ t: Number(p.paid_at), date: dayOf(Number(p.paid_at)), ref: p.payment_reference || p.void_reference || `${c.account_no}-P${p.id}`, description: `${p.payment_method === "deposit" ? "Deposit applied" : `${n(p.amount) < 0 ? "Advance refunded" : "Payment"} · ${String(p.payment_method).replace("_", " ")}`}${p.status === "reversed" ? " (reversed)" : ""}`, charges: Math.max(0, -n(p.amount)), payments: Math.max(0, n(p.amount)), paymentId: Number(p.id), reversed: p.status === "reversed" })),
     // A reversed payment shows twice: the original payment, then the reversal adding the amount back.
-    ...pays.filter((p) => p.status === "reversed").map((p) => ({ t: Number(p.reversed_at), date: dayOf(Number(p.reversed_at)), ref: `${c.account_no}-P${p.id}`, description: `Payment reversed${p.reverse_reason ? ` · ${p.reverse_reason}` : ""}`, charges: n(p.amount), payments: 0 })),
+    ...pays.filter((p) => p.status === "reversed").map((p) => ({ t: Number(p.reversed_at), date: dayOf(Number(p.reversed_at)), ref: `${c.account_no}-P${p.id}`, description: `Payment reversed${p.reverse_reason ? ` · ${p.reverse_reason}` : ""}`, charges: Math.max(0, n(p.amount)), payments: Math.max(0, -n(p.amount)) })),
   ].sort((a, b) => a.t - b.t);
   let bal = 0;
   for (const e of events) { bal = r2(bal + e.charges - e.payments); rows.push({ date: e.date, ref: e.ref, description: e.description, charges: e.charges, payments: e.payments, balance: bal, paymentId: e.paymentId, reversed: e.reversed }); }
@@ -766,6 +770,49 @@ function noticeParts(o: { hotel: string; c: any; bf: string; dueDate: string; ap
   ].filter(Boolean);
 }
 
+function waterAccounts(s: any) {
+  const cfg = (() => { try { return JSON.parse(s.receiptPosting || "{}"); } catch { return {}; } })();
+  return { incomeId: Number(cfg?.income?.water_bill || cfg?.income?.water || cfg?.income?.default) || null, liabilityId: Number(s.waterDepositAccountId) || null };
+}
+/** Uses part of the deposit held to pay the customer's unpaid bills, oldest first (Dr deposits held, Cr water income). */
+async function applyDepositToBills(c: any, applied: number, by: string) {
+  const s = await storage.getSettings() as any, { incomeId, liabilityId } = waterAccounts(s), customerId = Number(c.id), date = today();
+  const open = await sql`SELECT id, bill_number, current_charges - amount_paid AS owing FROM water_bills WHERE customer_id = ${customerId} AND status IN ('unpaid','partially_paid') ORDER BY period_month, id` as any[];
+  let left = applied, journalId: number | null = null; const alloc: { billId: number; billNumber: string; amount: number }[] = [];
+  for (const b of open) { if (left <= 0.004) break; const a = r2(Math.min(left, n(b.owing))); if (a > 0) { alloc.push({ billId: b.id, billNumber: b.bill_number, amount: a }); left = r2(left - a); } }
+  if (liabilityId && incomeId) {
+    const entry = await storage.postJournalEntry(
+      { entryDate: date, description: `Water deposit applied to unpaid bills — ${c.account_no} ${c.name}`, sourceModule: "water-deposits", sourceId: customerId, createdBy: by, createdAt: Date.now() } as any,
+      [{ accountId: liabilityId, debit: applied, credit: 0, description: `Deposit held for ${c.account_no} applied` },
+        { accountId: incomeId, debit: 0, credit: applied, description: `Water bills ${alloc.map((b) => b.billNumber).join(", ")} paid from deposit` }] as any,
+    );
+    journalId = entry.id;
+  }
+  const [p] = await sql`INSERT INTO water_bill_payments (customer_id, bill_id, amount, payment_method, payment_reference, allocation_json, paid_at, recorded_by, journal_entry_id)
+    VALUES (${customerId}, ${alloc[0]?.billId ?? null}, ${applied}, 'deposit', ${null}, ${JSON.stringify(alloc)}, ${Date.now()}, ${by}, ${journalId}) RETURNING id` as any[];
+  const [lastDep] = await sql`SELECT bank_account_id FROM water_deposits WHERE customer_id = ${customerId} AND status = 'posted' ORDER BY id DESC LIMIT 1` as any[];
+  await sql`INSERT INTO water_deposits (customer_id, amount, paid_on, payment_method, payment_reference, bank_account_id, journal_entry_id, recorded_by, created_at)
+    VALUES (${customerId}, ${-applied}, ${date}, 'applied', ${null}, ${Number(lastDep?.bank_account_id ?? s.waterDepositBankAccountId ?? 0)}, ${journalId}, ${`${by}: applied to unpaid bills`}, ${Date.now()})`;
+  await sql`UPDATE water_customers SET deposit_amount = GREATEST(0, deposit_amount - ${applied}) WHERE id = ${customerId}`;
+  await reallocate(customerId);
+  return { paymentId: Number(p.id), journalId };
+}
+
+/** What closing a customer's account does: the deposit pays what is owed, then whatever is left goes back to them. */
+async function closingPlan(c: any) {
+  const id = Number(c.id), balance = await balanceOf(id), deposit = r2(Math.max(0, n(c.deposit_amount)));
+  const applied = r2(Math.min(deposit, Math.max(0, balance))), advance = r2(Math.max(0, -balance));
+  const depositBack = r2(deposit - applied);
+  const [q] = await sql`SELECT (SELECT COUNT(*) FROM water_payment_claims WHERE customer_id = ${id} AND status IN ('pending', 'posting'))::int AS claims,
+    (SELECT COUNT(*) FROM water_readings r WHERE r.customer_id = ${id} AND (r.bill_id IS NULL OR EXISTS (SELECT 1 FROM water_bills b WHERE b.id = r.bill_id AND b.status = 'cancelled')))::int AS readings,
+    (SELECT COALESCE(SUM(amount), 0) FROM water_deposits WHERE customer_id = ${id} AND status = 'posted')::float8 AS posted` as any[];
+  const blocked = c.status !== "active" ? "This account is already closed."
+    : q.claims ? "A payment from this customer is waiting to be checked. Confirm or reject it first."
+    : q.readings ? "This customer has a reading that is not billed yet. Raise the bill first."
+    : deposit - n(q.posted) > 0.5 ? "Part of this deposit was typed in and never recorded in Finance. Record it with the Deposit button first." : null;
+  return { owed: r2(Math.max(0, balance)), deposit, applied, depositBack, advance, refund: r2(depositBack + advance), stillOwed: r2(Math.max(0, balance) - applied), blocked };
+}
+
 /**
  * On the disconnection day (default the 25th of the month after the bill month) a still-unpaid bill
  * triggers, once per bill: the deposit held is applied to the unpaid balance (Dr deposits held, Cr water
@@ -783,9 +830,6 @@ export async function applyDisconnectNotices(base: string) {
     AND NOT EXISTS (SELECT 1 FROM water_payment_claims w WHERE w.customer_id = b.customer_id AND w.status IN ('pending', 'posting')) ORDER BY b.customer_id, b.id` as any[];
   const byCustomer = new Map<number, any[]>();
   for (const b of late) { const k = Number(b.customer_id); byCustomer.set(k, [...(byCustomer.get(k) ?? []), b]); }
-  const cfg = (() => { try { return JSON.parse(s.receiptPosting || "{}"); } catch { return {}; } })();
-  const incomeId = Number(cfg?.income?.water_bill || cfg?.income?.water || cfg?.income?.default) || null;
-  const liabilityId = Number(s.waterDepositAccountId) || null;
   const hotel = s.hotelName || "The Chekata";
   const out: { customerId: number; customer: string; applied: number; balance: number; required: number; topUp: number; sms: string; email: string; note?: string }[] = [];
   for (const [customerId, bills] of Array.from(byCustomer)) {
@@ -804,26 +848,7 @@ export async function applyDisconnectNotices(base: string) {
     let paymentId: number | null = null, journalId: number | null = null;
     if (applied > 0.5) {
       try {
-        if (liabilityId && incomeId) {
-          const label = `Water deposit applied to unpaid bills — ${c.account_no} ${c.name}`;
-          const entry = await storage.postJournalEntry(
-            { entryDate: date, description: label, sourceModule: "water-deposits", sourceId: customerId, createdBy: "Automatic (disconnection day)", createdAt: Date.now() } as any,
-            [{ accountId: liabilityId, debit: applied, credit: 0, description: `Deposit held for ${c.account_no} applied` },
-              { accountId: incomeId, debit: 0, credit: applied, description: `Water bills ${bills.map((b) => b.bill_number).join(", ")} paid from deposit` }] as any,
-          );
-          journalId = entry.id;
-        }
-        const open = await sql`SELECT id, bill_number, current_charges - amount_paid AS owing FROM water_bills WHERE customer_id = ${customerId} AND status IN ('unpaid','partially_paid') ORDER BY period_month, id` as any[];
-        let left = applied; const alloc: { billId: number; billNumber: string; amount: number }[] = [];
-        for (const b of open) { if (left <= 0.004) break; const a = r2(Math.min(left, n(b.owing))); if (a > 0) { alloc.push({ billId: b.id, billNumber: b.bill_number, amount: a }); left = r2(left - a); } }
-        const [p] = await sql`INSERT INTO water_bill_payments (customer_id, bill_id, amount, payment_method, payment_reference, allocation_json, paid_at, recorded_by, journal_entry_id)
-          VALUES (${customerId}, ${alloc[0]?.billId ?? bills[0].id}, ${applied}, 'deposit', ${null}, ${JSON.stringify(alloc)}, ${Date.now()}, ${"Automatic: deposit applied"}, ${journalId}) RETURNING id` as any[];
-        paymentId = Number(p.id);
-        const [lastDep] = await sql`SELECT bank_account_id FROM water_deposits WHERE customer_id = ${customerId} AND status = 'posted' ORDER BY id DESC LIMIT 1` as any[];
-        await sql`INSERT INTO water_deposits (customer_id, amount, paid_on, payment_method, payment_reference, bank_account_id, journal_entry_id, recorded_by, created_at)
-          VALUES (${customerId}, ${-applied}, ${date}, 'applied', ${null}, ${Number(lastDep?.bank_account_id ?? s.waterDepositBankAccountId ?? 0)}, ${journalId}, ${"Automatic: applied to unpaid bills"}, ${Date.now()})`;
-        await sql`UPDATE water_customers SET deposit_amount = ${r2(held - applied)} WHERE id = ${customerId}`;
-        await reallocate(customerId);
+        ({ paymentId, journalId } = await applyDepositToBills(c, applied, "Automatic (disconnection day)"));
       } catch (e: any) {
         // Nothing sent: release the bills so the next run tries again (e.g. once the accounting period is reopened).
         for (const id of claimed) await sql`DELETE FROM water_disconnect_notices WHERE id = ${id}`;
@@ -1070,7 +1095,7 @@ export function registerWaterBillingRoutes(app: Express) {
     res.json(rows.map((c) => ({ id: c.id, accountNo: c.account_no, name: c.name, phone: c.phone, email: c.email, location: c.location, meterNumber: c.meter_number,
       tariffId: c.tariff_id, tariffName: c.tariff_name, openingReading: n(c.opening_reading), connectionDate: c.connection_date, status: c.status,
       depositAmount: n(c.deposit_amount), depositPosted: n(c.deposit_posted), disconnectNotice: c.cut_notice ? { date: c.cut_notice.run_date, topUp: n(c.cut_notice.top_up) } : null,
-      depositToReinstate: c.last_notice && n(c.last_notice.deposit_required) > n(c.deposit_amount) + 0.5 ? r2(n(c.last_notice.deposit_required) - n(c.deposit_amount)) : 0, noticeDate: c.last_notice?.run_date ?? null, depositReference: c.deposit_reference, depositDate: c.deposit_date, notes: c.notes,
+      depositToReinstate: c.status === "active" && c.last_notice && n(c.last_notice.deposit_required) > n(c.deposit_amount) + 0.5 ? r2(n(c.last_notice.deposit_required) - n(c.deposit_amount)) : 0, noticeDate: c.last_notice?.run_date ?? null, depositReference: c.deposit_reference, depositDate: c.deposit_date, notes: c.notes,
       lastReading: c.last_reading === null ? null : n(c.last_reading), lastMonth: c.last_month, balance: bal.get(Number(c.id))?.balance ?? 0 })));
   });
   // The latest overdue notice as a WhatsApp message (click-to-send), with the bill PDF link.
@@ -1128,6 +1153,54 @@ export function registerWaterBillingRoutes(app: Express) {
     if (u.c > 0) return res.status(409).json({ error: "This customer has readings or payments, so they can't be deleted. Mark them disconnected instead." });
     await sql`DELETE FROM water_customers WHERE id = ${id}`;
     res.json({ ok: true });
+  });
+
+  // Customer leaving: the deposit pays the unpaid bills and the rest is refunded.
+  app.get("/api/water-billing/customers/:id/closing", W, async (req, res) => {
+    const [c] = await sql`SELECT * FROM water_customers WHERE id = ${Number(req.params.id)}` as any[];
+    if (!c) return res.status(404).json({ error: "Customer not found" });
+    res.json(await closingPlan(c));
+  });
+  app.post("/api/water-billing/customers/:id/close-account", W, async (req, res) => {
+    try {
+      const id = Number(req.params.id), by = who(req);
+      const [first] = await sql`SELECT * FROM water_customers WHERE id = ${id}` as any[];
+      if (!first) throw new ShopError("Customer not found", 404);
+      const quick = await closingPlan(first);
+      if (quick.blocked) throw new ShopError(quick.blocked, 409);
+      const date = await moneyDate(req.body?.date), route = quick.refund > 0.004 ? await moneyRoute(req.body) : null;
+      const done = await withFreeRef(route?.reference ?? null, () => oneAtATime(async () => {
+        const [c] = await sql`SELECT * FROM water_customers WHERE id = ${id}` as any[], p = await closingPlan(c);
+        if (p.blocked) throw new ShopError(p.blocked, 409);
+        if (Math.abs(p.refund - quick.refund) > 0.004) throw new ShopError("The balance has just changed. Open this again and check the amounts.", 409);
+        const { incomeId, liabilityId } = waterAccounts(await storage.getSettings());
+        if ((p.applied > 0.004 || p.depositBack > 0.004) && !liabilityId) throw new ShopError("Choose the Deposits account in Tariffs first.", 409);
+        if ((p.applied > 0.004 || p.advance > 0.004) && !incomeId) throw new ShopError("Choose the water income account in Settings, Receipts to Finance, first.", 409);
+        await moneyDate(null); // the bills are paid from the deposit today, so this month must be open too
+        const entry = (accountId: number, amount: number, label: string) => storage.postJournalEntry({ entryDate: date, description: label, sourceModule: "water-deposits", sourceId: id, createdBy: by, createdAt: Date.now() } as any,
+          [{ accountId, debit: amount, credit: 0, description: label }, { accountId: route!.bank.glAccountId, debit: 0, credit: amount, description: `Paid from ${route!.bank.name}` }] as any);
+        if (p.applied > 0.004) await applyDepositToBills(c, p.applied, by);
+        if (p.depositBack > 0.004) {
+          const j = await entry(liabilityId!, p.depositBack, `Water deposit refunded, ${c.account_no} ${c.name}`);
+          await sql`INSERT INTO water_deposits (customer_id, amount, paid_on, payment_method, payment_reference, bank_account_id, journal_entry_id, recorded_by, created_at)
+            VALUES (${id}, ${-p.depositBack}, ${date}, ${route!.method}, ${route!.reference}, ${route!.bank.id}, ${j.id}, ${by}, ${Date.now()})`;
+        }
+        if (p.advance > 0.004) {
+          const j = await entry(incomeId!, p.advance, `Water advance refunded, ${c.account_no} ${c.name}`);
+          // One transfer can cover both refunds, so its code is kept on the deposit part only.
+          await sql`INSERT INTO water_bill_payments (customer_id, bill_id, amount, payment_method, payment_reference, allocation_json, paid_at, recorded_by, journal_entry_id)
+            VALUES (${id}, ${null}, ${-p.advance}, ${route!.method}, ${p.depositBack > 0.004 ? null : route!.reference}, '[]', ${Date.now()}, ${by}, ${j.id})`;
+          await reallocate(id);
+        }
+        await sql`UPDATE water_customers SET status = 'disconnected', closed_at = ${Date.now()}, deposit_amount = 0 WHERE id = ${id}`;
+        return { c, p };
+      }));
+      const { c, p } = done, s = await storage.getSettings() as any;
+      const parts = [p.applied > 0.004 ? `${kesExact(p.applied)} of your deposit paid your bills.` : "", p.refund > 0.004 ? `${kesExact(p.refund)} has been refunded to you${route?.reference ? ` (${route.reference})` : ""}.` : "", p.stillOwed > 0.5 ? `Balance still owing: ${kesExact(p.stillOwed)}.${payText(s, c)}` : "Nothing is owed."].filter(Boolean);
+      const sms = c.phone ? await sendSms({ source: "Water account closed", settings: s, to: c.phone, message: `Dear ${firstName(c.name)}, your ${s.hotelName || "The Chekata"} water account ${c.account_no} is closed. ${parts.join(" ")}` }).catch(() => ({ ok: false })) : null;
+      void officeAlert("water-sales", { category: "payment", title: `Water account closed: ${c.name}`, body: `${c.account_no}, by ${by}. Deposit used on bills ${kesExact(p.applied)}, refunded ${kesExact(p.refund)}${route ? ` from ${route.bank.name}` : ""}, still owed ${kesExact(p.stillOwed)}.`, linkPath: "/water-sales/metered" });
+      res.json({ ...p, sms: !!sms?.ok });
+    } catch (e: any) { res.status(e?.status ?? 400).json({ error: e?.message ?? "Couldn't close the account" }); }
   });
 
   // Statement
@@ -1453,6 +1526,7 @@ export function registerWaterBillingRoutes(app: Express) {
       }
       const by = who(req);
       for (const j of jes) await storage.cancelJournalEntry(Number(j.id), by, `Water payment ${receiptNo} reversed: ${reason}`);
+      if (p.payment_method !== "deposit" && n(p.amount) < 0 && p.journal_entry_id) await storage.cancelJournalEntry(Number(p.journal_entry_id), by, `Advance refund ${receiptNo} undone: ${reason}`);
       if (p.payment_method === "deposit") { // deposit applied on the disconnection day: the deposit is held again
         if (p.journal_entry_id) await storage.cancelJournalEntry(Number(p.journal_entry_id), by, `Deposit use ${receiptNo} reversed: ${reason}`);
         const [d] = await sql`SELECT id FROM water_deposits WHERE customer_id = ${p.customer_id} AND payment_method = 'applied' AND status = 'posted' AND ABS(amount + ${n(p.amount)}) < 0.01
