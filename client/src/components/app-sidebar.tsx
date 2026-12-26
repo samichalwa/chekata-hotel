@@ -20,11 +20,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import chekataLogo from "@/assets/chekata-logo.jpg";
-import { useCurrentUser, useLogout, canAccess, useSetupStatus } from "@/hooks/use-auth";
+import { useCurrentUser, useLogout, may, useSetupStatus } from "@/hooks/use-auth";
 import type { SafeUser, Settings } from "@shared/schema";
 import { favoriteUrls } from "@shared/favorites";
 import { NAV_GROUPS, activeUrl, canOpen, favoritesOf, findPages, type NavItem } from "@/lib/menu";
-import { useDirectorSummary, hasAnyApprovalModule } from "@/lib/director";
+import { useDirectorSummary } from "@/lib/director";
 
 /** Stars a page or takes the star off. The menu changes at once and goes back if it couldn't be saved. */
 function useStar(user: SafeUser | null | undefined) {
@@ -58,7 +58,7 @@ export function AppSidebar() {
   const { isMobile, setOpenMobile } = useSidebar();
   const closeMobileNav = () => { if (isMobile) setOpenMobile(false); };
   const { data: user } = useCurrentUser();
-  const { data: settings } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data: settings } = useQuery<Settings>({ queryKey: ["/api/settings"], enabled: may(user, "SYS018") });
   const logout = useLogout();
   const { data: setupStatus } = useSetupStatus();
   // Link from Live to the Test environment, for people allowed into Test.
@@ -68,18 +68,9 @@ export function AppSidebar() {
   const switchToTest = () => {
     logout.mutate(undefined, { onSettled: () => { window.location.href = "/?env=test"; } });
   };
-  // "Approvals" is a shortcut inbox, not a module: shown whenever the user holds
-  // any module that has an approval workflow. Never part of MODULE_CATEGORY_GROUPS.
-  const showApprovals = hasAnyApprovalModule(user);
-  // "All bookings" is likewise a shortcut view (rooms + events + movie seats), not a module.
-  const showAllBookings = (["accommodation", "facilities", "movie-room"] as const).some((m) => canAccess(user, m));
-  // "Online bookings & payments" is a shortcut view (public-page M-Pesa verification), not a module.
-  const showOnlineBookings = canAccess(user, "movie-room") || canAccess(user, "bar-restaurant") || canAccess(user, "accommodation") || canAccess(user, "shop");
-  // "Daily close report" is a shortcut view (same gate as the Today briefing it
-  // comes from), not a module — figures inside are filtered per module access.
-  const showDailyClose = canAccess(user, "dashboard");
-  // Top-of-sidebar Dashboard shortcut.
-  const showDashboardShortcut = canAccess(user, "dashboard");
+  // Shortcuts to views that gather work from several menus; each has its own permission.
+  const showApprovals = may(user, "GEN002"), showAllBookings = may(user, "GEN003"), showOnlineBookings = may(user, "GEN004");
+  const showDailyClose = may(user, "GEN006"), showDashboardShortcut = may(user, "GEN001");
   const { data: onlinePending } = useQuery<{ count: number }>({ queryKey: ["/api/online-payments/pending-count"], enabled: showOnlineBookings, refetchInterval: 60000 });
   const onlineCount = onlinePending?.count ?? 0;
   const { data: summary } = useDirectorSummary();

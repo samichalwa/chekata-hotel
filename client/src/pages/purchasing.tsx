@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
 import { ReplacementNote, ReceiptStatus, ReturnDialog, ReturnsList } from "@/components/supplier-returns";
@@ -56,7 +56,7 @@ function titleCase(s: string): string {
 }
 
 // ================= Suppliers =================
-function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
+function SuppliersTab({ canDelete }: { canDelete: boolean }) {
   const { toast } = useToast();
   const { data: suppliers = [], isLoading } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: options } = useSupplierOptions();
@@ -106,7 +106,7 @@ function SuppliersTab({ canAdjust }: { canAdjust: boolean }) {
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="outline" onClick={() => setCardId(s.id)} data-testid={`button-open-supplier-${s.id}`}>Card</Button>
                       <SupplierFormDialog supplierId={s.id} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-supplier-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
-                      {canAdjust ? (
+                      {canDelete ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild><Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-supplier-${s.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>
                           <AlertDialogContent>
@@ -396,7 +396,7 @@ function PrLinesPreview({ prId }: { prId: number }) {
   );
 }
 
-function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
+function PurchaseRequisitionsTab({ canCancel }: { canCancel: boolean }) {
   const { toast } = useToast();
   const { data: prs = [], isLoading } = useQuery<PurchaseRequisition[]>({ queryKey: ["/api/purchasing/requisitions"] });
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
@@ -501,7 +501,7 @@ function PurchaseRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                           </>
                         )}
                         {(pr.status === "draft" || pr.status === "pending_review" || pr.status === "pending_approval") && !openChange(pr.changes) && (
-                          canAdjust ? (
+                          canCancel ? (
                             <ReasonDialog
                               title={`Cancel ${pr.prNumber}?`}
                               label="Reason for cancellation"
@@ -707,7 +707,7 @@ function ChangeDate({ po }: { po: Order }) {
   );
 }
 
-function CancelOrder({ po, canAdjust }: { po: Order; canAdjust: boolean }) {
+function CancelOrder({ po, canCancel }: { po: Order; canCancel: boolean }) {
   const { toast } = useToast();
   const part = po.status === "partially_received", label = part ? "Cancel balance" : "Cancel";
   const cancel = useMutation({
@@ -715,7 +715,7 @@ function CancelOrder({ po, canAdjust }: { po: Order; canAdjust: boolean }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: part ? "Balance cancelled" : "Purchase order cancelled" }); },
     onError: (err: Error) => { queryClient.invalidateQueries({ queryKey: ["/api/purchasing/orders"] }); toast({ title: "Couldn't cancel", description: extractErrorMessage(err.message), variant: "destructive" }); },
   });
-  if (!canAdjust) return null;
+  if (!canCancel) return null;
   return (
     <ReasonDialog title={part ? `Cancel the balance of ${po.poNumber}?` : `Cancel ${po.poNumber}?`} label="Reason for cancellation" confirmLabel="Confirm cancellation"
       note={part ? `Not coming: ${po.outstanding}. What was received is kept and still has to be paid for.` : "Nothing has been received, so stock and accounts don't change."}
@@ -735,7 +735,7 @@ function LateBanner({ orders, onShow }: { orders: Order[]; onShow?: () => void }
   );
 }
 
-function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
+function PurchaseOrdersTab({ canCancel }: { canCancel: boolean }) {
   const { toast } = useToast();
   const { data: orders = [], isLoading } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
@@ -784,7 +784,7 @@ function PurchaseOrdersTab({ canAdjust }: { canAdjust: boolean }) {
                             <Button size="sm" variant="outline" data-testid={`button-receive-po-${po.id}`}><PackageCheck className="h-3.5 w-3.5 mr-1" /> Receive</Button>
                           } />
                         )}
-                        {PO_CANCELLABLE.includes(po.status) && <CancelOrder po={po} canAdjust={canAdjust} />}
+                        {PO_CANCELLABLE.includes(po.status) && <CancelOrder po={po} canCancel={canCancel} />}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -919,7 +919,6 @@ function GoodsReceiptsTab() {
 export default function Purchasing() {
   const [pageTab, setPageTab] = usePageTab("/purchasing", "requisitions");
   const { data: currentUser } = useCurrentUser();
-  const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/purchasing/suppliers"] });
   const { data: prs = [] } = useQuery<PurchaseRequisition[]>({ queryKey: ["/api/purchasing/requisitions"] });
   const { data: orders = [] } = useQuery<Order[]>({ queryKey: ["/api/purchasing/orders"] });
@@ -945,10 +944,10 @@ export default function Purchasing() {
           <TabsTrigger value="receipts" data-testid="tab-goods-receipts">Goods Receipts</TabsTrigger>
           <TabsTrigger value="suppliers" data-testid="tab-suppliers">Suppliers</TabsTrigger>
         </TabsList>
-        <TabsContent value="requisitions" className="mt-4"><PurchaseRequisitionsTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={orders.some((o) => o.type === "stock" && o.daysLeft != null && o.daysLeft < 0) ? () => setPageTab("receipts") : undefined} /><PurchaseOrdersTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="requisitions" className="mt-4"><PurchaseRequisitionsTab canCancel={may(currentUser, "PUR004")} /></TabsContent>
+        <TabsContent value="orders" className="mt-4 space-y-4"><LateBanner orders={orders} onShow={orders.some((o) => o.type === "stock" && o.daysLeft != null && o.daysLeft < 0) ? () => setPageTab("receipts") : undefined} /><PurchaseOrdersTab canCancel={may(currentUser, "PUR008")} /></TabsContent>
         <TabsContent value="receipts" className="mt-4 space-y-4"><LateBanner orders={orders} /><AwaitingDelivery /><ReturnsList /><GoodsReceiptsTab /></TabsContent>
-        <TabsContent value="suppliers" className="mt-4"><SuppliersTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="suppliers" className="mt-4"><SuppliersTab canDelete={may(currentUser, "PUR015")} /></TabsContent>
       </Tabs>
     </div>
   );

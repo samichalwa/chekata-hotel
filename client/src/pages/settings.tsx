@@ -1,4 +1,3 @@
-import { MODULE_FUNCTIONS, functionTitle, holdsAny } from "@shared/functions";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -24,7 +23,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { parseStoreAccess } from "@shared/store-access";
 import type { Settings, Tax, SafeUser, ModuleKey, Staff, Store } from "@shared/schema";
-import { MODULE_KEYS, MODULE_LABELS, MODULE_CATEGORY_GROUPS } from "@shared/schema";
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
 import { OfficeAlertsCard } from "@/components/office-alerts-settings";
 import { WifiSettingsCard } from "@/components/wifi-settings";
@@ -563,33 +561,6 @@ function TaxesTab() {
 
 const STAFF_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@thechekata\.com$/i;
 
-/** One menu in Users & Access: its name gives the whole menu, or tick single functions. */
-function MenuRights({ group, value, onChange }: { group: { label: string; keys: ModuleKey[] }; value: string[]; onChange: (v: string[]) => void }) {
-  const drop = (v: string[], k: ModuleKey) => v.filter((p) => p !== k && !p.startsWith(`${k}:`));
-  const whole = group.keys.every((k) => value.includes(k));
-  const slug = group.label.toLowerCase().replace(/[^a-z]+/g, "-");
-  const setFunction = (k: ModuleKey, id: string, on: boolean) => {
-    const ids = MODULE_FUNCTIONS[k]!.map((f) => f.id);
-    const now = ids.filter((x) => (x === id ? on : value.includes(k) || value.includes(`${k}:${x}`)));
-    // Every function ticked is the whole right.
-    onChange([...drop(value, k), ...(now.length === ids.length ? [k] : now.map((x) => `${k}:${x}`))]);
-  };
-  const rows = group.keys.flatMap((k) => MODULE_FUNCTIONS[k]?.map((f) => ({ id: `${k}:${f.id}`, title: f.title, on: value.includes(k) || value.includes(`${k}:${f.id}`), set: (c: boolean) => setFunction(k, f.id, c) }))
-    ?? [{ id: k as string, title: MODULE_LABELS[k], on: value.includes(k), set: (c: boolean) => onChange([...drop(value, k), ...(c ? [k] : [])]) }]);
-  return (
-    <div className="rounded-md border border-border/60 p-3">
-      <label className="flex items-center gap-2 text-sm font-semibold">
-        <Checkbox checked={whole} onCheckedChange={(c) => onChange([...group.keys.reduce(drop, value), ...(c === true ? group.keys : [])])} data-testid={`checkbox-menu-${slug}`} />
-        {group.label}
-        {!whole && rows.some((r) => r.on) && <span className="text-xs font-normal text-muted-foreground">{rows.filter((r) => r.on).length} of {rows.length}</span>}
-      </label>
-      {rows.length > 1 && <div className="ml-6 mt-2 grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
-        {rows.map((r) => <label key={r.id} className="flex items-center gap-2 text-sm"><Checkbox checked={r.on} onCheckedChange={(c) => r.set(c === true)} data-testid={`checkbox-permission-${r.id.replace(":", "-")}`} />{r.title}</label>)}
-      </div>}
-    </div>
-  );
-}
-
 /** The stores this user may use in Inventory, Supply Chain and the Hotel Shop. null = every store. */
 function StoreRights({ stores, value, onChange }: { stores: Store[]; value: number[] | null; onChange: (v: number[] | null) => void }) {
   return (
@@ -611,16 +582,6 @@ const userFormSchema = z.object({
   password: z.string().optional(),
   isAdmin: z.boolean(),
   active: z.boolean(),
-  permissions: z.array(z.string()),
-  canEditMovieBookings: z.boolean(),
-  canManageTablesList: z.boolean(),
-  canManageMenuItemsList: z.boolean(),
-  canCloseMaintenanceIssues: z.boolean(),
-  canAdjustInventory: z.boolean(),
-  canConfirmBookingWithoutPayment: z.boolean(),
-  canCheckInWithoutId: z.boolean(),
-  canEditBudget: z.boolean(),
-  canApproveBudget: z.boolean(),
   canAccessLive: z.boolean(),
   canAccessTest: z.boolean(),
   storeAccess: z.array(z.number()).nullable(),
@@ -639,17 +600,11 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
   const startValues = (): UserFormInput => user
       ? {
           fullName: user.fullName, username: user.username, password: "", isAdmin: !!user.isAdmin, active: !!user.active,
-          permissions: JSON.parse(user.permissions || "[]"), canEditMovieBookings: !!user.canEditMovieBookings,
-          canManageTablesList: !!user.canManageTablesList, canManageMenuItemsList: !!user.canManageMenuItemsList,
-          canCloseMaintenanceIssues: !!user.canCloseMaintenanceIssues, canAdjustInventory: !!user.canAdjustInventory,
-          canConfirmBookingWithoutPayment: !!user.canConfirmBookingWithoutPayment,
-          canCheckInWithoutId: !!user.canCheckInWithoutId,
-          canEditBudget: !!user.canEditBudget, canApproveBudget: !!user.canApproveBudget,
           canAccessLive: user.canAccessLive === undefined ? true : !!user.canAccessLive, canAccessTest: !!user.canAccessTest,
           storeAccess: parseStoreAccess({ storeAccess: user.storeAccess }),
           staffId: user.staffId ?? null,
         }
-      : { fullName: "", username: "", password: "", isAdmin: false, active: true, permissions: [], canEditMovieBookings: false, canManageTablesList: false, canManageMenuItemsList: false, canCloseMaintenanceIssues: false, canAdjustInventory: false, canConfirmBookingWithoutPayment: false, canCheckInWithoutId: false, canEditBudget: false, canApproveBudget: false, canAccessLive: true, canAccessTest: false, storeAccess: [], staffId: null };
+      : { fullName: "", username: "", password: "", isAdmin: false, active: true, canAccessLive: true, canAccessTest: false, storeAccess: [], staffId: null };
   const form = useForm<UserFormInput, any, UserFormValues>({
     resolver: zodResolver(
       userFormSchema.refine((v) => user || (v.password && v.password.length >= 6), {
@@ -664,17 +619,6 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"], enabled: open, refetchOnMount: "always" });
 
   const isAdminWatch = form.watch("isAdmin");
-  const permissionsWatch = form.watch("permissions");
-  const { data: me } = useCurrentUser();
-  const hasBudgetingAccess = me?.environment === "test" && (isAdminWatch || holdsAny(permissionsWatch as string[], "budgeting")); // budget planning is only in Test for now
-  const hasMovieRoomAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "movie-room");
-  const hasListsAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "lists");
-  const hasMaintenanceAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "maintenance");
-  const hasInventoryAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "inventory");
-  const hasPurchasingAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "purchasing");
-  const hasInternalRequisitionsAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "internal-requisitions");
-  const hasBookingOverrideAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "accommodation") || holdsAny(permissionsWatch as string[], "facilities");
-  const hasCheckInOverrideAccess = isAdminWatch || holdsAny(permissionsWatch as string[], "accommodation");
 
   const mutation = useMutation({
     mutationFn: async (values: UserFormValues) => {
@@ -733,15 +677,10 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
               </FormItem>
             )} />
             {!isAdminWatch && (
-              <FormField control={form.control} name="permissions" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Module access</FormLabel>
-                  <FormDescription>Tick a menu name for the whole menu, or only the functions this user needs. They see nothing else.</FormDescription>
-                  <div className="space-y-3 pt-1">
-                    {MODULE_CATEGORY_GROUPS.map((group) => <MenuRights key={group.label} group={group} value={field.value as string[]} onChange={field.onChange} />)}
-                  </div>
-                </FormItem>
-              )} />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
+                <p className="text-muted-foreground">Roles and permissions are given on User access.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => { setOpen(false); window.location.hash = "/access/people"; }} data-testid="button-open-user-access">User access</Button>
+              </div>
             )}
             <FormField control={form.control} name="staffId" render={({ field }) => (
               <FormItem>
@@ -764,125 +703,8 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
                 <FormMessage />
               </FormItem>
             )} />
-            {hasMovieRoomAccess && (
-              <FormField control={form.control} name="canEditMovieBookings" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can edit movie room bookings</FormLabel>
-                    <FormDescription>Allows editing or cancelling a seat booking that's already been entered. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-edit-movie-bookings" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasListsAccess && (
-              <FormField control={form.control} name="canManageTablesList" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can manage Tables list</FormLabel>
-                    <FormDescription>Allows adding, editing, and removing bar/restaurant table numbers. Without this, the Lists page is view-only for tables.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-manage-tables-list" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasListsAccess && (
-              <FormField control={form.control} name="canManageMenuItemsList" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can manage Menu Items list</FormLabel>
-                    <FormDescription>Allows adding, editing, and removing bar/restaurant menu items. Without this, the Lists page is view-only for menu items.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-manage-menu-items-list" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasMaintenanceAccess && (
-              <FormField control={form.control} name="canCloseMaintenanceIssues" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can close maintenance issues</FormLabel>
-                    <FormDescription>Allows marking a resolved issue as closed. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-close-maintenance-issues" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {!isAdminWatch && (hasInventoryAccess || hasPurchasingAccess || hasInternalRequisitionsAccess || holdsAny(permissionsWatch as string[], "shop")) && (
+            {!isAdminWatch && (
               <FormField control={form.control} name="storeAccess" render={({ field }) => <StoreRights stores={stores} value={field.value} onChange={field.onChange} />} />
-            )}
-            {(hasInventoryAccess || hasPurchasingAccess || hasInternalRequisitionsAccess) && (
-              <FormField control={form.control} name="canAdjustInventory" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can adjust inventory &amp; cancel documents</FormLabel>
-                    <FormDescription>Allows manual stock adjustments and cancelling Purchase Requisitions, Purchase Orders, and Internal Requisitions. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-adjust-inventory" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasBookingOverrideAccess && (
-              <FormField control={form.control} name="canConfirmBookingWithoutPayment" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can confirm bookings without payment</FormLabel>
-                    <FormDescription>Director's-discretion override: allows confirming an accommodation or conference room booking before any payment is received. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-confirm-booking-without-payment" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasCheckInOverrideAccess && (
-              <FormField control={form.control} name="canCheckInWithoutId" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can check in without ID</FormLabel>
-                    <FormDescription>Director's-discretion override: allows checking in an accommodation guest before any guest ID document has been recorded. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-check-in-without-id" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasBudgetingAccess && (
-              <FormField control={form.control} name="canEditBudget" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can edit budgets</FormLabel>
-                    <FormDescription>Allows creating, changing and deleting budget drafts. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-edit-budget" />
-                  </FormControl>
-                </FormItem>
-              )} />
-            )}
-            {hasBudgetingAccess && (
-              <FormField control={form.control} name="canApproveBudget" render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <FormLabel className="mb-0">Can approve budgets</FormLabel>
-                    <FormDescription>Allows approving a budget, which locks it and sets the income targets. Admins always have this right.</FormDescription>
-                  </div>
-                  <FormControl>
-                    <Switch checked={isAdminWatch || field.value} disabled={isAdminWatch} onCheckedChange={field.onChange} data-testid="switch-user-can-approve-budget" />
-                  </FormControl>
-                </FormItem>
-              )} />
             )}
             <FormField control={form.control} name="canAccessLive" render={({ field }) => (
               <FormItem className="flex items-center justify-between rounded-md border border-border p-3">
@@ -942,7 +764,7 @@ function UsersTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground max-w-2xl">
-          Create an account for each employee who needs to sign in — using their @thechekata.com email address as the username — and tick exactly which modules they can access. Administrators always have full access.
+          Create an account for each employee, using their @thechekata.com email address. Then give their roles and permissions on User access.
         </p>
         <ListSearch list={list} label="Search users" className="sm:ml-auto sm:mr-0" />
         <UserFormDialog trigger={<Button size="sm" data-testid="button-new-user"><Plus className="h-4 w-4 mr-1" /> Add user</Button>} />
@@ -967,18 +789,17 @@ function UsersTab() {
               <TableBody>
                 {nothingFound(list)}
                 {list.matches.map((u) => {
-                  const perms: ModuleKey[] = u.isAdmin ? MODULE_KEYS : JSON.parse(u.permissions || "[]");
                   return (
                     <TableRow key={u.id} data-testid={`row-user-${u.id}`}>
                       <TableCell className="font-medium">{u.fullName}{u.id === currentUser?.id && <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>}</TableCell>
                       <TableCell>{u.username}</TableCell>
                       <TableCell>
                         {u.isAdmin ? (
-                          <Badge className="gap-1"><ShieldCheck className="h-3 w-3" /> All modules</Badge>
-                        ) : perms.length === 0 ? (
-                          <span className="text-muted-foreground">No access granted</span>
+                          <Badge className="gap-1"><ShieldCheck className="h-3 w-3" /> Administrator</Badge>
+                        ) : u.roles?.length ? (
+                          <div className="flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={r} variant="outline" className="font-mono">{r}</Badge>)}</div>
                         ) : (
-                          <div className="flex flex-wrap gap-1">{perms.map((p) => <Badge key={p} variant="outline">{MODULE_LABELS[p] ?? `${MODULE_LABELS[(p as string).split(":")[0] as ModuleKey]}: ${functionTitle(p)}`}</Badge>)}</div>
+                          <span className="text-muted-foreground">{u.codes?.length ? "Own permissions" : "No access yet"}</span>
                         )}
                       </TableCell>
                       <TableCell><Badge variant={u.active ? "secondary" : "outline"}>{u.active ? "Active" : "Inactive"}</Badge></TableCell>

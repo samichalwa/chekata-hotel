@@ -9,8 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatKES } from "@/lib/format";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
-import { useDirectorSummary, hasAnyApprovalModule, type DirectorAlert } from "@/lib/director";
+import { useCurrentUser, mayOpen } from "@/hooks/use-auth";
+import { useDirectorSummary, type DirectorAlert } from "@/lib/director";
 import type { ModuleKey } from "@shared/schema";
 import { DailyCloseActions } from "@/components/daily-close-actions";
 
@@ -66,7 +66,7 @@ function Row({ label, value, href, muted, testId }: { label: React.ReactNode; va
   return href ? <Link href={href}>{inner}</Link> : inner;
 }
 
-interface QuickAction { label: string; href: string; icon: typeof Info; module?: ModuleKey; count?: number; show?: boolean }
+interface QuickAction { label: string; href: string; icon: typeof Info; count?: number; }
 
 export function OwnerToday() {
   const { data: user } = useCurrentUser();
@@ -91,17 +91,17 @@ export function OwnerToday() {
   }
 
   const actions: QuickAction[] = [
-    { label: "Approvals", href: "/approvals", icon: CheckSquare, count: s.approvals.total, show: hasAnyApprovalModule(user) },
-    { label: "Bookings", href: "/bookings", icon: BedDouble, show: (["accommodation", "facilities", "movie-room"] as const).some((m) => canAccess(user, m)) },
-    { label: "Events", href: "/facilities", icon: PartyPopper, module: "facilities" },
-    { label: "Movie Room", href: "/movie-room", icon: Film, module: "movie-room" },
-    { label: "Water", href: "/water-sales", icon: Droplets, module: "water-sales" },
-    { label: "Accounting", href: "/finance-daily", icon: Landmark, module: "finance-daily" },
-    { label: "Finance & reports", href: "/finance", icon: Landmark, module: "finance" },
-    { label: "Expenses", href: "/expenses", icon: Receipt, module: "expenses" },
-    { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports" },
+    { label: "Approvals", href: "/approvals", icon: CheckSquare, count: s.approvals.total },
+    { label: "Bookings", href: "/bookings", icon: BedDouble },
+    { label: "Events", href: "/facilities", icon: PartyPopper },
+    { label: "Movie Room", href: "/movie-room", icon: Film },
+    { label: "Water", href: "/water-sales", icon: Droplets },
+    { label: "Accounting", href: "/finance-daily", icon: Landmark },
+    { label: "Finance & reports", href: "/finance", icon: Landmark },
+    { label: "Expenses", href: "/expenses", icon: Receipt },
+    { label: "Reports", href: "/reports", icon: FileBarChart },
   ];
-  const visibleActions = actions.filter((a) => (a.show ?? true) && (!a.module || canAccess(user, a.module)));
+  const visibleActions = actions.filter((a) => mayOpen(user, a.href));
 
   const streams = [...s.income.streams].sort((a, b) => b.today - a.today || b.mtd - a.mtd);
   const maxToday = Math.max(1, ...streams.map((x) => x.today));

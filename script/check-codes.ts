@@ -18,7 +18,7 @@ export function checkCodes() {
     ...Object.values(MODULE_FUNCTIONS).flatMap((fns) => fns!.map((f) => f.url)),
   ];
   for (const p of Array.from(new Set(pages))) if (!own.has(p)) bad.push(`Page without a code: ${p}`);
-  for (const m of Array.from(read("client/src/App.tsx").matchAll(/<Route path="([^":]+?)\/?(?::[^"]*)?"/g))) if (!screenAt(m[1])) bad.push(`Route without a code: ${m[1]}`);
+  for (const m of Array.from(read("client/src/App.tsx").matchAll(/<Route path="([^":]+?)\/?(?::[^"]*)?"/g))) if (!screenAt(m[1]) && !SCREEN_CODES.some((c) => c.url?.startsWith(`${m[1]}/`))) bad.push(`Route without a code: ${m[1]}`);
   if (bad.length) throw new Error(`Access codes (shared/access-codes.ts):\n${bad.join("\n")}`);
   console.log(`access codes: ${SCREEN_CODES.length} screens, ${ACTION_CODES.length} actions`);
 }

@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import type { MenuItem, TableRow as TableEntity } from "@shared/schema";
 import { PayQrButton, TableQrButton, CounterQrButtons } from "@/components/pay-qr";
 
@@ -371,8 +371,8 @@ function MenuItemsTab({ canManage }: { canManage: boolean }) {
 export default function Lists() {
   const [pageTab, setPageTab] = usePageTab("/lists", "tables");
   const { data: currentUser } = useCurrentUser();
-  const canManageTables = Boolean(currentUser?.isAdmin || currentUser?.canManageTablesList);
-  const canManageMenuItems = Boolean(currentUser?.isAdmin || currentUser?.canManageMenuItemsList);
+  const canManageTables = may(currentUser, "DEF010");
+  const canManageMenuItems = may(currentUser, "DEF012");
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">

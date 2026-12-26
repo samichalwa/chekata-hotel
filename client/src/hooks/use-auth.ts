@@ -1,7 +1,9 @@
-import { grantedFunctions } from "@shared/functions";
+import { SCREEN_CODES, screenAt } from "@shared/access-codes";
+import { areasOf } from "@shared/access-grants";
+import { codesNeeded, holdsCodes } from "@shared/access-map";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getQueryFn, apiRequest, queryClient, setSessionToken } from "@/lib/queryClient";
-import type { SafeUser, ModuleKey } from "@shared/schema";
+import type { SafeUser } from "@shared/schema";
 
 // Which database a session is currently talking to (Phase 6: Test/Live split).
 // Every authenticated response (/api/auth/login, /api/auth/me) carries this so
@@ -84,25 +86,32 @@ export function useLogout() {
   });
 }
 
-export function canAccess(user: SafeUser | null | undefined, moduleKey: ModuleKey): boolean {
+/** Does this person hold the permission code? With several, any one of them is enough. */
+export const may = (user: SafeUser | null | undefined, ...codes: string[]): boolean => !!user && (!!user.isAdmin || codes.some((c) => user.codes?.includes(c)));
+
+/** Would the server answer this address for them? Asked before loading figures that a page shows only to some. */
+export function mayRead(user: SafeUser | null | undefined, path: string): boolean {
   if (!user) return false;
-  if (user.isAdmin) return true;
-  try {
-    const perms = JSON.parse(user.permissions) as string[];
-    return perms.includes(moduleKey);
-  } catch {
-    return false;
-  }
+  const codes = new Set(user.codes ?? []);
+  return !!user.isAdmin || holdsCodes({ codes, areas: areasOf(codes) }, codesNeeded({ method: "GET", path }));
 }
 
-export function permissionsOf(user: SafeUser | null | undefined): string[] {
-  try { const p = JSON.parse(user?.permissions || "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
-}
+/** The account settings belong to the main "admin" account alone. */
+const ownerOnly = (url: string) => /^\/settings(\/|$)/.test(url);
+export const mayOpen = (user: SafeUser | null | undefined, location: string): boolean => {
+  const screen = screenAt(location);
+  return !!screen && may(user, screen.code) && (!ownerOnly(location) || user?.username === "admin");
+};
 
-/** The tabs of a page someone may open: null = all of them, [] = none. `/tenants/payments` counts as its own page. */
-export function pageLimit(user: SafeUser | null | undefined, moduleKey: ModuleKey, location: string): { open: boolean; tabs: string[] | null } {
-  if (canAccess(user, moduleKey)) return { open: true, tabs: null };
-  const base = (u: string) => u.split("/")[1];
-  const mine = grantedFunctions(permissionsOf(user)).filter((f) => f.module === moduleKey && (moduleKey === "tenants" ? f.url === location : base(f.url) === base(location)));
-  return { open: mine.length > 0, tabs: mine.flatMap((f) => f.tabs ?? []) };
+/** The tabs at a page's own address; every other tab is the last part of its address. */
+const FIRST_TABS: Record<string, string[]> = {
+  "/accommodation": ["bookings"], "/housekeeping": ["rooms"], "/bar-restaurant": ["open", "closed"], "/lists": ["tables"], "/guest-reviews": ["reviews"], "/inspections": ["new"], "/shop": ["till"],
+  "/wifi": ["sessions"], "/internal-requisitions": ["requisitions"], "/purchasing": ["requisitions"], "/inventory": ["balances"], "/finance-daily": ["receipts"], "/documents": ["invoices"], "/finance": ["accounts"],
+  "/leave": ["requests"], "/water-sales": ["history"], "/maintenance": ["issues"], "/reports": ["overview"], "/system-admin": ["approval"], "/assets": ["register"], "/online-bookings": ["verify", "history"],
+};
+/** The tabs of the page at this address that a person may open; null when they hold all of them. */
+export function allowedTabs(user: SafeUser | null | undefined, location: string): string[] | null {
+  const base = "/" + location.split("/")[1];
+  const screens = SCREEN_CODES.filter((s) => s.url === base || s.url?.startsWith(`${base}/`)), mine = screens.filter((s) => may(user, s.code));
+  return mine.length === screens.length ? null : mine.flatMap((s) => (s.url === base ? FIRST_TABS[base] ?? [] : [s.url!.slice(base.length + 1)]));
 }

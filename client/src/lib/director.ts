@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { ModuleKey } from "@shared/schema";
-import { canAccess } from "@/hooks/use-auth";
 
 // Shape of GET /api/director/summary (server/director.ts). Every section is
 // filtered server-side by the signed-in user's module permissions, so a
@@ -102,14 +101,6 @@ export function useDismissedAlerts() {
     dismiss: (a: DirectorAlert) => save(Array.from(new Set([...sigs, alertSig(a)]))),
     dismissAll: (list: DirectorAlert[]) => save(Array.from(new Set([...sigs, ...list.map(alertSig)]))),
   };
-}
-
-// Modules that carry an approval workflow. Used only to decide whether to show
-// the Approvals shortcut — it is NOT a permission of its own.
-export const APPROVAL_MODULES: ModuleKey[] = ["purchasing", "internal-requisitions", "hr", "leave", "payroll", "finance-daily"];
-
-export function hasAnyApprovalModule(user: Parameters<typeof canAccess>[0]): boolean {
-  return APPROVAL_MODULES.some((k) => canAccess(user, k));
 }
 
 export function relativeTime(ms: number): string {

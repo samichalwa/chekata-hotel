@@ -53,6 +53,8 @@ export function readToday(app: Express): Today {
       const byAddress = method === "GET" ? null : tableKeyForWrite(r.path.slice(4));
       if (byAddress && !guards.some((g) => g.tableKey === byAddress)) guards.push({ tableKey: byAddress });
       if (INSIDE.has(key)) guards.push({ admin: true });
+      // Roles and permissions came with the codes: no old right ever covered them, so nobody is given them from the old rights.
+      if (/^access\//.test(r.path.slice(5))) guards.push({ admin: true });
       out.set(key, guards);
     }
   }
@@ -132,7 +134,8 @@ export function registerAccess(app: Express) {
     const a: Asked = { method: req.method === "HEAD" ? "GET" : req.method, path: req.path.slice(1), query: req.query as any, body: req.body && typeof req.body === "object" ? { ...req.body } : undefined };
     (async () => {
       let user = (req as any).user;
-      if (!user.isAdmin && !user.accessCopiedAt) { // first request after the change, or after Live was copied to Test
+      // First request after the change, or after Live was copied to Test; also before anyone sees or changes access.
+      if (user.isAdmin ? /^(access|users)(\/|$)/.test(a.path) && (await storage.listStoredUsers()).some((u) => !u.isAdmin && !u.accessCopiedAt) : !user.accessCopiedAt) {
         today ??= readToday(app);
         await copyRights(today);
         user = (req as any).user = await storage.getUser(user.id);

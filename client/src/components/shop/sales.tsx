@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { canAccess, permissionsOf, useCurrentUser } from "@/hooks/use-auth";
+import { may, useCurrentUser } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { errText, kes, plural, refreshShop, send, when, type TillSetup } from "@/lib/shop";
 import { SHOP_METHOD_LABEL, type ShopOrder } from "@shared/shop";
@@ -20,7 +20,7 @@ const today = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 1
 export function Sales() {
   const { toast } = useToast();
   const { data: user } = useCurrentUser();
-  const canVoid = canAccess(user, "shop") || permissionsOf(user).includes("shop:voids");
+  const canVoid = may(user, "HSH002");
   const [from, setFrom] = useState(today), [to, setTo] = useState(today), [q, setQ] = useState("");
   const wrong = !!from && !!to && from > to;
   const { data: rows = [], isLoading, error } = useQuery<ShopOrder[]>({ queryKey: [`/api/shop/sales?${new URLSearchParams({ from, to, q })}`], enabled: !wrong });

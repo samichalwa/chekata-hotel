@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES, formatDate, todayISO, titleCase } from "@/lib/format";
 import { buildWhatsAppLink, buildDocumentPdfUrl, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
@@ -607,7 +607,7 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
 export default function MovieRoom() {
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const canEdit = Boolean(currentUser?.isAdmin || currentUser?.canEditMovieBookings);
+  const canEdit = may(currentUser, "EVT010");
 
   const { data: shows = [], isLoading: showsLoading } = useQuery<MovieShow[]>({ queryKey: ["/api/movie-shows"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<MovieSeatBooking[]>({ queryKey: ["/api/movie-seat-bookings"] });

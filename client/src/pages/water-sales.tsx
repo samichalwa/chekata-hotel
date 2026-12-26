@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES, todayISO } from "@/lib/format";
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { WATER_SALE_TYPES } from "@shared/schema";
@@ -396,7 +396,7 @@ export default function WaterSales() {
   const [pageTab, setPageTab] = usePageTab("/water-sales", "history");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const isAdmin = Boolean(currentUser?.isAdmin);
+  const canCancel = may(currentUser, "WAT003");
 
   const { data: sales = [], isLoading } = useQuery<WaterSale[]>({ queryKey: ["/api/water-sales"] });
   const { data: bucketPrices = [] } = useQuery<WaterBucketPrice[]>({ queryKey: ["/api/water-sales/bucket-prices"] });
@@ -531,7 +531,7 @@ export default function WaterSales() {
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
                             <BucketPriceFormDialog price={b} trigger={<Button size="icon" variant="ghost" data-testid={`button-edit-bucket-${b.id}`}><Pencil className="h-4 w-4" /></Button>} />
-                            {isAdmin && (
+                            {canCancel && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild><Button size="icon" variant="ghost" data-testid={`button-delete-bucket-${b.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>
                                 <AlertDialogContent>

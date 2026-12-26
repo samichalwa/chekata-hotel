@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES, todayISO } from "@/lib/format";
 import { monthLabel } from "@shared/water-billing";
 import { photoToJpeg, defaultReadDate, CheckList, type Check } from "@/components/metered-water";
@@ -75,7 +75,7 @@ export default function MeterReadingsPage() {
         <TabsContent value="electricity" className="mt-4"><ReaderSheet kind="electricity" settings={settings} /></TabsContent>
         <TabsContent value="payments" className="mt-4"><PaymentsSheet /></TabsContent>
       </Tabs>
-      {!!user?.isAdmin && !!settings && <BillingSettingsCard settings={settings} />}
+      {may(user, "SYS019") && !!settings && <BillingSettingsCard settings={settings} />}
     </div>
   );
 }

@@ -12,9 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, mayRead } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
-import { hasAnyApprovalModule, SUMMARY_KEY, relativeTime } from "@/lib/director";
+import { SUMMARY_KEY, relativeTime } from "@/lib/director";
 import { ApprovePrDialog, changeNote } from "@/pages/purchasing";
 import { poHeld, typeText } from "@shared/orders";
 import type { Supplier, ChartOfAccount } from "@shared/schema";
@@ -73,13 +73,13 @@ const CATEGORY_ORDER = ["Purchasing", "Internal Requisitions", "Temporary Labour
 function usePending() {
   const { data: user } = useCurrentUser();
   const can = {
-    purchasing: canAccess(user, "purchasing"),
-    ir: canAccess(user, "internal-requisitions"),
-    hr: canAccess(user, "hr"),
-    leave: canAccess(user, "leave"),
-    staff: canAccess(user, "staff"),
-    payroll: canAccess(user, "payroll"),
-    finance: canAccess(user, "finance-daily"),
+    purchasing: mayRead(user, "/api/purchasing/requisitions"),
+    ir: mayRead(user, "/api/internal-requisitions"),
+    hr: mayRead(user, "/api/temporary-labor-requisitions"),
+    leave: mayRead(user, "/api/leave-requests"),
+    staff: mayRead(user, "/api/staff"),
+    payroll: mayRead(user, "/api/payroll/runs"),
+    finance: mayRead(user, "/api/finance/supplier-bills"),
   };
   const pr = useQuery<any[]>({ queryKey: ["/api/purchasing/requisitions"], enabled: can.purchasing });
   const po = useQuery<any[]>({ queryKey: ["/api/purchasing/orders"], enabled: can.purchasing });
@@ -346,14 +346,6 @@ export default function ApprovalsPage() {
   }, [items]);
   const shown = filter === "All" ? items : items.filter((i) => i.category === filter);
 
-  if (!hasAnyApprovalModule(user)) {
-    return (
-   <div className="p-4 sm:p-6 w-full">
-        <PageHeader title="Approvals" />
-        <Card className="p-6 text-sm text-muted-foreground">None of your modules have an approval workflow.</Card>
-      </div>
-    );
-  }
 
   return (
   <div className="p-4 sm:p-6 space-y-4 w-full">

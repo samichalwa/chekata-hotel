@@ -25,7 +25,7 @@ import { ItemCardDialog } from "@/components/inventory/item-card";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { money } from "@/components/inventory/card-parts";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { parseStoreAccess } from "@shared/store-access";
 import type { Store, InventoryItem, StockLedgerEntry, DefinitionListItem } from "@shared/schema";
 import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
@@ -45,7 +45,7 @@ function extractErrorMessage(raw: string): string {
 }
 
 // ================= Stores =================
-function StoresTab({ canAdjust }: { canAdjust: boolean }) {
+function StoresTab({ canDelete }: { canDelete: boolean }) {
   const addStores = parseStoreAccess(useCurrentUser().data) === null;
   const { toast } = useToast();
   const { data: stores = [], isLoading } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
@@ -93,7 +93,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="outline" onClick={() => setCardId(s.id)} data-testid={`button-open-store-${s.id}`}>Card</Button>
                       <StoreFormDialog store={s} types={types} centres={centres} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-store-${s.id}`}><Pencil className="h-4 w-4" /></Button>} />
-                      {canAdjust ? (
+                      {canDelete ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-store-${s.id}`}><Trash2 className="h-4 w-4" /></Button>
@@ -125,7 +125,7 @@ function StoresTab({ canAdjust }: { canAdjust: boolean }) {
 
 // ================= Items =================
 
-function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
+function ItemsTab({ canDelete }: { canDelete: boolean }) {
   const { toast } = useToast();
   const { data: items = [], isLoading } = useQuery<(InventoryItem & { otherCodes?: string[] })[]>({ queryKey: ["/api/inventory/items"] });
   const { data: categories = [] } = useQuery<DefinitionListItem[]>({ queryKey: ["/api/definitions/inventory_category/items"] });
@@ -187,7 +187,7 @@ function ItemsTab({ canAdjust }: { canAdjust: boolean }) {
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="outline" onClick={() => setCardId(it.id)} data-testid={`button-open-card-${it.id}`}>Card</Button>
                       <ItemFormDialog itemId={it.id} categories={categories} units={units} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-item-${it.id}`}><Pencil className="h-4 w-4" /></Button>} />
-                      {canAdjust ? (
+                      {canDelete ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-item-${it.id}`}><Trash2 className="h-4 w-4" /></Button>
@@ -450,7 +450,6 @@ function StockAdjustmentTab({ canAdjust }: { canAdjust: boolean }) {
 export default function Inventory() {
   const [pageTab, setPageTab] = usePageTab("/inventory", "balances");
   const { data: currentUser } = useCurrentUser();
-  const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"] });
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
   const { data: balances = [] } = useQuery<StockBalance[]>({ queryKey: ["/api/inventory/stock-balances"] });
@@ -481,11 +480,11 @@ export default function Inventory() {
           <TabsTrigger value="adjustment" data-testid="tab-stock-adjustment">Stock Adjustment</TabsTrigger>
         </TabsList>
         <TabsContent value="balances" className="mt-4"><StockBalancesTab /></TabsContent>
-        <TabsContent value="items" className="mt-4"><ItemsTab canAdjust={canAdjust} /></TabsContent>
-        <TabsContent value="stores" className="mt-4"><StoresTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="items" className="mt-4"><ItemsTab canDelete={may(currentUser, "INV010")} /></TabsContent>
+        <TabsContent value="stores" className="mt-4"><StoresTab canDelete={may(currentUser, "INV011")} /></TabsContent>
         <TabsContent value="ledger" className="mt-4"><StockLedgerTab /></TabsContent>
         <TabsContent value="stock-take" className="mt-4"><StockTakeTab /></TabsContent>
-        <TabsContent value="adjustment" className="mt-4"><StockAdjustmentTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="adjustment" className="mt-4"><StockAdjustmentTab canAdjust={may(currentUser, "INV009")} /></TabsContent>
       </Tabs>
     </div>
   );

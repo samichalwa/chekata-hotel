@@ -15,7 +15,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import type { MenuDish } from "@shared/schema";
 
@@ -183,7 +183,7 @@ function DishDialog({ dish, dishes, onClose }: { dish: MenuDish | null; dishes: 
 export function MenuBuilder() {
   const { toast } = useToast();
   const { data: me } = useCurrentUser();
-  const canManage = Boolean(me?.isAdmin || (me as any)?.canManageMenuItemsList);
+  const canManage = may(me, "DEF012", "FNB014");
   const { data: dishes = [], isLoading } = useMenuDishes();
   const [editing, setEditing] = useState<MenuDish | null | "new">(null);
   const [deleting, setDeleting] = useState<MenuDish | null>(null);

@@ -19,7 +19,7 @@ import { RecordPaymentButton } from "@/components/record-payment-button";
 import { PaymentSmsPaste, bankFromSmsAccount } from "@/components/payment-sms-paste";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES, todayISO, titleCase } from "@/lib/format";
 import { buildWhatsAppLink, buildDocumentPdfUrl } from "@/lib/whatsapp";
 import { calcWaterCharge, calcWaterChargeStep, consumptionOf, validateTariff, monthLabel, type WaterBand } from "@shared/water-billing";
@@ -794,7 +794,7 @@ function TariffsTab() {
 function PhotoReadingCard({ settings }: { settings: any }) {
   const { toast } = useToast();
   const { data: me } = useCurrentUser();
-  const isAdmin = !!(me as any)?.isAdmin;
+  const canSet = may(me, "SYS019");
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");
@@ -810,7 +810,7 @@ function PhotoReadingCard({ settings }: { settings: any }) {
       <div className="flex flex-wrap items-center gap-2"><div className="text-sm font-medium">Photo reading (optional)</div>
         <Badge variant={settings.visionReady ? "secondary" : "outline"} data-testid="badge-vision-status">{settings.visionReady ? `On · ${settings.visionProvider === "gemini" ? "Google Gemini" : "OpenAI"} · key ${settings.visionKeyHint}` : "Off"}</Badge></div>
       <p className="text-xs text-muted-foreground">Lets staff photograph a meter: an AI reader picks out the meter number and reading, the meter number is matched to the registered customer, and staff confirm before saving. Typing readings always works without it. Each photo costs well under KES 1 on the provider's account.</p>
-      {!isAdmin ? <p className="text-xs text-muted-foreground">Only an admin can turn this on or change the key.</p> : (
+      {!canSet ? <p className="text-xs text-muted-foreground">You can see this but not change it.</p> : (
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5"><Label>Provider</Label>
             <Select value={provider || "none"} onValueChange={(v) => setProvider(v === "none" ? "" : v)}>
@@ -1033,14 +1033,14 @@ function DepositAccountsCard() {
     <Card className="p-4 flex flex-wrap items-end gap-4" data-testid="card-deposit-accounts">
       <div className="w-full"><div className="text-sm font-medium">Deposits</div><p className="text-xs text-muted-foreground">Where customer meter deposits post in Finance. Deposits are held for the customer, so they go to a liability account, not income.</p></div>
       <div className="space-y-1.5 min-w-[16rem]"><Label>Deposits held account (liability)</Label>
-        <Select disabled={!me?.isAdmin} value={data.depositAccountId ? String(data.depositAccountId) : ""} onValueChange={(v) => save.mutate({ depositAccountId: Number(v) })}>
+        <Select disabled={!may(me, "SYS019")} value={data.depositAccountId ? String(data.depositAccountId) : ""} onValueChange={(v) => save.mutate({ depositAccountId: Number(v) })}>
           <SelectTrigger data-testid="select-deposit-liability"><SelectValue placeholder="Choose account" /></SelectTrigger>
           <SelectContent>{data.liabilities.map((a: any) => <SelectItem key={a.id} value={String(a.id)}>{a.code} · {a.name}</SelectItem>)}</SelectContent></Select></div>
       <div className="space-y-1.5 min-w-[14rem]"><Label>Usually paid into</Label>
-        <Select disabled={!me?.isAdmin} value={data.depositBankAccountId ? String(data.depositBankAccountId) : ""} onValueChange={(v) => save.mutate({ depositBankAccountId: Number(v) })}>
+        <Select disabled={!may(me, "SYS019")} value={data.depositBankAccountId ? String(data.depositBankAccountId) : ""} onValueChange={(v) => save.mutate({ depositBankAccountId: Number(v) })}>
           <SelectTrigger data-testid="select-deposit-default-bank"><SelectValue placeholder="Choose bank / cash account" /></SelectTrigger>
           <SelectContent>{data.banks.map((b: any) => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}</SelectContent></Select></div>
-      {!me?.isAdmin && <p className="text-xs text-muted-foreground w-full">Only an admin can change these.</p>}
+      {!may(me, "SYS019") && <p className="text-xs text-muted-foreground w-full">You can see these but not change them.</p>}
       {data.liabilities.length === 0 && <p className="text-xs text-destructive w-full">No liability accounts yet. Add one in Finance &amp; Accounting → Chart of Accounts (e.g. 2150 Deposits).</p>}
     </Card>
   );

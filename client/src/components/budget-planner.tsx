@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { errText } from "@/lib/api-error";
 import { formatKES } from "@/lib/format";
@@ -37,7 +37,7 @@ const refresh = () => queryClient.invalidateQueries({ predicate: (q) => /^\/api\
 
 export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
   const { data: me } = useCurrentUser(), { toast } = useToast();
-  const canEdit = !!me?.isAdmin || !!me?.canEditBudget, canApprove = !!me?.isAdmin || !!me?.canApproveBudget;
+  const canEdit = may(me, "FIN034"), canApprove = may(me, "FIN035");
   const [tab, setTab] = usePageTab("/budgeting", "budget");
   const { data: plans, isLoading, error } = useQuery<BudgetPlanSummary[]>({ queryKey: ["/api/budget-plans"], refetchOnMount: "always" });
   const [chosen, setChosen] = useState<number | null>(lastOpened);

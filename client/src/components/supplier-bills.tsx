@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { errText } from "@/lib/api-error";
 import { formatDate } from "@/lib/format";
@@ -77,7 +77,7 @@ export function SupplierBillsTab() {
       <div className="flex flex-wrap items-center gap-2">
         {([["bills", "Bills"], ["owed", "Owed by supplier"], ["unbilled", "Received, not billed"], ["credits", "Credit notes"]] as const).map(([k, l]) => <Button key={k} size="sm" variant={screen === k ? "default" : "outline"} aria-pressed={screen === k} onClick={() => setScreen(k)} data-testid={`button-screen-${k}`}>{l}</Button>)}
         <div className="flex gap-2 sm:ml-auto">
-          {!!user?.isAdmin && <Button size="sm" variant="outline" onClick={() => setSetup(true)} data-testid="button-bill-settings"><Settings className="mr-1 h-4 w-4" />Bill settings</Button>}
+          {may(user, "SYS019") && <Button size="sm" variant="outline" onClick={() => setSetup(true)} data-testid="button-bill-settings"><Settings className="mr-1 h-4 w-4" />Bill settings</Button>}
           <Button size="sm" onClick={() => setForm({})} data-testid="button-record-bill"><Plus className="mr-1 h-4 w-4" />Record bill</Button>
         </div>
       </div>

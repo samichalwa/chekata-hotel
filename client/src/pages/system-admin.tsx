@@ -1,3 +1,4 @@
+import { deniedMessage } from "@shared/access-map";
 import { holdsAny } from "@shared/functions";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
@@ -22,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser, useSetupStatus } from "@/hooks/use-auth";
+import { useCurrentUser, useSetupStatus, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import {
   APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS,
@@ -538,7 +539,7 @@ function EnvironmentTab() {
 
   const { data: run } = useQuery<CopyRunProgress | { status: "none"; lastCopiedAt: number | null }>({
     queryKey: ["/api/settings/test-copy-status"],
-    enabled: !!currentUser?.isAdmin,
+    enabled: may(currentUser, "SYS022"),
     refetchInterval: (query) => (query.state.data && "status" in query.state.data && query.state.data.status === "running" ? 1500 : false),
   });
 
@@ -561,7 +562,7 @@ function EnvironmentTab() {
   const lastCopied = run ? (run.lastCopiedAt ? copyTime(run.lastCopiedAt) : "Never") : "…";
   const isLive = currentUser?.environment !== "test";
   const testDbConfigured = !!setupStatus?.testDbConfigured;
-  const canCopy = !!currentUser?.isAdmin && isLive && testDbConfigured;
+  const canCopy = may(currentUser, "SYS022") && isLive && testDbConfigured;
 
   return (
     <Card className="p-6 space-y-4">
@@ -576,15 +577,15 @@ function EnvironmentTab() {
         Test is a separate, isolated copy of the database used for training and trying out changes safely. Real emails, SMS, and WhatsApp
         messages are never sent from Test. Sign in to Test from the login page using the Live/Test switch (administrators only).
       </p>
-      {currentUser?.isAdmin && (
+      {may(currentUser, "SYS022") && (
         <p className="text-sm" data-testid="text-last-copied">
           Last copied from Live: <span className="font-medium">{lastCopied}</span>
         </p>
       )}
 
-      {!currentUser?.isAdmin ? (
+      {!may(currentUser, "SYS022") ? (
         <p className="text-sm text-muted-foreground" data-testid="text-copy-requires-admin">
-          Only administrators can copy Live data into Test.
+          {deniedMessage("SYS022")}
         </p>
       ) : !testDbConfigured ? (
         <p className="text-sm text-muted-foreground" data-testid="text-test-db-not-configured">

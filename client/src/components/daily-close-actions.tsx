@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Eye, FileDown, Send, Share2 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Button } from "@/components/ui/button";
+import { may } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, authedFetch } from "@/lib/queryClient";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
@@ -56,7 +57,7 @@ function saveBlob(blob: Blob, name: string) {
 export function DailyCloseActions({ user, date, showView = false }: { user: AuthedUser | null | undefined; date: string; showView?: boolean }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState<"share" | "pdf" | "wa" | "send" | null>(null);
-  const isAdmin = !!user?.isAdmin;
+  const canSend = may(user, "SYS020");
   const env = user?.environment ?? "live";
   const pdf = useDailyReportPdf(date, !showView);
   const shareable = typeof navigator !== "undefined" && canShareFiles();
@@ -153,7 +154,7 @@ export function DailyCloseActions({ user, date, showView = false }: { user: Auth
           </Button>
         </>
       )}
-      {isAdmin && (
+      {canSend && (
         <>
           <Button variant="outline" size="sm" onClick={shareWhatsApp} disabled={busy !== null} data-testid="button-daily-whatsapp">
             <SiWhatsapp className="h-4 w-4 mr-1.5 text-[#25D366]" />{busy === "wa" ? "Preparing…" : "WhatsApp"}

@@ -22,7 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
-import { useCurrentUser, canAccess, permissionsOf } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 
 export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean; holdUntil: number | null };
 const RES_LABEL: Record<string, string> = { confirmed: "Confirmed", seated: "Seated", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" };
@@ -192,7 +192,7 @@ export default function OnlineBookingsPage() {
   const [pageTab, setPageTab] = usePageTab("/online-bookings", "verify");
   const { toast } = useToast();
   const { data: user } = useCurrentUser();
-  const canTables = canAccess(user, "bar-restaurant") || permissionsOf(user).includes("bar-restaurant:reservations");
+  const canTables = may(user, "FNB011");
   const { data: rows = [], isLoading } = useQuery<Row[]>({ queryKey: ["/api/online-payments"], refetchInterval: 30000 });
   const [review, setReview] = useState<Row | null>(null);
   const pending = rows.filter((r) => r.status === "pending");

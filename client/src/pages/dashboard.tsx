@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { BedDouble, Wallet, TrendingUp, TrendingDown, PartyPopper, UtensilsCrossed, CalendarClock, Clapperboard } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { OwnerToday } from "@/components/owner-today";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, mayRead } from "@/hooks/use-auth";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
@@ -28,7 +28,7 @@ function lastOfMonthISO(): string {
 
 export default function Dashboard() {
   const { data: user } = useCurrentUser();
-  const canMovie = canAccess(user, "movie-room");
+  const canMovie = mayRead(user, "/api/movie-seat-bookings");
   const { data: rooms = [] } = useQuery<Room[]>({ queryKey: ["/api/rooms"] });
   const { data: bookings = [] } = useQuery<AccommodationBooking[]>({ queryKey: ["/api/accommodation-bookings"] });
   const { data: facilities = [] } = useQuery<Facility[]>({ queryKey: ["/api/facilities"] });
@@ -42,11 +42,11 @@ export default function Dashboard() {
   const fromDate = firstOfMonthISO();
   const toDate = lastOfMonthISO();
   const inRange = (d: string) => d >= fromDate && d <= toDate;
-  const { data: rent } = useQuery<{ amount: number; count: number }>({ queryKey: [`/api/reports/rent-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "tenants") || canAccess(user, "reports") });
+  const { data: rent } = useQuery<{ amount: number; count: number }>({ queryKey: [`/api/reports/rent-income?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/rent-income") });
   const rentRevenue = rent?.amount ?? 0;
-  const { data: waterWifi } = useQuery<{ water: number; wifi: number }>({ queryKey: [`/api/reports/water-wifi-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "water-sales") || canAccess(user, "wifi") || canAccess(user, "reports") });
+  const { data: waterWifi } = useQuery<{ water: number; wifi: number }>({ queryKey: [`/api/reports/water-wifi-income?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/water-wifi-income") });
   const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
-  const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`], enabled: canAccess(user, "shop") || canAccess(user, "reports") });
+  const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/shop-income") });
   const shopRevenue = hotelShop?.shop ?? 0;
 
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);

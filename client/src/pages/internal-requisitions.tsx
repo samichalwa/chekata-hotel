@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import type {
   Store, InventoryItem, ChartOfAccount,
   InternalRequisition, InternalRequisitionLine,
@@ -353,7 +353,7 @@ function IrLinesPreview({ ir, items }: { ir: Ir; items: InventoryItem[] }) {
   );
 }
 
-function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
+function InternalRequisitionsTab({ canCancel }: { canCancel: boolean }) {
   const { toast } = useToast();
   const { data: irs = [], isLoading } = useQuery<Ir[]>({ queryKey: ["/api/internal-requisitions"] });
   const { data: items = [] } = useQuery<InventoryItem[]>({ queryKey: ["/api/inventory/items"] });
@@ -487,7 +487,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
                           <Button size="sm" variant="outline" onClick={() => setSlipId(ir.slipId)} data-testid={`button-slip-ir-${ir.id}`}>Picking slip</Button>
                         )}
                         {(ir.status === "draft" || ir.status === "pending_review" || ir.status === "pending_approval" || ir.status === "approved") && (
-                          canAdjust ? (
+                          canCancel ? (
                             <ReasonDialog
                               title={`Cancel ${ir.irNumber}?`}
                               label="Reason for cancellation"
@@ -523,7 +523,7 @@ function InternalRequisitionsTab({ canAdjust }: { canAdjust: boolean }) {
 // ================= Page =================
 export default function InternalRequisitions() {
   const { data: currentUser } = useCurrentUser();
-  const canAdjust = Boolean(currentUser?.isAdmin || currentUser?.canAdjustInventory);
+  const canCancel = may(currentUser, "REQ006");
   const { data: irs = [] } = useQuery<Ir[]>({ queryKey: ["/api/internal-requisitions"] });
 
   const pendingCount = irs.filter((i) => i.status === "pending_approval").length;
@@ -548,7 +548,7 @@ export default function InternalRequisitions() {
           <TabsTrigger value="requisitions" data-testid="tab-internal-requisitions">Requisitions</TabsTrigger>
           <TabsTrigger value="picking" data-testid="tab-picking-slips">Picking Slips</TabsTrigger>
         </TabsList>
-        <TabsContent value="requisitions" className="mt-4 space-y-4"><SlipsBanner onShow={() => setTab("picking")} /><InternalRequisitionsTab canAdjust={canAdjust} /></TabsContent>
+        <TabsContent value="requisitions" className="mt-4 space-y-4"><SlipsBanner onShow={() => setTab("picking")} /><InternalRequisitionsTab canCancel={canCancel} /></TabsContent>
         <TabsContent value="picking" className="mt-4 space-y-4"><SlipsBanner /><SlipsTab /></TabsContent>
       </Tabs>
     </div>

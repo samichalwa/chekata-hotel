@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatKES, formatDate } from "@/lib/format";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, may, mayRead } from "@/hooks/use-auth";
 import { hotelTodayClient } from "@/lib/director";
 import { RecordPaymentButton, usePendingOnlinePayments } from "@/components/record-payment-button";
 
@@ -34,10 +34,10 @@ interface UnifiedBooking {
   pay?: { endpoint: string; ref?: string | null; summary: string; invalidate: string[][]; extraBody?: Record<string, unknown> };
 }
 
-const KIND_META: Record<Kind, { label: string; icon: typeof BedDouble; module: "accommodation" | "facilities" | "movie-room"; href: string }> = {
-  room: { label: "Rooms", icon: BedDouble, module: "accommodation", href: "/accommodation" },
-  event: { label: "Conference & events", icon: PartyPopper, module: "facilities", href: "/facilities" },
-  movie: { label: "Movie room", icon: Clapperboard, module: "movie-room", href: "/movie-room" },
+const KIND_META: Record<Kind, { label: string; icon: typeof BedDouble; href: string }> = {
+  room: { label: "Rooms", icon: BedDouble, href: "/accommodation" },
+  event: { label: "Conference & events", icon: PartyPopper, href: "/facilities" },
+  movie: { label: "Movie room", icon: Clapperboard, href: "/movie-room" },
 };
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
@@ -50,10 +50,10 @@ type Range = "upcoming" | "past" | "all";
 
 export default function AllBookingsPage() {
   const { data: user } = useCurrentUser();
-  const canRooms = canAccess(user, "accommodation");
-  const canEvents = canAccess(user, "facilities");
-  const canMovie = canAccess(user, "movie-room");
-  const canEditMovie = Boolean(user?.isAdmin || (user as any)?.canEditMovieBookings);
+  const canRooms = mayRead(user, "/api/accommodation-bookings");
+  const canEvents = mayRead(user, "/api/facility-bookings");
+  const canMovie = mayRead(user, "/api/movie-seat-bookings");
+  const canEditMovie = may(user, "EVT010");
   const pendingOnline = usePendingOnlinePayments(canRooms || canMovie);
 
   const rooms = useQuery<Room[]>({ queryKey: ["/api/rooms"], enabled: canRooms });
@@ -136,7 +136,7 @@ export default function AllBookingsPage() {
     .filter((b) => (kind === "all" || b.kind === kind) && inRange(b))
     .sort((a, b) => (range === "upcoming" ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) || b.createdAt - a.createdAt);
 
-  const kinds = (Object.keys(KIND_META) as Kind[]).filter((k) => canAccess(user, KIND_META[k].module));
+  const kinds = (Object.keys(KIND_META) as Kind[]).filter((k) => ({ room: canRooms, event: canEvents, movie: canMovie })[k]);
   const countFor = (k: Kind) => all.filter((b) => b.kind === k && inRange(b)).length;
   const dueTotal = visible.reduce((a, b) => a + b.due, 0);
 

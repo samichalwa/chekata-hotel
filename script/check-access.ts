@@ -16,6 +16,7 @@ import { schemaReady, storage } from "../server/storage";
 /** Agreed differences. Both only let someone read more on a screen they already have. */
 const AGREED = new Set([
   "GET purchasing/orders/:id/lines", // "Return to supplier" shares the Goods receipts screen, so it shows the ordered lines too
+  "POST access/request", // new: anyone signed in may ask for access
   "GET assets/maintenance-counts", "GET assets/:id/maintenance", // Job cards and Planned maintenance together are the whole Maintenance menu
 ]);
 
@@ -42,8 +43,9 @@ const AGREED = new Set([
   for (const r of rights) { cases.push([r, person([r]), []], [`${r} + ticks`, person([r], all), []]); for (const t of TICKS) cases.push([`${r} + ${t}`, person([r], { [t]: 1 }), []]); }
   for (const t of Object.keys(PERMISSION_TABLE_LABELS)) for (const r of [...rights, ...MODULE_KEYS.map((m) => `all but ${m}`)]) cases.push([`${r} without ${t}`, person(r.startsWith("all but ") ? MODULE_KEYS.filter((m) => m !== r.slice(8)) : [r], all), [t]]);
   for (let i = 0; i < rights.length; i++) for (let j = i + 1; j < rights.length; j++) cases.push([`${rights[i]} & ${rights[j]}`, person([rights[i], rights[j]], all), []]);
-  for (const u of await storage.listUsers()) cases.push([`user ${u.username}`, u as any, (await storage.listPermissionTableRulesForUser(u.id)).filter((r) => !r.canWrite).map((r) => r.tableKey)]);
+  for (const u of await storage.listStoredUsers()) cases.push([`user ${u.username}`, u as any, (await storage.listPermissionTableRulesForUser(u.id)).filter((r) => !r.canWrite).map((r) => r.tableKey)]);
 
+  for (const c of Array.from(codesFromToday(person([]), new Set(), today).codes)) add(`Given to someone with no rights: ${c}`, "");
   let n = 0, agreed = 0;
   for (const [who, p, tables] of cases) {
     const blocked = new Set(tables), held = codesFromToday(p, blocked, today);

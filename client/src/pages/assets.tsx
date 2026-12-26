@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser, canAccess } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { ReportIssueDialog, invalidateMaintenanceLinks, type AssetOption } from "@/pages/maintenance";
 import { MAINTENANCE_CATEGORY_LABELS } from "@shared/schema";
 import type { MaintenanceIssue } from "@shared/schema";
@@ -441,7 +441,7 @@ const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "num
 function AssetMaintenanceDialog({ asset, counts }: { asset: Asset; counts?: { total: number; open: number } }) {
   const { toast } = useToast();
   const { data: user } = useCurrentUser();
-  const canMaintain = canAccess(user, "maintenance");
+  const canMaintain = may(user, "MNT002");
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState("");
   const key = `/api/assets/${asset.id}/maintenance`;
@@ -506,7 +506,7 @@ export default function Assets() {
   const [pageTab, setPageTab] = usePageTab("/assets", "register");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const isAdmin = Boolean(currentUser?.isAdmin);
+  const canDelete = may(currentUser, "AST005");
 
   const { data: assets = [], isLoading } = useQuery<Asset[]>({ queryKey: ["/api/assets"] });
   const { data: categories = [] } = useQuery<AssetCategory[]>({ queryKey: ["/api/asset-categories"] });
@@ -592,7 +592,7 @@ export default function Assets() {
                             {a.status !== "disposed" && (
                               <DisposeAssetDialog asset={a} trigger={<Button size="icon" variant="ghost" data-testid={`button-dispose-asset-${a.id}`}><PackageX className="h-4 w-4" /></Button>} />
                             )}
-                            {isAdmin && (
+                            {canDelete && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild><Button size="icon" variant="ghost" data-testid={`button-delete-asset-${a.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>
                                 <AlertDialogContent>
@@ -645,7 +645,7 @@ export default function Assets() {
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
                             <CategoryFormDialog category={c} accounts={accounts} trigger={<Button size="icon" variant="ghost" data-testid={`button-edit-category-${c.id}`}><Pencil className="h-4 w-4" /></Button>} />
-                            {isAdmin && (
+                            {canDelete && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild><Button size="icon" variant="ghost" data-testid={`button-delete-category-${c.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>
                                 <AlertDialogContent>

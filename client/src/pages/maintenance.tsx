@@ -22,7 +22,7 @@ import { titleCase } from "@/lib/format";
 import { buildWhatsAppLink, buildMaintenancePdfUrl } from "@/lib/whatsapp";
 import { PlannedMaintenance } from "@/components/planned-maintenance";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { useCurrentUser, may } from "@/hooks/use-auth";
 import { MAINTENANCE_CATEGORIES, MAINTENANCE_CATEGORY_LABELS, MAINTENANCE_STATUSES } from "@shared/schema";
 import type { MaintenanceIssue, MaintenanceCategory, MaintenanceStatus } from "@shared/schema";
 import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
@@ -235,7 +235,7 @@ export default function Maintenance() {
   const [pageTab, setPageTab] = usePageTab("/maintenance", "issues");
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const canClose = Boolean(currentUser?.isAdmin || currentUser?.canCloseMaintenanceIssues);
+  const canClose = may(currentUser, "MNT004");
   const { data: issues = [], isLoading } = useQuery<MaintenanceIssue[]>({ queryKey: ["/api/maintenance-issues"] });
   const { data: assets = [] } = useQuery<AssetOption[]>({ queryKey: [ASSET_OPTIONS_KEY] });
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -396,7 +396,7 @@ export default function Maintenance() {
                               Mark {titleCase(advance)}
                             </Button>
                           )}
-                          {currentUser?.isAdmin && (
+                          {may(currentUser, "MNT005") && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-issue-${issue.id}`}><Trash2 className="h-4 w-4" /></Button>
