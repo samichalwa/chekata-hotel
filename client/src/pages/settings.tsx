@@ -21,8 +21,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { may, useCurrentUser } from "@/hooks/use-auth";
+import { cn } from "@/lib/utils";
 import { parseStoreAccess } from "@shared/store-access";
+import type { AccessRole } from "@shared/access-types";
+import { refreshAccess } from "@/components/access/parts";
 import type { Settings, Tax, SafeUser, ModuleKey, Staff, Store } from "@shared/schema";
 import { DailyReportSettingsTab } from "@/components/daily-report-settings";
 import { OfficeAlertsCard } from "@/components/office-alerts-settings";
@@ -620,15 +623,19 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/inventory/stores"], enabled: open, refetchOnMount: "always" });
 
   const isAdminWatch = form.watch("isAdmin");
+  const { data: me } = useCurrentUser();
+  const { data: allRoles = [] } = useQuery<AccessRole[]>({ queryKey: ["/api/access/roles"], enabled: open });
+  const [roles, setRoles] = useState<string[]>(user?.roles ?? []);
+  const canGiveRoles = may(me, "SYS009") && user?.id !== me?.id;
 
   const mutation = useMutation({
     mutationFn: async (values: UserFormValues) => {
-      const payload = { ...values, password: values.password || undefined };
+      const payload = { ...values, password: values.password || undefined, ...(canGiveRoles && !values.isAdmin ? { roles } : {}) };
       if (user) return apiRequest("PATCH", `/api/users/${user.id}`, payload);
       return apiRequest("POST", "/api/users", payload);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      void refreshAccess();
       toast({ title: user ? "User updated" : "User created" });
       setOpen(false);
     },
@@ -636,7 +643,7 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (o) form.reset(startValues()); setOpen(o); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (o) { form.reset(startValues()); setRoles(user?.roles ?? []); } setOpen(o); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{user ? "Edit user" : "Add user"}</DialogTitle></DialogHeader>
@@ -678,9 +685,16 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
               </FormItem>
             )} />
             {!isAdminWatch && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
-                <p className="text-muted-foreground">Roles and permissions are given on User access.</p>
-                <Button type="button" size="sm" variant="outline" onClick={() => { setOpen(false); window.location.hash = "/access/people"; }} data-testid="button-open-user-access">User access</Button>
+              <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+                <p className="font-medium">Roles</p>
+                {!canGiveRoles && <p className="text-muted-foreground">{user && user.id === me?.id ? "You can't change your own roles." : "You don't have the right to give roles."}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {allRoles.filter((r) => r.active || roles.includes(r.code)).map((r) => { const on = roles.includes(r.code); return (
+                    <label key={r.code} className={cn("flex min-h-10 items-center gap-2 rounded-md border px-3", on ? "border-primary bg-primary/10" : "border-border", canGiveRoles && "cursor-pointer")}>
+                      <Checkbox checked={on} disabled={!canGiveRoles} onCheckedChange={() => setRoles(on ? roles.filter((x) => x !== r.code) : [...roles, r.code])} data-testid={`user-role-${r.code}`} />{r.name}{!r.codes.length && <span className="text-xs text-muted-foreground">(no permissions yet)</span>}
+                    </label>); })}
+                </div>
+                <p className="text-xs text-muted-foreground">What each role allows is set under Roles. For a permission for this person only, use User access.</p>
               </div>
             )}
             <FormField control={form.control} name="staffId" render={({ field }) => (
@@ -765,7 +779,7 @@ function UsersTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground max-w-2xl">
-          Create an account for each employee, using their @thechekata.com email address. Then give their roles and permissions on User access.
+          Create an account for each employee, using their @thechekata.com email address. Choose their roles when you add or edit them.
         </p>
         <ListSearch list={list} label="Search users" className="sm:ml-auto sm:mr-0" />
         <UserFormDialog trigger={<Button size="sm" data-testid="button-new-user"><Plus className="h-4 w-4 mr-1" /> Add user</Button>} />

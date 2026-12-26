@@ -54,6 +54,29 @@ function notOwnRole(req: Request, a: Access, code: string) {
   if (!me(req).isAdmin && (a.rolesOf.get(me(req).id) ?? []).includes(code)) fail("You hold this role, so someone else has to change it.", 403);
 }
 
+const can = (req: Request, code: string) => !!me(req).isAdmin || !!me(req).codes?.includes(code);
+
+/** The roles sent with a user on the Users screen. Checked before the account is saved, so a refusal leaves nothing half done. */
+export async function checkUserRoles(req: Request, id: number | null, sent: unknown): Promise<string[] | null> {
+  if (sent === undefined) return null;
+  const roles = Array.from(new Set(parse(z.array(z.string()).max(50), sent))), a = await loadAccess(), had = id ? a.rolesOf.get(id) ?? [] : [];
+  if (roles.length === had.length && roles.every((r) => had.includes(r))) return null;
+  if (!can(req, "SYS009")) fail("You don't have the right to give roles (SYS009).", 403);
+  if (id === me(req).id) fail("You can't change your own access. Someone else has to do it.", 403);
+  for (const r of roles) if (!a.roles.has(r)) fail(`Role ${r} not found.`, 404);
+  mustHold(req, roles.filter((r) => !had.includes(r)).flatMap((r) => Array.from(a.roles.get(r)!.codes)));
+  return roles;
+}
+export const saveUserRoles = (req: Request, id: number, roles: string[]) => change(async (tx, a) => {
+  const had = a.rolesOf.get(id) ?? [];
+  await giveRoles(tx, me(req).username, id, roles.filter((r) => a.roles.has(r) && !had.includes(r)), had.filter((r) => !roles.includes(r)));
+  await syncAreas(tx, a, { ...a, rolesOf: new Map(a.rolesOf).set(id, roles) }, me(req).username, [id]);
+});
+async function giveRoles(tx: Tx, by: string, id: number, add: string[], remove: string[]) {
+  for (const r of add) { await tx`INSERT INTO user_roles (user_id, role_code) VALUES (${id}, ${r}) ON CONFLICT DO NOTHING`; await logChange(tx, by, `user:${id}`, r, "role given"); }
+  for (const r of remove) { await tx`DELETE FROM user_roles WHERE user_id = ${id} AND role_code = ${r}`; await logChange(tx, by, `user:${id}`, r, "role taken away"); }
+}
+
 async function register(): Promise<AccessRegister> {
   const own = new Map((await sql`SELECT code, name, description FROM access_names` as any[]).map((r) => [r.code as string, r]));
   const named = (code: string, name: string) => ({ code, name: own.get(code)?.name ?? name, description: own.get(code)?.description ?? "" });
@@ -95,6 +118,46 @@ export function registerAccessRoles(app: Express) {
       await tx`UPDATE roles SET name = ${b.name}, description = ${b.description}, active = ${b.active ? 1 : 0} WHERE code = ${code}`;
       if (r.name !== b.name) await logChange(tx, by, `role:${code}`, "-", `renamed from ${r.name} to ${b.name}`);
       if (!!r.active !== b.active) { await logChange(tx, by, `role:${code}`, "-", b.active ? "switched on" : "switched off"); await syncAreas(tx, a, withRole(a, code, { active: b.active ? 1 : 0 }), by, holdersOf(a, code)); }
+    });
+    res.json({ ok: true });
+  }));
+  // The Roles screen: details, permissions and people of one role, saved together or not at all. Only what changed is sent.
+  app.put(`${A}/roles/:code/all`, wrap(async (req, res) => {
+    const code = String(req.params.code).toUpperCase(), by = me(req).username, target = `role:${code}`, ids = z.array(z.number().int()).max(500).default([]);
+    const b = parse(z.object({ ...text, isNew: z.boolean().default(false), active: z.boolean().default(true), add: knownCodes.default([]), remove: knownCodes.default([]), give: ids, take: ids }), req.body);
+    if ((b.add.length || b.remove.length) && !can(req, "SYS007")) fail("You don't have the right to change role permissions (SYS007).", 403);
+    if ((b.give.length || b.take.length) && !can(req, "SYS009")) fail("You don't have the right to give roles to people (SYS009).", 403);
+    if (b.isNew && (!/^[A-Z]{3,8}$/.test(code) || code === "ADMIN" || code in ACCESS_AREAS)) fail("The role code must be 3 to 8 capital letters, and not one already used.");
+    const users = new Map((await storage.listStoredUsers()).map((u) => [u.id, u]));
+    for (const id of [...b.give, ...b.take]) {
+      const u = users.get(id) ?? fail("User not found.", 404);
+      if (id === me(req).id) fail("You can't change your own access. Someone else has to do it.", 403);
+      if (u.isAdmin && b.give.includes(id)) fail(`${u.fullName} is an administrator and already has every permission.`);
+    }
+    await change(async (tx, start) => {
+      if (Array.from(start.roles.values()).some((x) => x.name.toLowerCase() === b.name.toLowerCase() && (b.isNew || x.code !== code))) fail("That role name is already used.", 409);
+      let a = start;
+      if (b.isNew) {
+        if (a.roles.has(code)) fail("That role code is already used.", 409);
+        await tx`INSERT INTO roles (code, name, description) VALUES (${code}, ${b.name}, ${b.description})`; await logChange(tx, by, target, "-", "role added");
+        a = { ...a, roles: new Map(a.roles).set(code, { code, name: b.name, description: b.description, active: 1, codes: new Set<string>() } as any) };
+      }
+      const r = a.roles.get(code) ?? fail("Role not found.", 404), add = b.add.filter((x) => !r.codes.has(x)), remove = b.remove.filter((x) => r.codes.has(x));
+      const codes = new Set([...minus(r.codes, new Set(remove)), ...add]), had = holdersOf(a, code), gives = b.give.filter((id) => !had.includes(id)), takes = b.take.filter((id) => had.includes(id));
+      const switched = !!r.active !== b.active;
+      if (add.length || remove.length || switched) notOwnRole(req, start, code);
+      mustHold(req, gives.length || (switched && b.active) ? codes : add);
+      const alone = Array.from(codes).find((x) => (add.includes(x) || remove.includes(SCREEN_OF.get(x) ?? "")) && SCREEN_OF.has(x) && !codes.has(SCREEN_OF.get(x)!) && !BROUGHT.has(x));
+      if (alone) fail(`${alone} needs ${SCREEN_OF.get(alone)}, the screen it is on.`);
+      await tx`UPDATE roles SET name = ${b.name}, description = ${b.description}, active = ${b.active ? 1 : 0} WHERE code = ${code}`;
+      if (r.name !== b.name) await logChange(tx, by, target, "-", `renamed from ${r.name} to ${b.name}`);
+      if (switched) await logChange(tx, by, target, "-", b.active ? "switched on" : "switched off");
+      for (const x of add) { await tx`INSERT INTO role_permissions (role_code, permission_code) VALUES (${code}, ${x}) ON CONFLICT DO NOTHING`; await logChange(tx, by, target, x, "added"); }
+      for (const x of remove) { await tx`DELETE FROM role_permissions WHERE role_code = ${code} AND permission_code = ${x}`; await logChange(tx, by, target, x, "removed"); }
+      const rolesOf = new Map(a.rolesOf);
+      for (const id of gives) { await giveRoles(tx, by, id, [code], []); rolesOf.set(id, [...(rolesOf.get(id) ?? []), code]); }
+      for (const id of takes) { await giveRoles(tx, by, id, [], [code]); rolesOf.set(id, (rolesOf.get(id) ?? []).filter((x) => x !== code)); }
+      await syncAreas(tx, a, { ...withRole(a, code, { codes, active: b.active ? 1 : 0 }), rolesOf }, by, Array.from(new Set([...had, ...gives])));
     });
     res.json({ ok: true });
   }));

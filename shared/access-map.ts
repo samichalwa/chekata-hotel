@@ -122,7 +122,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST asset-categories": "DEF036", "PATCH asset-categories/:id": "DEF036",
   // System
   "POST taxes": "DEF026", "PATCH taxes/:id": "DEF026", "DELETE taxes/:id": "DEF026",
-  "POST access/roles": "SYS005", "PUT access/roles/:code": "SYS005", "DELETE access/roles/:code": "SYS005", "PUT access/matrix": "SYS007", "PUT access/people/:id": "SYS009",
+  "POST access/roles": "SYS005", "PUT access/roles/:code": "SYS005", "PUT access/roles/:code/all": "SYS005", "DELETE access/roles/:code": "SYS005", "PUT access/matrix": "SYS007", "PUT access/people/:id": "SYS009",
   "PUT access/names/areas/:code": "DEF002", "PUT access/names/permissions/:code": "DEF004", "PUT access/names/prefixes/:code": "DEF006",
   "POST admin/definitions": "DEF008", "PATCH admin/definitions/:id": "DEF008", "DELETE admin/definitions/:id": "DEF008", "POST admin/definitions/:listKey/items": "DEF008", "PATCH admin/definitions/items/:id": "DEF008", "DELETE admin/definitions/items/:id": "DEF008",
   "POST users": "SYS002", "PATCH users/:id": "SYS002", "DELETE users/:id": "SYS003",
