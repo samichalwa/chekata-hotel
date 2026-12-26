@@ -305,6 +305,7 @@ function PayRunDetailSheet({ run, onClose }: { run: PayrollRun; onClose: () => v
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/payroll/runs"] });
       queryClient.invalidateQueries({ queryKey: [`/api/payroll/runs/${run.id}/lines`] });
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/reports/payroll-cost") });
       const summary = data?.payslipEmailSummary as { sent: number; skipped: number; failed: number; total: number } | undefined;
       let description = "Payslips have been emailed to staff with an email on file.";
       if (summary) {

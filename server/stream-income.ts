@@ -30,3 +30,10 @@ export async function wifiIncome(from?: string, to?: string): Promise<Income> {
     FROM wifi_vouchers WHERE status <> 'cancelled' AND created_at >= ${start(from)} AND created_at < ${end(to)}` as any[];
   return { amount: n(r.amount), count: n(r.count) };
 }
+/** Payroll as a cost: what approving a payroll run posted to expense accounts, on the posting date, as Finance shows it. Salaries on the staff list are not a cost until then. */
+export async function payrollCost(from?: string, to?: string): Promise<Income> {
+  const [r] = await sql`SELECT COALESCE(SUM(l.debit::numeric - l.credit::numeric),0) AS amount, COUNT(DISTINCT j.id)::int AS count
+    FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id
+    WHERE j.source_module = 'payroll' AND j.status = 'posted' AND a.type = 'expense' AND j.entry_date BETWEEN ${from || "0000-01-01"} AND ${to || "9999-12-31"}`;
+  return { amount: n(r.amount), count: n(r.count) };
+}

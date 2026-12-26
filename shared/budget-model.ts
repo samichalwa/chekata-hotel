@@ -60,7 +60,7 @@ export function addMonths(m: string, n: number): string {
   return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
 }
 export const monthsFrom = (start: string, n = BUDGET_MONTHS) => Array.from({ length: n }, (_, i) => addMonths(start, i));
-const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+export const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
 const daysIn = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
 function weekendDays(m: string) {
   let n = 0;
@@ -72,11 +72,11 @@ export type Group = "income" | "direct" | "operating" | "below" | "cash";
 /** `stream`: the income stream (Lists) that posted income is compared with. */
 export type LineDef = { code: string; name: string; group: Group; stream?: string };
 
-const STREAM_OF: Record<string, string> = { events: "special_events", water: "water_sales", bucket: "water_sales", wifi: "wifi_hotspot" };
+const STREAM_OF: Record<string, string> = { events: "special_events", electricity: "shop_rentals", water: "water_bills", bucket: "water_sales", wifi: "wifi_hotspot", shop: "hotel_shop" };
 export function budgetLinesOf(a: Assumptions): LineDef[] {
   return [
-    { code: "rooms", name: "Rooms", group: "income", stream: "accommodation" },
-    { code: "day_use", name: "Day-use rooms", group: "income", stream: "accommodation" },
+    { code: "rooms", name: "Accommodation: rooms", group: "income", stream: "accommodation" },
+    { code: "day_use", name: "Accommodation: day use", group: "income", stream: "accommodation" },
     { code: "restaurant", name: "Restaurant", group: "income", stream: "restaurant" },
     { code: "bar", name: "Bar", group: "income", stream: "bar" },
     { code: "movie", name: "Movie room", group: "income", stream: "movie_seats" },
@@ -254,8 +254,8 @@ export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number
 export function startingAssumptions(): Assumptions {
   const staff: [string, number, number][] = [["Operations Manager", 1, 60000], ["Front Office Associate (AM/PM flex)", 1, 20000], ["Accounts / eTIMS (part-time 3–4 days/wk)", 1, 12000], ["Chef (Head of Kitchen)", 1, 30000], ["Cook", 1, 22000],
     ["F&B Service / Waitstaff", 2, 15000], ["Bartender", 1, 18000], ["Housekeeping Attendant (incl. Laundry)", 2, 15000], ["Maintenance Technician", 1, 10000], ["Security", 1, 12000], ["Pool Attendant / grounds", 1, 15000], ["Conference/Events Coordinator", 0, 20000], ["Stores / Receiving", 0, 22000]];
-  const streams: [string, string, string, number | null, number | null, string | null][] = [["events", "Special events", "Event", null, null, null], ["electricity", "Shop electricity", "kWh", 32, null, "2027-03"], ["water", "Metered water", "Average month", 7738.75, 1, "2027-03"],
-    ["bucket", "Bucket and bulk water", "Sale", null, null, null], ["wifi", "Wi-Fi hotspot", "1,000 MB", 500, null, null], ["shop", "Hotel shop", "Sale", null, null, "2027-03"], ["printing", "Printing and copying", "Page", null, null, "2027-03"],
+  const streams: [string, string, string, number | null, number | null, string | null][] = [["events", "Special events", "Event", null, null, null], ["electricity", "Shop electricity", "kWh", 32, null, "2027-03"], ["water", "Metered water bills", "Average month", 7738.75, 1, "2027-03"],
+    ["bucket", "Water sales", "Sale", null, null, null], ["wifi", "Wi-Fi hotspot", "1,000 MB", 500, null, null], ["shop", "Hotel shop", "Sale", null, null, "2027-03"], ["printing", "Printing and copying", "Page", null, null, "2027-03"],
     ["pool", "Swimming pool", "Entry", null, null, null], ["laundry", "Guest laundry", "Load", null, null, null], ["showers", "Showers", "Ticket", null, null, null]];
   const cost = (...annual: [number, number, number]) => ({ annual, before: 0 });
   return {

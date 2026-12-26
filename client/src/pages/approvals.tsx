@@ -197,6 +197,7 @@ function invalidateAfterDecision() {
     queryClient.invalidateQueries({ queryKey: [k] });
   }
   queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/finance/supplier-bills") });
+  queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/reports/payroll-cost") });
   queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
   queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
 }

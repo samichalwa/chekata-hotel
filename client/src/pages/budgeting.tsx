@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { may, useCurrentUser } from "@/hooks/use-auth";
 import { formatKES, todayISO } from "@/lib/format";
 import type { BudgetLine, DefinitionListItem } from "@shared/schema";
 import { BudgetPlanner } from "@/components/budget-planner";
@@ -37,7 +38,7 @@ function currentMonthISO(): string {
   return todayISO().slice(0, 7);
 }
 
-type BudgetVarianceRow = { month: string; incomeStreamCode: string; incomeStreamLabel: string; budgetedAmount: number; actualAmount: number; variance: number };
+type BudgetVarianceRow = { month: string; incomeStreamCode: string; incomeStreamLabel: string; budgetedAmount: number; actualAmount: number; variance: number; approved: boolean };
 
 const budgetLineFormSchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM"),
@@ -123,6 +124,9 @@ export default function Budgeting() {
   return <BudgetPlanner targets={<IncomeTargets />} />;
 }
 
+/** Amounts typed and not saved yet, kept while another tab is open. */
+let keptTyped: Record<string, string> = {};
+
 function IncomeTargets() {
   const { toast } = useToast();
   const [fromMonth, setFromMonth] = useState(currentMonthISO());
@@ -132,6 +136,38 @@ function IncomeTargets() {
   const activeStreams = useMemo(() => streams.filter((s) => s.active).sort((a, b) => a.sortOrder - b.sortOrder), [streams]);
   const { data: budgetLines = [] } = useQuery<BudgetLine[]>({ queryKey: [`/api/budget-lines?from=${fromMonth}&to=${toMonth}`] });
   const { data: variance = [], isLoading } = useQuery<BudgetVarianceRow[]>({ queryKey: [`/api/budget-lines/variance?from=${fromMonth}&to=${toMonth}`] });
+
+  // Amounts typed into the Budgeted column and not saved yet, by "month:stream".
+  const { data: user } = useCurrentUser();
+  const canEnter = may(user, "FIN010");
+  const [typed, setTyped] = useState(keptTyped);
+  useEffect(() => { keptTyped = typed; }, [typed]);
+  const unsaved = Object.keys(typed).length;
+  const rowKey = (r: BudgetVarianceRow) => `${r.month}:${r.incomeStreamCode}`;
+  const type = (r: BudgetVarianceRow, value: string) => setTyped((t) => {
+    const next = { ...t, [rowKey(r)]: value };
+    if (Number(value) === r.budgetedAmount) delete next[rowKey(r)];
+    return next;
+  });
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+  const saveTyped = useMutation({
+    mutationFn: async () => {
+      for (const [key, value] of Object.entries(typed)) {
+        const [month, incomeStreamCode] = key.split(":"), budgetedAmount = Number(value);
+        if (!(budgetedAmount >= 0)) throw new Error("Amount can't be negative");
+        await apiRequest("POST", "/api/budget-lines", { month, incomeStreamCode, budgetedAmount });
+        setTyped(({ [key]: _saved, ...rest }) => rest);
+      }
+    },
+    onSuccess: () => toast({ title: "Income budget saved" }),
+    onError: (err: Error) => toast({ title: "Not everything was saved", description: extractErrorMessage(err.message), variant: "destructive" }),
+    onSettled: () => queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/budget-lines") }),
+  });
 
   const deleteLine = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/budget-lines/${id}`),
@@ -175,8 +211,15 @@ function IncomeTargets() {
       </div>
 
       <Card>
-        <div className="p-4 border-b border-card-border">
-          <h2 className="text-lg font-semibold">Budget vs actual by income stream</h2>
+        <div className="flex min-h-[4rem] flex-wrap items-center gap-2 p-4 border-b border-card-border">
+          <h2 className="mr-auto text-lg font-semibold">Budget vs actual by income stream</h2>
+          {unsaved > 0 && (
+            <>
+              <span className="text-xs text-muted-foreground" data-testid="text-unsaved-income">{unsaved} not saved</span>
+              <Button size="sm" variant="ghost" disabled={saveTyped.isPending} onClick={() => setTyped({})} data-testid="button-undo-income-budget">Undo changes</Button>
+              <Button size="sm" disabled={saveTyped.isPending} onClick={() => saveTyped.mutate()} data-testid="button-save-income-budget">{saveTyped.isPending ? "Saving…" : "Save"}</Button>
+            </>
+          )}
         </div>
         <div className="overflow-x-auto">
           <Table>
@@ -200,8 +243,17 @@ function IncomeTargets() {
               {variance.map((r) => (
                 <TableRow key={`${r.month}-${r.incomeStreamCode}`} data-testid={`row-budget-variance-${r.month}-${r.incomeStreamCode}`}>
                   <TableCell>{r.month}</TableCell>
-                  <TableCell>{streamLabel(r.incomeStreamCode)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKES(r.budgetedAmount)}</TableCell>
+                  <TableCell>{r.incomeStreamLabel}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {canEnter && !r.approved && activeStreams.some((s) => s.code === r.incomeStreamCode) ? (
+                      <Input
+                        type="number" min="0" step="0.01" inputMode="decimal" className="ml-auto h-8 w-32 text-right tabular-nums"
+                        aria-label={`Budget for ${r.incomeStreamLabel}, ${r.month}`} placeholder="0" disabled={saveTyped.isPending}
+                        value={typed[rowKey(r)] ?? (r.budgetedAmount || "")} onChange={(e) => type(r, e.target.value)}
+                        onWheel={(e) => e.currentTarget.blur()} data-testid={`input-income-budget-${r.month}-${r.incomeStreamCode}`}
+                      />
+                    ) : formatKES(r.budgetedAmount)}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{formatKES(r.actualAmount)}</TableCell>
                   <TableCell className={`text-right tabular-nums ${r.variance < 0 ? "text-destructive" : "text-success"}`}>{formatKES(r.variance)}</TableCell>
                   <TableCell className={`text-right tabular-nums ${r.variance < 0 ? "text-destructive" : "text-success"}`}>

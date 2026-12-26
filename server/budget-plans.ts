@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, financialYears, yearName, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
+import { BUDGET_MONTHS, COST_LINES, addMonths, adjustmentsSchema, assumptionsSchema, budgetLinesOf, calculateBudget, financialYears, yearName, monthsBetween, monthsFrom, startingAssumptions, tidyMonthly, type Adjustments, type Assumptions, type Budget, type Group } from "@shared/budget-model";
 import type { ActualRow, BudgetActuals, BudgetFileCheck, BudgetPlan, BudgetPlanSummary } from "@shared/budget-plans";
 import { requireModule } from "./auth";
 import { sql } from "./storage";
@@ -88,23 +88,47 @@ export async function lockedTarget(where: { id: number } | { month: string; stre
 
 // ---------- budget against posted figures ----------
 const accounts = async (tx: any = sql) => await tx`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link FROM chart_of_accounts a LEFT JOIN budget_account_links k ON k.account_code = a.code WHERE a.type IN ('income', 'expense') AND a.active = 1 ORDER BY a.code` as any[];
+/** The stream a receipt was issued for, as Finance notes it on the income line ("bar income"). It keeps apart streams that share one account. */
+const RECEIPT_STREAM: Record<string, string> = { accommodation: "accommodation", facility: "conference", movie: "movie_seats", bar: "bar", restaurant: "restaurant", tenancy: "shop_rentals", water: "water_sales", water_bill: "water_bills", wifi: "wifi_hotspot", shop: "hotel_shop" };
+const receiptCategory = () => sql`CASE WHEN j.source_module = 'receipts' THEN substring(l.description from '^([a-z_]+) income') WHEN j.source_module IN ('tenants', 'shpms') THEN 'tenancy' END`;
+const streamOf = (p: { code: string; type: string; stream?: string | null; link?: string | null; category?: string | null }) =>
+  (p.category === "tenancy" ? linkOf(p) || RECEIPT_STREAM.tenancy : RECEIPT_STREAM[p.category ?? ""] ?? linkOf(p));
+/** Every income stream in Lists, in order, with Other last. */
+const incomeStreams = async () => await sql`SELECT i.code, i.label, i.active FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' ORDER BY i.code = 'other', i.sort_order, i.id` as any[];
+
+/** Income targets against posted income, month by month. Every active stream is listed, at zero when nothing happened, and no posted income is left out. */
+export async function incomeAgainstTargets(from: string, to: string) {
+  const targets = await sql`SELECT month, income_stream_code AS stream, budgeted_amount::float8 AS amount, version_id FROM budget_lines WHERE month BETWEEN ${from} AND ${to}` as any[];
+  const posted = await sql`SELECT left(j.entry_date, 7) AS month, a.code, a.type, a.income_stream_code AS stream, k.line_code AS link, ${receiptCategory()} AS category, SUM(l.credit - l.debit)::float8 AS amount
+    FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
+    WHERE j.status = 'posted' AND a.type = 'income' AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5, 6` as any[];
+  const streams = await incomeStreams(), labels = new Map<string, string>([...streams.map((s): [string, string] => [s.code, s.label]), ["", "Not linked to a stream"]]), order = streams.map((s) => s.code);
+  type Row = { month: string; incomeStreamCode: string; budgetedAmount: number; actualAmount: number; approved: boolean };
+  const rows = new Map<string, Row>(), row = (month: string, code: string) => { const k = `${month}:${code}`; if (!rows.has(k)) rows.set(k, { month, incomeStreamCode: code, budgetedAmount: 0, actualAmount: 0, approved: false }); return rows.get(k)!; };
+  const months = [from, to].every((m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) ? monthsBetween(from, to) + 1 : 0;
+  // A year typed halfway ("0202") must not list thousands of months.
+  if (months > 0 && months <= 60) for (const m of monthsFrom(from, months)) for (const s of streams) if (s.active) row(m, s.code);
+  for (const t of targets) { const r = row(t.month, t.stream); r.budgetedAmount += t.amount; r.approved ||= t.version_id != null; }
+  for (const p of posted) if (r2(p.amount)) row(p.month, streamOf(p)).actualAmount += p.amount;
+  const place = (code: string) => (order.includes(code) ? order.indexOf(code) : order.length);
+  return Array.from(rows.values(), (r) => ({ ...r, budgetedAmount: r2(r.budgetedAmount), actualAmount: r2(r.actualAmount), incomeStreamLabel: labels.get(r.incomeStreamCode) ?? r.incomeStreamCode, variance: r2(r.actualAmount - r.budgetedAmount) }))
+    .sort((x, y) => x.month.localeCompare(y.month) || place(x.incomeStreamCode) - place(y.incomeStreamCode));
+}
 export async function budgetActuals(from: string, to: string): Promise<BudgetActuals> {
   // Each month uses the version approved last, so a revision that starts later leaves the earlier months as they were.
   const budget = await sql`SELECT l.* FROM budget_version_lines l JOIN budget_versions v ON v.id = l.version_id WHERE l.month BETWEEN ${from} AND ${to} AND v.status IN ('approved', 'superseded')
     AND v.id = (SELECT v2.id FROM budget_versions v2 JOIN budget_version_lines l2 ON l2.version_id = v2.id WHERE l2.month = l.month AND v2.status IN ('approved', 'superseded') ORDER BY v2.approved_at DESC, v2.id DESC LIMIT 1) ORDER BY l.sort` as any[];
-  const posted = await sql`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link, SUM(l.debit - l.credit)::float8 AS debit
+  const posted = await sql`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link, ${receiptCategory()} AS category, SUM(l.debit - l.credit)::float8 AS debit
     FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
-    WHERE j.status = 'posted' AND a.type IN ('income', 'expense') AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5 ORDER BY a.code` as any[];
-  const labels = new Map((await sql`SELECT i.code, i.label FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream'` as any[]).map((r) => [r.code, r.label]));
+    WHERE j.status = 'posted' AND a.type IN ('income', 'expense') AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY a.code` as any[];
+  const streams = await incomeStreams(), labels = new Map(streams.map((r) => [r.code, r.label]));
   const [v] = await sql`SELECT id, name, start_month FROM budget_versions WHERE status = 'approved'` as any[];
-  // Bar and restaurant sales often share one account. Until an account is linked to Bar, the two are compared together.
-  const barApart = (await accounts()).some((a) => a.type === "income" && linkOf(a) === "bar");
-  if (!barApart) { labels.set("restaurant", "Restaurant and bar"); for (const b of budget) if (b.stream === "bar") b.stream = "restaurant"; }
 
   const now = today(), month = now.slice(0, 7), days = new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7), 0)).getUTCDate();
   const due = (m: string) => (m < month ? 1 : m > month ? 0 : Number(now.slice(8)) / days);
   type Sum = ActualRow & { due: number };
   const rows = new Map<string, Sum>(), row = (key: string, name: string, group: "income" | "cost") => rows.get(key) ?? rows.set(key, { key, name, group, budget: 0, actual: 0, difference: 0, flag: null, due: 0 }).get(key)!;
+  for (const s of streams) if (s.active) row(`i:${s.code}`, s.label, "income");
   for (const b of budget) {
     if (b.line_group === "cash") continue;
     const income = b.line_group === "income" as Group;
@@ -114,7 +138,7 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
   const unlinked: BudgetActuals["unlinked"] = [];
   for (const p of posted) {
     const amount = p.type === "income" ? -p.debit : p.debit;
-    const link = linkOf(p), line = p.type === "expense" ? COST_LINES.find((l) => l.code === link) : null;
+    const link = p.type === "income" ? streamOf(p) : linkOf(p), line = p.type === "expense" ? COST_LINES.find((l) => l.code === link) : null;
     if (p.type === "income" && link) row(`i:${link}`, labels.get(link) ?? link, "income").actual += amount;
     else if (line) row(`c:${line.code}`, line.name, "cost").actual += amount;
     else if (r2(amount)) unlinked.push({ code: p.code, name: p.name, type: p.type, amount: r2(amount) });
@@ -122,7 +146,7 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
   const list = Array.from(rows.values()).map(({ due, ...r }): ActualRow => ({
     ...r, budget: r2(r.budget), actual: r2(r.actual), difference: r2(r.actual - r.budget),
     flag: r.group === "cost" ? (r.actual > r.budget + 1 ? "over" : null) : due > 0 && r.actual < due * 0.9 ? "behind" : null,
-  })).filter((r) => r.budget || r.actual);
+  })).filter((r) => r.group === "income" || r.budget || r.actual);
   return { from, to, version: v ? { id: v.id, name: v.name, startMonth: v.start_month } : null, hasBudget: budget.length > 0, rows: list, unlinked };
 }
 /** For the Owner's alerts: cost lines already past this month's budget. */

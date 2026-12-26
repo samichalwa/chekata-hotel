@@ -1,3 +1,4 @@
+import { incomeAgainstTargets } from "./budget-plans";
 import {
   rooms, accommodationBookings, facilities, facilityBookings,
   movieShows, movieSeatBookings,
@@ -2051,6 +2052,12 @@ CREATE TABLE IF NOT EXISTS notifications (
         await sql`INSERT INTO definition_list_items (list_id, code, label, sort_order, active) VALUES (${incomeStreamList.id}, ${s.code}, ${s.label}, ${i}, 1)`;
       }
     }
+
+    // Today reports these on their own, so budgets do too. A name someone has changed stays.
+    for (const [code, label] of [["water_bills", "Metered Water Bills"], ["hotel_shop", "Hotel Shop"]])
+      await sql`INSERT INTO definition_list_items (list_id, code, label, sort_order, active) SELECT ${incomeStreamList.id}::int, ${code}::text, ${label}::text, COALESCE(MAX(sort_order), 0) + 1, 1
+        FROM definition_list_items WHERE list_id = ${incomeStreamList.id} HAVING COUNT(*) FILTER (WHERE code = ${code}) = 0`;
+    await sql`UPDATE definition_list_items SET label = 'Shop Rent & Electricity' WHERE list_id = ${incomeStreamList.id} AND code = 'shop_rentals' AND label = 'Shop Rentals'`;
 
     const [{ c: categoryCount }] = await sql`SELECT COUNT(*)::int as c FROM asset_categories`;
     if (categoryCount === 0) {
@@ -4709,39 +4716,7 @@ export class DatabaseStorage implements IStorage {
     return { changes: result.count ?? 0 };
   }
   async getBudgetVariance(from: string, to: string) {
-    // Budgeted side: every budget line in range, one row per (month, stream).
-    const budgetRows = await sql<{ month: string; income_stream_code: string; budgeted_amount: number }[]>`
-      SELECT month, income_stream_code, budgeted_amount FROM budget_lines
-      WHERE month BETWEEN ${from} AND ${to}`;
-    // Actual side: posted journal-entry lines against income accounts tagged with an income_stream_code,
-    // summed per calendar month (credit - debit, since income normally increases on the credit side).
-    const actualRows = await sql<{ month: string; income_stream_code: string; actual_amount: number }[]>`
-      SELECT to_char(je.entry_date::date, 'YYYY-MM') AS month, coa.income_stream_code, SUM(jel.credit - jel.debit) AS actual_amount
-      FROM journal_entry_lines jel
-      JOIN journal_entries je ON je.id = jel.journal_entry_id
-      JOIN chart_of_accounts coa ON coa.id = jel.account_id
-      WHERE je.status = 'posted' AND coa.type = 'income' AND coa.income_stream_code IS NOT NULL
-        AND to_char(je.entry_date::date, 'YYYY-MM') BETWEEN ${from} AND ${to}
-      GROUP BY 1, 2`;
-    const streamListRows = await sql<{ code: string; label: string }[]>`
-      SELECT dli.code, dli.label FROM definition_list_items dli
-      JOIN definition_lists dl ON dl.id = dli.list_id
-      WHERE dl.list_key = 'income_stream'`;
-    const labelByCode = new Map(streamListRows.map((r) => [r.code, r.label]));
-    const key = (month: string, code: string) => `${month}::${code}`;
-    const merged = new Map<string, { month: string; incomeStreamCode: string; budgetedAmount: number; actualAmount: number }>();
-    for (const b of budgetRows) {
-      merged.set(key(b.month, b.income_stream_code), { month: b.month, incomeStreamCode: b.income_stream_code, budgetedAmount: b.budgeted_amount, actualAmount: 0 });
-    }
-    for (const a of actualRows) {
-      const k = key(a.month, a.income_stream_code);
-      const existing = merged.get(k);
-      if (existing) existing.actualAmount = a.actual_amount;
-      else merged.set(k, { month: a.month, incomeStreamCode: a.income_stream_code, budgetedAmount: 0, actualAmount: a.actual_amount });
-    }
-    return Array.from(merged.values())
-      .map((r) => ({ ...r, incomeStreamLabel: labelByCode.get(r.incomeStreamCode) ?? r.incomeStreamCode, variance: r.actualAmount - r.budgetedAmount }))
-      .sort((x, y) => (x.month === y.month ? x.incomeStreamCode.localeCompare(y.incomeStreamCode) : x.month.localeCompare(y.month)));
+    return incomeAgainstTargets(from, to);
   }
 
   // ---- Assets (Phase 5) ----

@@ -93,7 +93,9 @@ export default function Dashboard() {
 
   const monthlyPayroll = staff.filter((s) => s.status === "active").reduce((s, m) => s + m.salary, 0);
   const expensesThisMonth = useMemo(() => expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + e.amount, 0), [expenses, fromDate, toDate]);
-  const totalCosts = monthlyPayroll + expensesThisMonth;
+  const { data: payroll } = useQuery<{ amount: number }>({ queryKey: [`/api/reports/payroll-cost?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/payroll-cost") });
+  // Salaries on the staff list become a cost when a payroll run is approved.
+  const totalCosts = (payroll?.amount ?? 0) + expensesThisMonth;
   const netProfit = totalRevenue - totalCosts;
 
   const occupiedRooms = rooms.filter((r) => r.status === "occupied").length;
@@ -134,7 +136,7 @@ export default function Dashboard() {
         <StatCard label="Net profit" value={formatKES(netProfit)} icon={Wallet} accent={netProfit >= 0 ? "success" : "warning"} testId="stat-dashboard-profit" />
         <StatCard label="Room occupancy" value={`${occupancyRate}%`} icon={BedDouble} hint={`${occupiedRooms} of ${rooms.length} rooms occupied`} testId="stat-dashboard-occupancy" />
         <StatCard label="Upcoming bookings" value={String(upcomingAccommodation.length + upcomingFacility.length + (canMovie ? movieRows.upcoming : 0))} icon={CalendarClock} hint={canMovie && movieRows.upcoming ? `incl. ${movieRows.upcoming} movie seat${movieRows.upcoming === 1 ? "" : "s"}` : undefined} testId="stat-dashboard-upcoming" />
-        <StatCard label="Monthly payroll" value={formatKES(monthlyPayroll)} icon={Wallet} accent="muted" testId="stat-dashboard-payroll" />
+        <StatCard label="Monthly salaries" value={formatKES(monthlyPayroll)} icon={Wallet} accent="muted" hint="A cost once payroll is run" testId="stat-dashboard-payroll" />
       </div>
 
       <Card className="p-4">
