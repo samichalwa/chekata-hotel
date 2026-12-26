@@ -42,7 +42,7 @@ async function takeOffSale(tx: any, req: Request, id: number, name: string) {
   if (waiting.length) throw new ShopError(`${name} is on shop order ${waiting.slice(0, 3).map((o) => o.order_no).join(", ")}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ""}, not paid yet. Finish or cancel it before marking the item for internal use.`, 409);
   const [p] = await tx`SELECT id FROM shop_products WHERE inventory_item_id = ${id} AND active = 1`;
   if (!p) return;
-  if (!holds(req, "products")) throw new ShopError(`${name} is on sale in the Hotel Shop, so you can't mark it for internal use. ${deniedMessage("HSH010")}.`, 403);
+  if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
   await tx`UPDATE shop_products SET active = 0, updated_by = ${who(req)}, updated_at = ${Date.now()} WHERE id = ${p.id}`;
 }
 
@@ -75,7 +75,7 @@ async function saveItem(req: Request, id: number) {
     if (bought) throw new ShopError("The purchase cost comes from the last goods receipt, so it can't be typed over.", 409);
   }
   if (product && d.sellingPrice !== undefined && Math.abs(n(d.sellingPrice) - n(product.price)) > 0.004) {
-    if (!holds(req, "products")) throw new ShopError(`You can't change the selling price of an item on sale in the Hotel Shop. ${deniedMessage("HSH010")}.`, 403);
+    if (!holds(req, "products")) throw new ShopError(deniedMessage("HSH010"), 403);
     if (!(d.sellingPrice > 0)) throw new ShopError("Enter the selling price. This item is on sale in the Hotel Shop.");
   }
 
