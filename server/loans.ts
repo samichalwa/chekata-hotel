@@ -1,10 +1,10 @@
 // Stock out on loan: when it is due back, changing that date, and the daily reminder.
 import type { Express } from "express";
 import { sql, storage } from "./storage";
-import { parsePermissions, requireModule } from "./auth";
+import { requireModule } from "./auth";
 import { notifyUserByFullName, notifyUserIds, officeAlert } from "./director";
 import { ShopError, r2, str, who, wrap } from "./shop";
-import { holdsPage } from "@shared/functions";
+import { holdsPage } from "./access-menus";
 import { storeAllowed } from "@shared/store-access";
 import { daysTo, lateText, loanDate, returnByProblem } from "@shared/loans";
 import type { AutomationSettings } from "@shared/automations";
@@ -52,7 +52,7 @@ export async function remindLoans(a: AutomationSettings, today: string, claim: (
   const settings = await storage.getSettings() as any;
   const office = new Set(String(settings.officeAlertEmails ?? "").split(/[,;\n]/).map((x: string) => x.trim().toLowerCase()).filter(Boolean));
   for (const u of (await storage.listUsers()).filter((x: any) => x.active) as any[]) {
-    const handles = !!u.isAdmin || holdsPage(parsePermissions(u.permissions), "internal-requisitions", PAGE);
+    const handles = holdsPage(u, "internal-requisitions", PAGE);
     const own = due.filter((l) => l.requestedBy === (u.fullName ?? u.username));
     const list = due.filter((l) => own.includes(l) || (handles && storeAllowed(u, l.storeId)));
     if (list.length) await notifyUserIds([u.id], alert(list));

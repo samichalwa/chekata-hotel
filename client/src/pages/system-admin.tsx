@@ -23,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser, useSetupStatus, may } from "@/hooks/use-auth";
+import { useCurrentUser, useSetupStatus, inTest, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import {
   APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS,
@@ -662,26 +662,27 @@ export default function SystemAdmin() {
   const [pageTab, setPageTab] = usePageTab("/system-admin", "approval");
   const { data: rules = [] } = useQuery<ApprovalMatrixRule[]>({ queryKey: ["/api/admin/approval-matrix"] });
   const { data: lists = [] } = useQuery<DefinitionList[]>({ queryKey: ["/api/admin/definitions"] });
+  const { data: user } = useCurrentUser(), tables = !inTest(user);
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="System Administration" description="Approval matrix, table-level permissions, and admin-editable option lists used across every module." />
+      <PageHeader title="System Administration" description={`Approval matrix${tables ? ", table-level permissions," : ""} and admin-editable option lists used across every module.`} />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         <StatCard label="Approval rules" value={String(rules.length)} icon={ShieldCheck} testId="stat-approval-rules" />
         <StatCard label="Definition lists" value={String(lists.length)} icon={ListChecks} accent="success" testId="stat-definition-lists" />
-        <StatCard label="Permission tables" value={String(PERMISSION_TABLE_KEYS.length)} icon={Sliders} accent="warning" testId="stat-permission-tables" />
+        {tables && <StatCard label="Permission tables" value={String(PERMISSION_TABLE_KEYS.length)} icon={Sliders} accent="warning" testId="stat-permission-tables" />}
       </div>
 
       <Tabs page value={pageTab} onValueChange={setPageTab}>
         <TabsList>
           <TabsTrigger value="approval" data-testid="tab-approval-matrix">Approval Matrix</TabsTrigger>
-          <TabsTrigger value="permissions" data-testid="tab-table-permissions">Table Permissions</TabsTrigger>
+          {tables && <TabsTrigger value="permissions" data-testid="tab-table-permissions">Table Permissions</TabsTrigger>}
           <TabsTrigger value="definitions" data-testid="tab-definitions">Definitions</TabsTrigger>
           <TabsTrigger value="environment" data-testid="tab-environment"><FlaskConical className="h-4 w-4 mr-1" /> Test/Live</TabsTrigger>
         </TabsList>
         <TabsContent value="approval" className="mt-4"><ApprovalMatrixTab /></TabsContent>
-        <TabsContent value="permissions" className="mt-4"><TablePermissionsTab /></TabsContent>
+        {tables && <TabsContent value="permissions" className="mt-4"><TablePermissionsTab /></TabsContent>}
         <TabsContent value="definitions" className="mt-4"><DefinitionsTab /></TabsContent>
         <TabsContent value="environment" className="mt-4"><EnvironmentTab /></TabsContent>
       </Tabs>

@@ -70,7 +70,7 @@ import TemporaryLaborRequisitions from "@/pages/temporary-labor-requisitions";
 import LoginPage from "@/pages/login";
 import SetupPage from "@/pages/setup";
 import ResetPasswordPage from "@/pages/reset-password";
-import { useCurrentUser, useSetupStatus, allowedTabs, mayOpen } from "@/hooks/use-auth";
+import { useCurrentUser, useSetupStatus, allowedTabs, inTest, mayOpen } from "@/hooks/use-auth";
 import { LimitedTabs } from "@/lib/limited-page";
 import { TestDatabaseBanner } from "@/components/test-database-banner";
 import type { ModuleKey } from "@shared/schema";
@@ -103,6 +103,7 @@ function AccessDenied() {
 function Guarded({ component: Component }: { component: React.ComponentType }) {
   const { data: user } = useCurrentUser();
   const [location] = useLocation();
+  if (inTest(user) && location === "/system-admin/permissions" && mayOpen(user, "/system-admin")) return <Redirect to="/system-admin" />; // the page is gone from Test
   if (!mayOpen(user, location)) return <AccessDenied key={location} />;
   return <LimitedTabs.Provider value={allowedTabs(user, location)}><Component /></LimitedTabs.Provider>;
 }

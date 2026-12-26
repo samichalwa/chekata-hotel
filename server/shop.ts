@@ -7,7 +7,6 @@ import type { NextFunction, Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { sql, storage } from "./storage";
-import { parsePermissions } from "./auth";
 import { functionsAllow, functionTitle } from "@shared/functions";
 import { SHOP_DEFAULTS, type ShopOrder, type ShopProduct, type ShopSettings } from "@shared/shop";
 import { duplicateRefMessage, findReferenceUse, inFlight, isRealRef, normalizeRef } from "./payment-refs";
@@ -38,12 +37,11 @@ export const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => a
   }
 };
 
-const perms = (req: Request) => parsePermissions((req as any).user?.permissions ?? "[]") as string[];
-/** Admin, the whole Hotel Shop right, or a function that covers this address. A refusal names the right needed. */
+/** The permission codes decide before this is reached. */
 export const need = (id: string) => Object.assign((req: Request, res: Response, next: NextFunction) => {
   const u = (req as any).user;
   if (!u) return res.status(401).json({ error: "Not signed in" });
-  if (u.isAdmin || (req as any).allowedByCodes || perms(req).includes("shop") || functionsAllow(perms(req), { method: req.method, path: req.path, query: req.query as any, body: req.body })) return next();
+  if (u.isAdmin || (req as any).allowedByCodes) return next();
   res.status(403).json({ ...deniedReply(codesNeeded({ method: req.method, path: req.path, query: req.query as any, body: req.body })) });
 }, { modules: ["shop"] as ModuleKey[] });
 

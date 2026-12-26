@@ -8,8 +8,8 @@ import { z } from "zod";
 import { sql, storage } from "./storage";
 import { officeAlert } from "./director";
 import { sendSms } from "./sms";
-import { canWriteTable, parsePermissions, requireModule } from "./auth";
-import { holdsPage } from "@shared/functions";
+import { canWriteTable, requireModule } from "./auth";
+import { may } from "./access-store";
 import { getAutomationSettings } from "./automations";
 import { buildReviewsWorkbook, sendWorkbook, periodOf, type ReviewRow } from "./area-reports";
 import { getCurrentEnvironment, runWithEnvironment } from "./db-context";
@@ -41,7 +41,7 @@ const reviewSchema = z.object({
 
 /** Active staff who can read reviews: the only people who can be alerted, since the alert opens them. */
 async function reviewReaders() {
-  return (await storage.listUsers()).filter((u) => u.active && (u.isAdmin || holdsPage(parsePermissions(u.permissions), "guest-reviews", "/guest-reviews")))
+  return (await storage.listUsers()).filter((u) => u.active && may(u, "REV001"))
     .map((u) => ({ id: u.id, name: u.fullName, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.username) ? u.username : "" })).sort((x, y) => x.name.localeCompare(y.name));
 }
 
@@ -89,7 +89,7 @@ export function registerReviewStaffRoutes(app: Express) {
       if (!key) return res.status(503).json({ error: "Guest reviews are not connected on this server." });
       // From Test, or without the write right, reviews open to view only.
       const write = getCurrentEnvironment() !== "test" && await canWriteTable((req as any).user, "guest-reviews.reviews");
-      const user = (req as any).user, download = user.isAdmin || holdsPage(parsePermissions(user.permissions), "guest-reviews", "/guest-reviews/download");
+      const user = (req as any).user, download = may(user, "REV002");
       const t = `${Math.floor(Date.now() / 1000) + 60}.${(write ? 1 : 0) + (download ? 2 : 0)}.${randomBytes(9).toString("hex")}`;
       res.set("Cache-Control", "no-store").json({ url: `${REVIEWS_STAFF_URL}/enter?t=${t}.${mac(key, `staff:${t}`).slice(0, 40)}` });
     } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
@@ -110,12 +110,12 @@ export function registerReviewStaffRoutes(app: Express) {
     }
   });
 
-  // Who is told about a new review. Saving also needs the write right in Table Permissions.
+  // Who is told about a new review. Saving needs its own permission.
   app.get("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {
     try {
       const a = await getAutomationSettings(), s = await storage.getSettings() as any;
       res.json({ on: a.reviewAlertsOn, users: a.reviewAlertUsers, office: a.reviewAlertOffice, phones: a.reviewAlertPhones, officeEmails: s.officeAlertEmails ?? "",
-        people: await reviewReaders(), canChange: await canWriteTable((req as any).user, "guest-reviews.reviews") });
+        people: await reviewReaders(), canChange: may((req as any).user, "REV004") });
     } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
   });
   app.put("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {

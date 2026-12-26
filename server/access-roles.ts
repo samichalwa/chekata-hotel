@@ -1,10 +1,10 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { ACCESS_AREAS, ACTION_CODES, CODE_PREFIXES, SCREEN_CODES } from "@shared/access-codes";
-import { BROUGHT, areasOf } from "@shared/access-grants";
+import { BROUGHT, TABLE_PERMISSION_CODES, areasOf } from "@shared/access-grants";
 import { AREA_OF, SCREEN_OF } from "@shared/access-map";
 import type { AccessLog, AccessPerson, AccessRegister, AccessRole } from "@shared/access-types";
-import { forgetAccess, loadAccess, permissionsOfUser, usableCodes, type Access } from "./access-store";
+import { forgetAccess, loadAccess, oldRightsInUse, permissionsOfUser, usableCodes, type Access } from "./access-store";
 import { notifyUserIds } from "./director";
 import { ShopError, wrap } from "./shop";
 import { sql, storage } from "./storage";
@@ -60,7 +60,7 @@ async function register(): Promise<AccessRegister> {
   return {
     areas: Object.entries(ACCESS_AREAS).map(([c, n]) => named(c, n)),
     prefixes: Object.entries(CODE_PREFIXES).map(([c, n]) => named(c, n)),
-    codes: [...SCREEN_CODES.map((s) => ({ ...named(s.code, s.name), area: s.area as string, screen: null })), ...ACTION_CODES.map((c) => ({ ...named(c.code, c.name), area: c.area as string, screen: c.screen }))].sort((x, y) => x.code.localeCompare(y.code)),
+    codes: [...SCREEN_CODES.map((s) => ({ ...named(s.code, s.name), area: s.area as string, screen: null })), ...ACTION_CODES.map((c) => ({ ...named(c.code, c.name), area: c.area as string, screen: c.screen }))].filter((c) => oldRightsInUse() || !TABLE_PERMISSION_CODES.has(c.code)).sort((x, y) => x.code.localeCompare(y.code)),
   };
 }
 const stamp = (a: Access, id: number) => JSON.stringify([a.rolesOf.get(id) ?? [], (a.own.get(id) ?? []).map((o) => [o.code, o.effect, o.reason ?? ""]), Array.from(a.areas.get(id) ?? []).sort()]);

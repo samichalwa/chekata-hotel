@@ -1,5 +1,5 @@
 import { AREA_OF } from "@shared/access-map";
-import { areasOf } from "@shared/access-grants";
+import { areasOf, TABLE_PERMISSION_CODES } from "@shared/access-grants";
 import { getCurrentEnvironment } from "./db-context";
 import { sql } from "./storage";
 import { rightsFromCodes, ticksFromCodes } from "./access-shadow";
@@ -45,12 +45,16 @@ export function usableCodes(a: Access, userId: number): Set<string> {
 }
 
 const ALL_CODES = Array.from(AREA_OF.keys());
+/** The older rights and Table permissions are switched off in Test. Live follows once Test has been seen to work. */
+export const oldRightsInUse = () => getCurrentEnvironment() !== "test";
+const NO_OLD_RIGHTS = { permissions: "[]", ...ticksFromCodes(new Set()) };
 /** Adds the codes and roles to a user as read from the database, and the older rights worked out from them. */
 export async function withAccess<T extends { id: number; isAdmin: number; accessCopiedAt?: number | null }>(users: T[]): Promise<(T & { codes?: string[]; roles?: string[] })[]> {
   if (!users.length) return users;
   const a = await loadAccess();
   return users.map((u) => {
     const roles = a.rolesOf.get(u.id) ?? [];
+    if (!oldRightsInUse()) return { ...u, ...NO_OLD_RIGHTS, roles, codes: (u.isAdmin ? ALL_CODES : Array.from(usableCodes(a, u.id))).filter((c) => !TABLE_PERMISSION_CODES.has(c)) };
     if (u.isAdmin) return { ...u, codes: ALL_CODES, roles };
     if (!u.accessCopiedAt) return u; // not copied from the old rights yet: those still speak for this person
     const codes = usableCodes(a, u.id);

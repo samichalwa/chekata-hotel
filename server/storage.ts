@@ -119,7 +119,7 @@ export const liveDb = drizzle(liveSql);
 // Test unavailable, which is fine since nothing there depends on it.
 const testConnectionString = process.env.TEST_DATABASE_URL;
 export const testSql = testConnectionString
-  ? postgres(testConnectionString, { ssl: "require", prepare: false })
+  ? postgres(testConnectionString, { ssl: "require", prepare: false, max: 5, idle_timeout: 60 }) // the Test database allows few connections
   : null;
 export const testDb = testSql ? drizzle(testSql) : null;
 

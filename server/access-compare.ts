@@ -4,7 +4,7 @@ import { ACTION_CODES, SCREEN_CODES } from "@shared/access-codes";
 import { MODULE_FUNCTIONS, functionsAllow } from "@shared/functions";
 import type { ModuleKey } from "@shared/schema";
 import { areasOf } from "@shared/access-grants";
-import { copyFromOldRights, loadAccess, permissionsOfUser } from "./access-store";
+import { copyFromOldRights, loadAccess, oldRightsInUse, permissionsOfUser } from "./access-store";
 import { sql, storage } from "./storage";
 import { parsePermissions, requireAdmin, requireAuth, tableKeyForWrite } from "./auth";
 
@@ -134,13 +134,13 @@ export function registerAccess(app: Express) {
     const a: Asked = { method: req.method === "HEAD" ? "GET" : req.method, path: req.path.slice(1), query: req.query as any, body: req.body && typeof req.body === "object" ? { ...req.body } : undefined };
     (async () => {
       let user = (req as any).user;
-      // First request after the change, or after Live was copied to Test; also before anyone sees or changes access.
-      if (user.isAdmin ? /^(access|users)(\/|$)/.test(a.path) && (await storage.listStoredUsers()).some((u) => !u.isAdmin && !u.accessCopiedAt) : !user.accessCopiedAt) {
+      // First request after the change; also before anyone sees or changes access.
+      if (oldRightsInUse() && (user.isAdmin ? /^(access|users)(\/|$)/.test(a.path) && (await storage.listStoredUsers()).some((u) => !u.isAdmin && !u.accessCopiedAt) : !user.accessCopiedAt)) {
         today ??= readToday(app);
         await copyRights(today);
         user = (req as any).user = await storage.getUser(user.id);
       }
-      if (!lineFor(a.method, a.path)) return void res.status(404).json({ error: "Not found" }); // an address without a code is never served
+      if (!lineFor(a.method, a.path) || !oldRightsInUse() && /^admin\/table-permissions(\/|$)/.test(a.path)) return void res.status(404).json({ error: "Not found" }); // an address without a code is never served
       const held = heldBy(user), needed = codesNeeded(a);
       if (codesAllow(user, held, a)) { (req as any).allowedByCodes = true; return next(); }
       const reply = deniedReply(needed, held);

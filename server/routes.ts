@@ -47,6 +47,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { sql, storage } from "./storage";
+import { holdsMenu } from "./access-menus";
 import { registerAccess } from "./access-compare";
 import {
   insertRoomSchema, insertAccommodationBookingSchema,
@@ -1838,7 +1839,7 @@ export async function registerRoutes(
     try {
       const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       const from = day(req.query.from), to = day(req.query.to), u = (req as any).user;
-      const can = (k: "water-sales" | "wifi") => !!u?.isAdmin || parsePermissions(u?.permissions ?? "[]").some((p) => p === k || p === "reports");
+      const can = (k: "water-sales" | "wifi") => holdsMenu(u, k) || holdsMenu(u, "reports");
       const [sales, metered, wifi] = await Promise.all([waterSalesIncome(from, to), meteredWaterIncome(from, to), wifiIncome(from, to)]);
       res.json({ water: can("water-sales") ? sales.amount + metered.amount : 0, wifi: can("wifi") ? wifi.amount : 0 });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load water and Wi-Fi income" }); }

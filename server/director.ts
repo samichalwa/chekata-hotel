@@ -8,12 +8,11 @@
 // permissions (admins see everything), so a user never sees figures from a
 // module they haven't been granted.
 import { parseStoreAccess, storeAllowed } from "@shared/store-access";
-import { holdsPage } from "@shared/functions";
+import { holdsMenu, holdsPage } from "./access-menus";
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-posting";
-import { parsePermissions } from "./auth";
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
 import { rentIncome } from "./rent-income";
@@ -40,9 +39,7 @@ function dayBoundsMs(from: string, to: string): [number, number] {
 }
 
 function userModules(user: any): (k: ModuleKey) => boolean {
-  if (user?.isAdmin) return () => true;
-  const perms = new Set(parsePermissions(user?.permissions ?? "[]"));
-  return (k) => perms.has(k);
+  return (k) => holdsMenu(user, k);
 }
 
 const n = (v: unknown) => Number(v) || 0;
@@ -555,11 +552,11 @@ export async function notifyUserIds(userIds: number[], input: NotifyInput): Prom
 export async function notifyModuleUsers(moduleKey: ModuleKey, input: NotifyInput, excludeUserId?: number): Promise<void> {
   try {
     const users = (await storage.listUsers()).filter((u: any) => u.active && u.id !== excludeUserId);
-    const whole = (u: any) => !!u.isAdmin || parsePermissions(u.permissions).includes(moduleKey);
+    const whole = (u: any) => holdsMenu(u, moduleKey);
     await notifyUserIds(users.filter(whole).map((u: any) => u.id as number), input);
     // People given only that function of the menu are told too, with a link to the page they can open.
     const page = input.page ?? input.linkPath;
-    await notifyUserIds(users.filter((u: any) => !whole(u) && holdsPage(parsePermissions(u.permissions), moduleKey, page)).map((u: any) => u.id as number), { ...input, linkPath: page });
+    await notifyUserIds(users.filter((u: any) => !whole(u) && holdsPage(u, moduleKey, page)).map((u: any) => u.id as number), { ...input, linkPath: page });
   } catch (err) {
     console.error("[notifications] failed to resolve recipients:", err);
   }

@@ -6,7 +6,7 @@ import { deniedReply } from "@shared/access-map";
 import { confirmShopPayment, rejectShopPayment } from "./shop";
 import type { Express, NextFunction, Request, Response } from "express";
 import { sql, storage } from "./storage";
-import { parsePermissions, requireModule, requireAnyModule } from "./auth";
+import { requireModule, requireAnyModule } from "./auth";
 import { MOVIE_SEAT_NUMBERS, type AccommodationBooking, type Room, MOVIE_SEAT_ROWS, TABLE_RESERVATION_STATUSES, type ModuleKey, type OnlinePayment, type TableReservation } from "@shared/schema";
 import { parseMpesaMessage, recipientMatches } from "@shared/mpesa";
 import { duplicateRefMessage, findReferenceUse, inFlight, normalizeRef } from "./payment-refs";
@@ -189,10 +189,6 @@ function validateStay(s: any, checkIn: string, checkOut: string): string | null 
 }
 const payPercent = (s: any) => Math.min(100, Math.max(1, Number(s.publicRoomPayPercent) || 100));
 const payNow = (s: any, total: number) => Math.ceil((total * payPercent(s)) / 100);
-
-function hasModule(user: any, key: ModuleKey) {
-  return !!user && (user.isAdmin || parsePermissions(user.permissions).includes(key));
-}
 
 // ---------- public routes (register BEFORE requireAuth) ----------
 // ---------- bar & restaurant bills paid from the guest pay link (#/pay/<token>) ----------
@@ -721,8 +717,7 @@ const KIND_MODULE: Record<OnlinePayment["kind"], ModuleKey> = { movie: "movie-ro
 const KIND_CODE: Record<OnlinePayment["kind"], string> = { movie: "EVT008", table: "FNB011", room: "ACC001", bill: "FNB001", shop: "HSH005" };
 const kindsFor = (user: any) => (Object.keys(KIND_MODULE) as OnlinePayment["kind"][]).filter((k) => may(user, KIND_CODE[k]));
 function requireAnyBookingModule(req: Request, res: Response, next: NextFunction) {
-  const user = (req as any).user;
-  if ((req as any).allowedByCodes || hasModule(user, "movie-room") || hasModule(user, "bar-restaurant") || hasModule(user, "accommodation") || hasModule(user, "shop")) return next();
+  if ((req as any).allowedByCodes) return next();
   res.status(403).json({ error: "You don't have access to this module" });
 }
 

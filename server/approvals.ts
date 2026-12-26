@@ -1,7 +1,6 @@
-import { holdsPage } from "@shared/functions";
+import { holdsPage } from "./access-menus";
 import type { IStorage } from "./storage";
 import { sendTransactionalEmail } from "./email";
-import { parsePermissions } from "./auth";
 import { notifyModuleUsers, notifyUserByFullName } from "./director";
 import type { ModuleKey, Settings } from "@shared/schema";
 import { firstName } from "@shared/names";
@@ -19,7 +18,7 @@ async function getApproverEmails(storage: IStorage, moduleKey: ModuleKey, linkPa
   const users = await storage.listUsers();
   return users
     .filter((u) => u.active && isEmailAddress(u.username))
-    .filter((u) => u.isAdmin || holdsPage(parsePermissions(u.permissions), moduleKey, linkPath))
+    .filter((u) => holdsPage(u, moduleKey, linkPath))
     .map((u) => ({ email: u.username, fullName: u.fullName }));
 }
 
