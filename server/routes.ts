@@ -1,5 +1,5 @@
 import { may } from "./access-store";
-import { registerAccessRoles, logChange } from "./access-roles";
+import { registerAccessRoles, checkUserRoles, logChange, saveUserRoles } from "./access-roles";
 import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
@@ -445,6 +445,7 @@ export async function registerRoutes(
       if (staffId != null && !(await storage.getStaff(Number(staffId)))) {
         return res.status(400).json({ error: "The selected staff record does not exist." });
       }
+      const roles = isAdmin ? null : await checkUserRoles(req, null, req.body.roles);
       const user = await storage.createUser({
         username: username.trim().toLowerCase(),
         passwordHash: await hashPassword(password),
@@ -458,10 +459,11 @@ export async function registerRoutes(
         createdAt: Date.now(),
       });
       await logChange(sql, (req as any).user.username, `user:${user.id}`, "-", isAdmin ? "administrator added" : "user added");
-      res.status(201).json(toSafeUser(user));
+      if (roles) await saveUserRoles(req, user.id, roles);
+      res.status(201).json(toSafeUser(roles ? (await storage.getUser(user.id)) ?? user : user));
     } catch (err: any) {
       if (/unique/i.test(String(err?.message))) return res.status(400).json({ error: "That username is already taken." });
-      res.status(500).json({ error: err?.message ?? "Failed to create user" });
+      res.status(err?.status ?? 500).json({ error: err?.message ?? "Failed to create user" });
     }
   });
   app.patch("/api/users/:id", requireAdmin, async (req, res) => {
@@ -502,14 +504,16 @@ export async function registerRoutes(
         if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters." });
         patch.passwordHash = await hashPassword(password);
       }
+      const roles = willBeAdmin ? null : await checkUserRoles(req, id, req.body.roles);
       const updated = await storage.updateUser(id, patch);
       if (!updated) return res.status(404).json({ error: "User not found" });
+      if (roles) await saveUserRoles(req, id, roles);
       if (!!target.isAdmin !== !!updated.isAdmin) await logChange(sql, by.username, `user:${id}`, "-", updated.isAdmin ? "made administrator" : "no longer administrator");
       if (!!target.active !== !!updated.active) await logChange(sql, by.username, `user:${id}`, "-", updated.active ? "account switched on" : "account switched off");
-      res.json(toSafeUser(updated));
+      res.json(toSafeUser(roles ? (await storage.getUser(id)) ?? updated : updated));
     } catch (err: any) {
       if (/unique/i.test(String(err?.message))) return res.status(400).json({ error: "That username is already taken." });
-      res.status(500).json({ error: err?.message ?? "Failed to update user" });
+      res.status(err?.status ?? 500).json({ error: err?.message ?? "Failed to update user" });
     }
   });
   app.delete("/api/users/:id", requireAdmin, async (req, res) => {
