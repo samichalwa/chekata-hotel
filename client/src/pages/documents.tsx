@@ -35,6 +35,7 @@ const categoryLabel: Record<string, string> = {
   wifi: "Wi-Fi hotspot",
   shop: "Hotel shop",
   water_deposit: "Water deposit",
+  guest_deposit: "Deposit held",
   tenancy: "Shop rent",
   pos_bill: "Bar & Restaurant bill",
 };

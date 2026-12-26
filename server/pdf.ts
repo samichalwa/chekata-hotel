@@ -51,7 +51,7 @@ export interface DocLineItem {
 export interface DocPayload {
   docType: "invoice" | "receipt" | "credit_note";
   docNumber: number;
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit";
   customDocNumber?: string; // overrides the auto "INV-00001"/"RCT-00001" label (e.g. a module's own sequence number like RENT-000012)
   recipientName: string;
   recipientEmail?: string | null;
@@ -90,6 +90,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   wifi: "Wi-Fi Hotspot",
   shop: "Hotel Shop",
   water_deposit: "Water Meter Deposit",
+  guest_deposit: "Guest Deposit",
   pos_bill: "Bar & Restaurant",
 };
 

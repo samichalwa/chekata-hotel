@@ -1,3 +1,4 @@
+import { ReverseDialog } from "@/components/reverse-dialog";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -124,18 +125,12 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
   const [f, setF] = useState(blank);
   const [done, setDone] = useState<(Voucher & { message: string }) | null>(null);
   const [cancel, setCancel] = useState<Voucher | null>(null);
-  const [reason, setReason] = useState("");
   const amt = Number(f.amount) || 0;
   const mb = rate > 0 ? Math.floor(amt / rate) : 0;
   const sell = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/wifi/vouchers", { amount: amt, customerName: f.customerName, phone: f.phone, paymentMethod: f.paymentMethod, paymentReference: f.paymentReference, smsAmount: f.smsAmount })).json(),
     onSuccess: (v) => { queryClient.invalidateQueries({ queryKey: ["/api/wifi/vouchers"] }); setOpen(false); setDone(v); },
     onError: (e) => toast({ title: "Voucher not sold", description: errText(e), variant: "destructive" }),
-  });
-  const doCancel = useMutation({
-    mutationFn: async () => (await apiRequest("POST", `/api/wifi/vouchers/${cancel!.id}/cancel`, { reason })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/wifi/vouchers"] }); queryClient.invalidateQueries({ queryKey: ["/api/wifi/sessions"] }); setCancel(null); setReason(""); toast({ title: "Voucher cancelled" }); },
-    onError: (e) => toast({ title: "Couldn't cancel", description: errText(e), variant: "destructive" }),
   });
   const status = (v: Voucher) => v.status !== "active" ? <Badge variant="destructive">Cancelled</Badge>
     : v.expires_at && v.expires_at < Date.now() ? <Badge variant="secondary">Expired</Badge>
@@ -213,14 +208,8 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!cancel} onOpenChange={(o) => !o && setCancel(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Cancel voucher {cancel?.code}?</DialogTitle></DialogHeader>
-          <p className="text-sm">The code stops working at once and any device using it loses access when it next checks in. If money is being refunded, issue a credit note on its receipt in Invoices &amp; Receipts.</p>
-          <div className="space-y-1.5"><Label htmlFor="wifi-cancel-reason">Reason<Req /></Label><Input id="wifi-cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="input-wifi-cancel-reason" /></div>
-          <DialogFooter><Button variant="outline" onClick={() => setCancel(null)}>Keep</Button><Button variant="destructive" disabled={reason.trim().length < 3 || doCancel.isPending} onClick={() => doCancel.mutate()} data-testid="button-wifi-cancel-confirm">Cancel voucher</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {cancel && <ReverseDialog title={`Cancel voucher ${cancel.code}?`} description="The code stops working at once. The receipt and its Finance entry are reversed. If the customer paid, return the money." endpoint={`/api/wifi/vouchers/${cancel.id}/cancel`}
+        reference={cancel.payment_reference} invalidate={["/api/wifi/vouchers", "/api/wifi/sessions"]} done="Voucher cancelled" confirm="Cancel voucher" onClose={() => setCancel(null)} />}
     </div>
   );
 }

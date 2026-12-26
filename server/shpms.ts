@@ -700,13 +700,13 @@ export function registerShpmsRoutes(app: Express) {
       FROM shpms_payments p LEFT JOIN tenancy_leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
       LEFT JOIN bank_accounts b ON b.id = p.bank_account_id LEFT JOIN journal_entries j ON j.id = p.journal_entry_id
       ORDER BY p.id DESC LIMIT 300` as any[];
-    const own = await sql`SELECT p.id, p.amount, p.payment_method, p.payment_reference, p.paid_at, p.recorded_by, i.lease_id, t.name AS tenant_name, s.shop_number, j.entry_number,
+    const own = await sql`SELECT p.id, p.amount, p.payment_method, COALESCE(p.payment_reference, p.void_reference) AS payment_reference, p.reversed_at, p.reverse_reason, p.paid_at, p.recorded_by, i.lease_id, t.name AS tenant_name, s.shop_number, j.entry_number,
         (SELECT b.name FROM journal_entry_lines x JOIN bank_accounts b ON b.gl_account_id = x.account_id WHERE x.journal_entry_id = p.journal_entry_id AND x.debit > 0 ORDER BY b.id LIMIT 1) AS bank_name
       FROM rent_invoice_payments p JOIN rent_invoices i ON i.id = p.invoice_id LEFT JOIN tenancy_leases l ON l.id = i.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id
       LEFT JOIN shops s ON s.id = l.shop_id LEFT JOIN journal_entries j ON j.id = p.journal_entry_id ORDER BY p.id DESC LIMIT 300` as any[];
     const rows = [
       ...linked.map(({ allocation_json, ...p }) => ({ ...p, deposit: depositPart(allocation_json) })),
-      ...own.map(({ paid_at, ...p }) => ({ ...p, source: "invoice", status: "posted", deposit: 0, paid_on: nairobi(paid_at), created_at: Number(paid_at) })),
+      ...own.map(({ paid_at, reversed_at, reverse_reason, ...p }) => ({ ...p, source: "invoice", status: reversed_at ? "void" : "posted", error: reversed_at ? reverse_reason : null, deposit: 0, paid_on: nairobi(paid_at), created_at: Number(paid_at) })),
     ];
     res.json(rows.sort((a: any, b: any) => String(b.paid_on).localeCompare(String(a.paid_on)) || Number(b.created_at) - Number(a.created_at)));
   });
@@ -717,7 +717,7 @@ export function registerShpmsRoutes(app: Express) {
         COALESCE((SELECT SUM(GREATEST(total_amount - amount_paid, 0)) FROM rent_invoices i WHERE i.lease_id = l.id AND i.status NOT IN ('cancelled','paid')), 0) AS owed,
         COALESCE((SELECT SUM(GREATEST(total_amount - amount_paid, 0)) FROM rent_invoices i WHERE i.lease_id = l.id AND i.status NOT IN ('cancelled','paid') AND i.due_date < ${day}), 0) AS overdue,
         (SELECT MAX(paid_on) FROM shpms_payments p WHERE p.lease_id = l.id AND p.status = 'posted') AS last_linked,
-        (SELECT MAX(p.paid_at) FROM rent_invoice_payments p JOIN rent_invoices i ON i.id = p.invoice_id WHERE i.lease_id = l.id) AS last_own
+        (SELECT MAX(p.paid_at) FROM rent_invoice_payments p JOIN rent_invoices i ON i.id = p.invoice_id WHERE i.lease_id = l.id AND p.reversed_at IS NULL) AS last_own
       FROM tenancy_leases l LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN shops s ON s.id = l.shop_id
       ORDER BY CASE l.status WHEN 'active' THEN 0 ELSE 1 END, s.shop_number, l.id` as any[];
     const pays = await sql`SELECT p.id, p.lease_id, p.paid_on, p.receipt_no, p.payment_reference, p.allocation_json, t.name, s.shop_number

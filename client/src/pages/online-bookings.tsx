@@ -22,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
+import { GuestDeposits } from "./guest-deposits";
 import { useCurrentUser, may } from "@/hooks/use-auth";
 
 export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean; holdUntil: number | null };
@@ -211,10 +212,12 @@ export default function OnlineBookingsPage() {
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="verify" data-testid="tab-verify">To verify{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
           {canTables && <TabsTrigger value="reservations" data-testid="tab-reservations">Table reservations</TabsTrigger>}
+          <TabsTrigger value="deposits" data-testid="tab-deposits">Deposits held</TabsTrigger>
           <TabsTrigger value="history" data-testid="tab-history">History</TabsTrigger>
         </TabsList>
         <TabsContent value="verify" className="mt-4">{isLoading ? <Skeleton className="h-40 w-full" /> : <PaymentsList rows={pending} onReview={setReview} />}</TabsContent>
         {canTables && <TabsContent value="reservations" className="mt-4"><ReservationsList pendingByRef={new Map(pending.filter((p) => p.kind === "table").map((p) => [p.targetRef, p]))} onReview={setReview} /></TabsContent>}
+        <TabsContent value="deposits" className="mt-4"><GuestDeposits /></TabsContent>
         <TabsContent value="history" className="mt-4">{isLoading ? <Skeleton className="h-40 w-full" /> : <PaymentsList rows={rows.filter((r) => r.status !== "pending")} onReview={setReview} />}</TabsContent>
       </Tabs>
       {review && <ReviewDialog row={review} onClose={() => setReview(null)} />}

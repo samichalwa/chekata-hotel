@@ -561,6 +561,9 @@ export const expenses = pgTable("expenses", {
   paidTo: text("paid_to"),
   notes: text("notes"),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  bankAccountId: integer("bank_account_id"), // paid from
+  accountId: integer("account_id"), // expense account charged
+  journalEntryId: integer("journal_entry_id"), // Finance entry (server/expenses.ts)
 });
 
 export const insertExpenseSchema = createInsertSchema(expenses).omit({ id: true });
@@ -1217,7 +1220,7 @@ export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 // ---------- Inventory: Stock Ledger (perpetual, one row per movement) ----------
-export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "receipt_reversed", "supplier_return", "return_cancelled", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void"] as const;
+export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "receipt_reversed", "supplier_return", "return_cancelled", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void", "fnb_sale", "fnb_sale_reversed"] as const;
 export type StockTransactionType = typeof STOCK_TRANSACTION_TYPES[number];
 
 export const stockLedger = pgTable("stock_ledger", {
@@ -1626,6 +1629,10 @@ export const rentInvoicePayments = pgTable("rent_invoice_payments", {
   journalEntryId: integer("journal_entry_id"),
   paidAt: bigint("paid_at", { mode: "number" }).notNull(),
   recordedBy: text("recorded_by").notNull(),
+  reversedAt: bigint("reversed_at", { mode: "number" }), // entered in error (server/reversals.ts)
+  reversedBy: text("reversed_by"),
+  reverseReason: text("reverse_reason"),
+  voidReference: text("void_reference"),
 });
 export const insertRentInvoicePaymentSchema = createInsertSchema(rentInvoicePayments).omit({ id: true });
 export type InsertRentInvoicePayment = z.infer<typeof insertRentInvoicePaymentSchema>;

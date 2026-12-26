@@ -13,6 +13,7 @@ import { requireModule } from "./auth";
 import { issueDocument } from "./documents";
 import { sendSms } from "./sms";
 import { priceDish } from "./menu";
+import { billDue, holdDeposit, settleDeposit } from "./guest-deposits";
 import { orders, orderItems, posCustomers, type Order, type OrderItem, type PosCustomer } from "@shared/schema";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -143,8 +144,8 @@ export function registerPosRoutes(app: Express, deps: {
   const M = requireModule("bar-restaurant");
 
   async function billJson(c: PosCustomer) {
-    const b = await customerBill(c);
-    return { ...b.customer, orders: b.orders, total: b.total, paid: b.paid, balance: b.balance, unpaidClosed: b.unpaidClosed, roomPosted: b.roomPosted, pending: await hasPendingCustomerPayment(c) };
+    const b = await customerBill(c), d = await billDue(c, b.balance);
+    return { ...b.customer, depositHeld: d.deposit, due: d.due, orders: b.orders, total: b.total, paid: b.paid, balance: b.balance, unpaidClosed: b.unpaidClosed, roomPosted: b.roomPosted, pending: await hasPendingCustomerPayment(c) };
   }
 
   // Waiters / bartenders come from the HR staff register (active staff only).
@@ -342,21 +343,38 @@ export function registerPosRoutes(app: Express, deps: {
       const c = await getCustomer(Number(req.params.id));
       if (!c) return res.status(404).json({ error: "Customer not found" });
       if (c.status !== "open") return res.status(400).json({ error: "This customer's bill is already closed." });
-      const bill = await customerBill(c);
-      const chk = await deps.checkRecordPayment(req.body, bill.balance, { targetRef: c.customerNo });
+      const owed = await billDue(c);
+      if (owed.deposit > 0 && !(owed.due > 0)) return res.status(409).json({ error: `The deposit held covers this bill. Use "Settle with deposit".` });
+      const chk = await deps.checkRecordPayment(req.body, owed.due, { targetRef: c.customerNo });
       if ("error" in chk) return res.status(chk.status).json({ error: chk.error });
       lock = chk.lock;
+      const fromDeposit = owed.deposit > 0 ? await settleDeposit(c, who(req)) : null;
       const r = await applyCustomerPayment(c, { amount: chk.amount, method: chk.method, reference: chk.reference, by: who(req) });
+      if (fromDeposit) r.receipts.unshift(...fromDeposit.receipts);
+      const held = chk.excess > 0 ? await holdDeposit({ guestName: c.name || c.customerNo, phone: c.phone, email: c.email, source: "overpaid", sourceRef: c.customerNo, about: `bill ${c.customerNo}`, amount: chk.excess, method: chk.method, reference: chk.reference, by: who(req) }) : null;
       if (c.phone) {
         const s = await storage.getSettings();
         void sendSms({ source: "Bar & Restaurant", settings: s, to: c.phone,
           message: `Hi${c.name ? ` ${firstName(c.name)}` : ""}, payment received for bill ${c.customerNo} at ${s.hotelName}: ${kes(r.paid)}${chk.reference ? ` (${chk.reference})` : ""}. ${r.balance > 0.5 ? `Balance: ${kes(r.balance)}.` : "Paid in full."} Thank you!` }).catch(() => {});
       }
-      res.status(201).json({ ...r, customer: await billJson((await getCustomer(c.id))!) });
+      res.status(201).json({ ...r, held, depositUsed: fromDeposit?.used ?? 0, customer: await billJson((await getCustomer(c.id))!) });
     } catch (err: any) {
       if (/duplicate key|unique/i.test(String(err?.message))) return res.status(409).json({ error: "That payment reference has already been used. Each payment reference can only be used once." });
-      res.status(500).json({ error: err?.message ?? "Couldn't record the payment" });
+      res.status(err?.status ?? 500).json({ error: err?.message ?? "Couldn't record the payment" });
     } finally { if (lock) (await import("./payment-refs")).inFlight.delete(lock); }
+  });
+
+  // The guest's table deposit (or earlier overpayment) is taken off this bill.
+  app.post("/api/pos/customers/:id/use-deposit", M, async (req, res) => {
+    try {
+      const c = await getCustomer(Number(req.params.id));
+      if (!c) return res.status(404).json({ error: "Customer not found" });
+      if (c.status !== "open") return res.status(400).json({ error: "This customer's bill is already closed." });
+      if (await hasPendingCustomerPayment(c)) return res.status(409).json({ error: "The guest has paid this bill by M-Pesa and it is waiting in Online bookings & payments. Verify or reject that payment first." });
+      const r = await settleDeposit(c, who(req));
+      if (!r) return res.status(409).json({ error: "There is no deposit held for this bill." });
+      res.status(201).json({ ...r, customer: await billJson((await getCustomer(c.id))!) });
+    } catch (err: any) { res.status(err?.status ?? 500).json({ error: err?.message ?? "Couldn't use the deposit" }); }
   });
 
   // Manual close of a bill that was not fully paid — reason required; the unpaid part is not income.
@@ -368,8 +386,9 @@ export function registerPosRoutes(app: Express, deps: {
       const reason = String(req.body?.reason ?? "").trim();
       if (reason.length < 3) return res.status(400).json({ error: "Give the reason for closing a bill that is not fully paid." });
       if (await hasPendingCustomerPayment(c)) return res.status(409).json({ error: "The guest has paid this bill by M-Pesa and it is waiting in Online bookings & payments. Verify or reject that payment first." });
-      const bill = await customerBill(c);
       const by = who(req);
+      if ((await settleDeposit(c, by))?.settled) return res.json(await billJson((await getCustomer(c.id))!));
+      const bill = await customerBill(c);
       await sql`UPDATE orders SET status = 'cancelled', notes = COALESCE(notes || ' | ', '') || 'Empty order dropped on close' WHERE customer_id = ${c.id} AND status = 'open' AND total_amount <= 0`;
       for (const o of bill.orders) {
         if (o.status !== "open" || !(o.net > 0)) continue;
@@ -380,7 +399,7 @@ export function registerPosRoutes(app: Express, deps: {
       const status = bill.balance > 0.004 ? "closed_unpaid" : "settled";
       await sql`UPDATE pos_customers SET status = ${status}, close_reason = ${reason}, closed_by = ${by}, closed_at = ${Date.now()} WHERE id = ${c.id}`;
       res.json(await billJson((await getCustomer(c.id))!));
-    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Couldn't close the bill" }); }
+    } catch (err: any) { res.status(err?.status ?? 500).json({ error: err?.message ?? "Couldn't close the bill" }); }
   });
 
   // Post the unpaid orders to an accommodation guest's room bill.
@@ -393,6 +412,8 @@ export function registerPosRoutes(app: Express, deps: {
       const bookingId = Number(req.body?.bookingId);
       const bk = bookingId ? await storage.getAccommodationBooking(bookingId) : undefined;
       if (!bk || !["confirmed", "checked_in"].includes(bk.status)) return res.status(400).json({ error: "Choose a guest whose room booking is confirmed or checked in." });
+      const dep = await settleDeposit(c, who(req));
+      if (dep?.settled) return res.json({ posted: 0, depositUsed: dep.used, bookingId: bk.id, documents: dep.receipts, customer: await billJson((await getCustomer(c.id))!) });
       const bill = await customerBill(c);
       const toPost = bill.orders.filter((o) => o.status === "open" && o.owed > 0);
       if (!toPost.length) return res.status(400).json({ error: "There is nothing unpaid to post to the room." });
@@ -425,7 +446,7 @@ export function registerPosRoutes(app: Express, deps: {
       await sql`UPDATE pos_customers SET status = 'room_posted', accommodation_booking_id = ${bk.id}, closed_by = ${by}, closed_at = ${Date.now()},
         name = COALESCE(name, ${bk.guestName}) WHERE id = ${c.id}`;
       res.json({ posted: charge, bookingId: bk.id, documents: docs, customer: await billJson((await getCustomer(c.id))!) });
-    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Couldn't post to the room" }); }
+    } catch (err: any) { res.status(err?.status ?? 500).json({ error: err?.message ?? "Couldn't post to the room" }); }
   });
 
   // The customer's bill (all orders, times, servers) as a PDF document — print, email, WhatsApp.

@@ -29,6 +29,10 @@ import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
+import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
+import { fnbStockAfterSave, registerFnbStockRoutes } from "./fnb-stock";
+import { registerExpenseRoutes } from "./expenses";
+import { registerReversalRoutes, approverInUse } from "./reversals";
 import { registerPosRoutes, recomputeOrderTotal, getCustomer } from "./pos";
 import { registerMenuRoutes, priceDish } from "./menu";
 import { registerWaterDepositRoutes } from "./water-deposits";
@@ -366,6 +370,7 @@ export async function registerRoutes(
   registerStoreAccess(app);
   // No payment reference (M-Pesa code, slip, bank ref) may ever be recorded twice.
   app.use("/api", paymentReferenceGuard);
+  app.use("/api", fnbStockAfterSave);
   // SHPMS is the master for linked tenants/leases/invoices (server/shpms.ts).
   app.use("/api", shpmsWriteGuard);
   registerOnlineBookingStaffRoutes(app);
@@ -473,6 +478,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: "You can't deactivate your own account." });
       }
       if (target.isAdmin && target.active && (isAdmin === false || active === false) && await lastAdmin(id)) return res.status(400).json({ error: "This is the last active administrator." });
+      if (active === false && target.active) { const inUse = await approverInUse(id); if (inUse) return res.status(409).json({ error: inUse }); }
       const willBeAdmin = typeof isAdmin === "boolean" ? isAdmin : !!target.isAdmin;
       if (username && !willBeAdmin && !STAFF_EMAIL_REGEX.test(username.trim())) {
         return res.status(400).json({ error: "Staff accounts must use a @thechekata.com email address as their username." });
@@ -512,6 +518,8 @@ export async function registerRoutes(
     if (!target) return res.status(404).json({ error: "User not found" });
     if (target.isAdmin && !by.isAdmin) return res.status(403).json({ error: "Only an administrator can delete an administrator." });
     if (target.isAdmin && target.active && await lastAdmin(id)) return res.status(400).json({ error: "This is the last active administrator." });
+    const inUse = await approverInUse(id);
+    if (inUse) return res.status(409).json({ error: inUse });
     await storage.deleteUser(id);
     await logChange(sql, by.username, target.fullName, "-", "user deleted");
     res.status(204).end();
@@ -1163,7 +1171,8 @@ export async function registerRoutes(
     const reference = String(body?.paymentReference ?? "").trim().toUpperCase() || null;
     if (!(due > 0.004)) return { error: "This booking is already fully paid.", status: 409 } as const;
     if (!(amount > 0)) return { error: "Enter the amount received.", status: 400 } as const;
-    if (amount > due + 0.5) return { error: `That is more than the balance of KES ${Math.round(due).toLocaleString("en-KE")}.`, status: 400 } as const;
+    const over = amount > due + 0.5 ? Math.round((amount - due) * 100) / 100 : 0;
+    if (over && body?.keepExcess !== true) return { error: `That is more than the balance of KES ${Math.round(due).toLocaleString("en-KE")}. Tick "Keep the extra as a deposit" if the guest really paid it.`, status: 400 } as const;
     if (!["cash", "mpesa", "card", "bank_transfer"].includes(method)) return { error: "Choose how the guest paid.", status: 400 } as const;
     if (method === "mpesa" && !reference) return { error: "Enter the M-Pesa code.", status: 400 } as const;
     if (opts.targetRef) {
@@ -1180,8 +1189,9 @@ export async function registerRoutes(
         lock = key; inFlight.add(key);
       }
     }
-    return { amount, method, reference, lock } as const;
+    return { amount: over ? Math.round(due * 100) / 100 : amount, excess: over, method, reference, lock } as const;
   }
+  const actingName = (req: any): string => req.user?.fullName ?? req.user?.username ?? "staff";
   const paidSms = (name: string, what: string, amount: number, reference: string | null, balance: number) =>
     `Hi ${firstName(name)}, payment received for your ${what} at The Chekata: KES ${amount.toLocaleString("en-KE")}${reference ? ` (${reference})` : ""}. ${balance > 0.5 ? `Balance: KES ${Math.round(balance).toLocaleString("en-KE")}.` : "Paid in full."} Thank you!`;
 
@@ -1210,6 +1220,7 @@ export async function registerRoutes(
         totalAmount: updated.totalAmount, amountPaid: updated.amountPaid, balance: updated.totalAmount - updated.amountPaid,
         paymentAmount: c.amount, paymentMethod: c.method, paymentReference: c.reference,
       });
+      if (c.excess) await holdDeposit({ guestName: updated.guestName, phone: updated.guestPhone, email: updated.guestEmail, source: "overpaid", sourceRef: updated.bookingRef ?? `Room booking ${updated.id}`, about: `${room?.name ?? "room"} booking`, amount: c.excess, method: c.method, reference: c.reference, by: actingName(req) });
       if (updated.guestPhone) void sendSms({ source: "Room payment", settings: await storage.getSettings(), to: updated.guestPhone, message: paidSms(updated.guestName, "room booking", c.amount, c.reference, balance) }).catch(() => {});
       res.json({ ok: true, amount: c.amount, balance, status: updated.status, _document: { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken } });
     } catch (err) { handleZodError(res, err); }
@@ -1240,6 +1251,7 @@ export async function registerRoutes(
         totalAmount: updated.totalAmount, amountPaid: updated.amountPaid, balance: updated.totalAmount - updated.amountPaid,
         paymentAmount: c.amount, paymentMethod: c.method, paymentReference: c.reference,
       });
+      if (c.excess) await holdDeposit({ guestName: updated.clientName, phone: updated.clientPhone, email: updated.clientEmail, source: "overpaid", sourceRef: `Event ${updated.id}`, about: `${facility?.name ?? "facility"} booking`, amount: c.excess, method: c.method, reference: c.reference, by: actingName(req) });
       if (updated.clientPhone) void sendSms({ source: "Facility payment", settings: await storage.getSettings(), to: updated.clientPhone, message: paidSms(updated.clientName, `${facility?.name ?? "booking"} booking`, c.amount, c.reference, balance) }).catch(() => {});
       res.json({ ok: true, amount: c.amount, balance, status: updated.status, _document: { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken } });
     } catch (err) { handleZodError(res, err); }
@@ -1284,6 +1296,7 @@ export async function registerRoutes(
         lineItems: paidLines, totalAmount: total, amountPaid: paid, balance: total - paid,
         paymentAmount: amount, paymentMethod: method, paymentReference: reference,
       });
+      if (c.excess) await holdDeposit({ guestName: primary.guestName, phone: primary.guestPhone, email: primary.guestEmail, source: "overpaid", sourceRef: b.bookingRef, about: "movie room booking", amount: c.excess, method, reference, by: actingName(req) });
       if (primary.guestPhone) {
         const bal = total - paid;
         const msg = `Hi ${firstName(primary.guestName)}, payment received for your Movie Room booking at The Chekata: KES ${amount.toLocaleString("en-KE")}${reference ? ` (${reference})` : ""}. ${bal > 0.5 ? `Balance: KES ${Math.round(bal).toLocaleString("en-KE")}.` : "Paid in full."} Thank you!`;
@@ -1554,29 +1567,6 @@ export async function registerRoutes(
   });
   app.delete("/api/staff/:id", requireModule("staff"), deleteGuard("staff"), async (req, res) => {
     await storage.deleteStaff(Number(req.params.id));
-    res.status(204).end();
-  });
-
-  // ---------- Expenses ----------
-  app.get("/api/expenses", requireModule("expenses"), async (_req, res) => {
-    res.json(await storage.listExpenses());
-  });
-  app.post("/api/expenses", requireModule("expenses"), async (req, res) => {
-    try {
-      const data = insertExpenseSchema.parse(req.body);
-      res.status(201).json(await storage.createExpense(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/expenses/:id", requireModule("expenses"), async (req, res) => {
-    try {
-      const data = insertExpenseSchema.partial().parse(req.body);
-      const updated = await storage.updateExpense(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Expense not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.delete("/api/expenses/:id", requireModule("expenses"), async (req, res) => {
-    await storage.deleteExpense(Number(req.params.id));
     res.status(204).end();
   });
 
@@ -2028,6 +2018,7 @@ export async function registerRoutes(
         const d = r.day;
         const per = periods.filter((p) => d >= p.start_date && d <= p.end_date).pop();
         if (per && per.status === "closed") return `Accounting period "${per.name}" is closed — reopen it in Accounting Periods.`;
+        if (r.category === "guest_deposit") return null;
         if (!(cfg.income[r.category] || cfg.income.default)) return `No income account chosen for ${r.category} (Settings → Receipts to Finance).`;
         return null;
       };
@@ -3603,15 +3594,6 @@ export async function registerRoutes(
       res.status(400).json({ error: err?.message ?? "Failed to record water sale" });
     }
   });
-  app.post("/api/water-sales/:id/cancel", requireModule("water-sales"), async (req, res) => {
-    try {
-      const schema = z.object({ reason: z.string().min(1, "A cancellation reason is required") });
-      const { reason } = schema.parse(req.body);
-      const updated = await storage.cancelWaterSale(Number(req.params.id), reason);
-      if (!updated) return res.status(404).json({ error: "Water sale not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
   app.post("/api/water-sales/:id/credit-note", requireModule("water-sales"), async (req, res) => {
     try {
       const schema = z.object({ amount: z.number().positive(), reason: z.string().min(1) });
@@ -3651,6 +3633,10 @@ export async function registerRoutes(
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
+  registerGuestDepositRoutes(app);
+  registerFnbStockRoutes(app);
+  registerExpenseRoutes(app);
+  registerReversalRoutes(app);
   registerMenuRoutes(app);
   registerWaterDepositRoutes(app);
   registerMeterReadingRoutes(app);

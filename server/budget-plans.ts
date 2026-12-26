@@ -90,7 +90,7 @@ export async function lockedTarget(where: { id: number } | { month: string; stre
 const accounts = async (tx: any = sql) => await tx`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link FROM chart_of_accounts a LEFT JOIN budget_account_links k ON k.account_code = a.code WHERE a.type IN ('income', 'expense') AND a.active = 1 ORDER BY a.code` as any[];
 /** The stream a receipt was issued for, as Finance notes it on the income line ("bar income"). It keeps apart streams that share one account. */
 const RECEIPT_STREAM: Record<string, string> = { accommodation: "accommodation", facility: "conference", movie: "movie_seats", bar: "bar", restaurant: "restaurant", tenancy: "shop_rentals", water: "water_sales", water_bill: "water_bills", wifi: "wifi_hotspot", shop: "hotel_shop" };
-const receiptCategory = () => sql`CASE WHEN j.source_module = 'receipts' THEN substring(l.description from '^([a-z_]+) income') WHEN j.source_module IN ('tenants', 'shpms') THEN 'tenancy' END`;
+const receiptCategory = () => sql`CASE WHEN j.source_module IN ('receipts', 'guest-deposits') THEN substring(l.description from '^([a-z_]+) income') WHEN j.source_module IN ('tenants', 'shpms') THEN 'tenancy' END`;
 const streamOf = (p: { code: string; type: string; stream?: string | null; link?: string | null; category?: string | null }) =>
   (p.category === "tenancy" ? linkOf(p) || RECEIPT_STREAM.tenancy : RECEIPT_STREAM[p.category ?? ""] ?? linkOf(p));
 /** Every income stream in Lists, in order, with Other last. */

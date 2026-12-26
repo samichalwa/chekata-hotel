@@ -47,8 +47,9 @@ export async function routeTo(type: "supplier_bill" | "payment_voucher", amount:
   return { ruleId: rule?.id ?? null, status: rule && (rule.reviewerUserId != null || rule.reviewerPosition?.trim()) ? "pending_review" : "pending_approval" };
 }
 /** Who may act at this step. A refusal says who can. */
-export async function mustDecide(ruleId: number | null, status: string, a: Actor, what: string) {
+export async function mustDecide(ruleId: number | null, status: string, a: Actor, what: string, requestedBy?: string | null) {
   if (a.isAdmin) return;
+  if (requestedBy) await storage.assertNotOwnRequest(a, requestedBy);
   if (status !== "pending_review") return storage.assertFinalApprover(ruleId, a, what);
   const rule = ruleId ? await storage.getApprovalMatrixRule(ruleId) : undefined, position = rule?.reviewerPosition?.trim();
   if (rule) try { return await storage.assertApprovalActor(rule, "review", a); } catch { /* refused below, by name */ }

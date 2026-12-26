@@ -100,7 +100,7 @@ export function registerVoucherRoutes(app: Express) {
     const cur = await read(idOf(req)), reason = str(req.body?.reason, 300), at = step === "review" ? ["pending_review"] : step === "approve" ? ["pending_approval"] : ["pending_review", "pending_approval"];
     if (!at.includes(cur.status)) throw new ShopError(cur.status === "draft" ? `Submit ${cur.voucher_number} for approval first.` : `${cur.voucher_number} is ${plain(cur.status)}.`, 409);
     if (step === "reject" && !reason) throw new ShopError("Enter the reason.");
-    await mustDecide(cur.approval_rule_id, cur.status, actor(req), `${step} this voucher`);
+    await mustDecide(cur.approval_rule_id, cur.status, actor(req), `${step} this voucher`, step === "reject" ? null : cur.requested_by);
     const now = Date.now(), set: any = step === "review" ? { status: "pending_approval", reviewed_by: who(req), reviewed_at: now } : step === "approve" ? { status: "approved", approved_by: who(req), approved_at: now } : { status: "rejected", cancel_reason: reason };
     const [v] = await sql`UPDATE payment_vouchers SET ${sql(set)} WHERE id = ${cur.id} AND status = ${cur.status} RETURNING *` as any[];
     if (!v) throw new ShopError("Someone else has just dealt with this voucher. Refresh the page.", 409);

@@ -69,6 +69,9 @@ const OWNERS: Record<string, string> = {
   tenants: "This entry came from a tenant invoice or payment. Cancel the invoice under Tenants, or post a correcting entry.",
   shpms: "This entry came from SHPMS. Correct it in SHPMS and it will update here.",
   shop: "This entry came from the Hotel Shop. Correct the sale there instead.",
+  "guest-deposits": "This entry came from a guest deposit. Correct it under Online bookings & payments, Deposits held.",
+  "fnb-cost": "This entry came from bar and restaurant sales. It is corrected when the order is.",
+  expenses: "This entry came from Expenses. Change or delete the expense there instead.",
   "water-deposits": "This entry came from a water deposit. Correct the deposit under Water instead.",
 };
 /** Why a Finance entry can't be cancelled on its own, or null. */

@@ -11,6 +11,7 @@ import { SHOP_DEFAULTS, type ShopOrder, type ShopProduct, type ShopSettings } fr
 import { duplicateRefMessage, findReferenceUse, inFlight, isRealRef, normalizeRef } from "./payment-refs";
 import { issueDocument } from "./documents";
 import { sendSms } from "./sms";
+import { holdDeposit } from "./guest-deposits";
 import { hotelToday } from "./director";
 import { getCurrentEnvironment, runWithEnvironment } from "./db-context";
 import { firstName } from "@shared/names";
@@ -239,6 +240,7 @@ export async function text(to: string | null, message: string) {
 
 // ---------- customer M-Pesa payments (also used by Online bookings & payments) ----------
 export async function confirmShopPayment(paymentId: number, by: string, note: string | null = null) {
+  let paid: any = null;
   const id = await sql.begin(async (tx: any) => {
     const [p] = await tx`SELECT * FROM online_payments WHERE id = ${paymentId} AND kind = 'shop' FOR UPDATE`;
     if (!p) throw new ShopError("Payment not found", 404);
@@ -248,9 +250,11 @@ export async function confirmShopPayment(paymentId: number, by: string, note: st
     if (n(p.amount) + 0.5 < n(o.total)) throw new ShopError(`The order is ${kes(n(o.total))} but the customer paid ${kes(n(p.amount))}. Reject this payment, or take the full amount first.`, 409);
     await sell(tx, o.id, { method: "mpesa", reference: p.mpesa_code, bookingId: null, by });
     await tx`UPDATE online_payments SET status = 'verified', reviewed_by = ${by}, reviewed_at = ${Date.now()}, review_note = ${note} WHERE id = ${p.id}`;
+    paid = p;
     return o.id as number;
   }) as number;
   const r = await afterSale(id, by), o = await loadOrder(id);
+  if (n(paid?.amount) - o.total > 0.5) await holdDeposit({ guestName: o.customerName || paid.guest_name || "Customer", phone: o.phone, email: o.email, source: "overpaid", sourceRef: o.orderNo, about: `shop order ${o.orderNo}`, amount: n(paid.amount) - o.total, method: "mpesa", reference: paid.mpesa_code, by });
   void text(o.phone, `Hi ${firstName(o.customerName ?? "")}, we have received ${kes(o.total)} for shop order ${o.orderNo}. We will tell you when it is ready. - The Chekata`);
   return r.document;
 }

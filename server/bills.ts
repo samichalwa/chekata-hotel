@@ -384,7 +384,7 @@ export function registerBillRoutes(app: Express) {
     const id = idOf(req), cur = await oneBill(id), reason = str(req.body?.reason, 300);
     if (!(step === "review" ? ["pending_review"] : step === "approve" ? ["pending_approval"] : ["pending_review", "pending_approval"]).includes(cur.status)) throw new ShopError(cur.status === "waiting_goods" ? `${cur.number} is held for quantity. ${cur.reasons[0]}` : `${cur.number} is ${plain(cur.status)}.`, 409);
     if (step === "reject" && !reason) throw new ShopError("Enter the reason.");
-    await mustDecide(cur.ruleId, cur.status, actor(req), `${step} this bill`);
+    await mustDecide(cur.ruleId, cur.status, actor(req), `${step} this bill`, step === "reject" ? null : cur.requestedBy);
     await sql.begin(async (tx: any) => {
       const b = await locked(tx, id, cur.poId);
       // Changed or decided since it was read: the check above no longer covers it.

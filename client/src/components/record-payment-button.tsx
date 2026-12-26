@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Banknote, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,15 +37,17 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [sms, setSms] = useState("");
+  const [keep, setKeep] = useState(false); // the guest paid more: hold the rest as a deposit
   const [paid, setPaid] = useState<{ code: string; on: string } | null>(null); // date on the pasted message
-  useEffect(() => { if (open) { setAmount(due > 0.5 ? String(Math.round(due)) : ""); setMethod(""); setReference(""); setSms(""); setPaid(null); } }, [open, due]);
+  useEffect(() => { if (open) { setAmount(due > 0.5 ? String(Math.round(due)) : ""); setMethod(""); setReference(""); setSms(""); setPaid(null); setKeep(false); } }, [open, due]);
   const amt = Number(amount);
-  const valid = amt > 0 && (allowAdvance || amt <= due + 0.5) && !!method && (method !== "mpesa" || reference.trim().length > 0);
+  const over = amt > Math.max(0, due) + 0.5;
+  const valid = amt > 0 && (allowAdvance || !over || keep) && !!method && (method !== "mpesa" || reference.trim().length > 0);
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("POST", endpoint, { ...extraBody, amount: amt, paymentMethod: method, paymentReference: reference.trim() || null,
+    mutationFn: async () => (await apiRequest("POST", endpoint, { ...extraBody, ...(over && !allowAdvance ? { keepExcess: true } : {}), amount: amt, paymentMethod: method, paymentReference: reference.trim() || null,
       ...(paid && paid.code === reference.trim() && endpoint.startsWith("/api/water-billing/") ? { paidOn: paid.on } : {}) })).json(),
     onSuccess: (r: any) => {
-      for (const k of [...invalidate, ["/api/documents"], ["/api/director/summary"], ["/api/online-payments"]]) queryClient.invalidateQueries({ queryKey: k });
+      for (const k of [...invalidate, ["/api/documents"], ["/api/director/summary"], ["/api/online-payments"], ["/api/guest-deposits"]]) queryClient.invalidateQueries({ queryKey: k });
       toast({ title: "Payment recorded — receipt issued", description: r.balance > 0.5 ? `Balance still due: ${formatKES(r.balance)}` : "Paid in full." });
       setOpen(false);
     },
@@ -83,7 +86,7 @@ export function RecordPaymentButton({ endpoint, due, guestName, summary, invalid
           <div className="space-y-1.5">
             <Label htmlFor="rp-amount">Amount received (KES)<Req /></Label>
             <Input id="rp-amount" type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-record-payment-amount" />
-            {amt > Math.max(0, due) + 0.5 && (allowAdvance ? <p className="text-xs text-muted-foreground">{formatKES(amt - Math.max(0, due))} will be kept as an advance on the account.</p> : <p className="text-xs text-destructive">More than the balance due.</p>)}
+            {over && (allowAdvance ? <p className="text-xs text-muted-foreground">{formatKES(amt - Math.max(0, due))} will be kept as an advance on the account.</p> : <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={keep} onCheckedChange={(v) => setKeep(v === true)} data-testid="checkbox-keep-excess" /><span>More than the balance due. Keep the extra {formatKES(amt - Math.max(0, due))} as a deposit.<Req /></span></label>)}
           </div>
           <div className="space-y-1.5">
             <Label>Payment method<Req /></Label>
