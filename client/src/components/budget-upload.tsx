@@ -18,9 +18,9 @@ import { apiRequest, authedFetch } from "@/lib/queryClient";
 const asText = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("The file couldn't be opened.")); r.readAsDataURL(f); });
 
 /** Download the budget file, fill it in, upload it: the file is checked first, then becomes a new draft. */
-export function UploadBudgetDialog({ plans, from, onClose, onCreated }: { plans: BudgetPlanSummary[]; from: number | null; onClose: () => void; onCreated: (p: BudgetPlan) => void }) {
+export function UploadBudgetDialog({ plans, onClose, onCreated }: { plans: BudgetPlanSummary[]; onClose: () => void; onCreated: (p: BudgetPlan) => void }) {
   const { toast } = useToast(), box = useRef<HTMLInputElement>(null);
-  const [source, setSource] = useState(from ? String(from) : "start"), [file, setFile] = useState<{ name: string; data: string } | null>(null), [name, setName] = useState("");
+  const [source, setSource] = useState("start"), [file, setFile] = useState<{ name: string; data: string } | null>(null), [name, setName] = useState("");
   const download = useMutation({
     mutationFn: async () => {
       const r = await authedFetch(`/api/budget-file${source === "start" ? "" : `?from=${source}`}`), url = URL.createObjectURL(await r.blob()), a = document.createElement("a");

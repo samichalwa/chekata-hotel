@@ -210,7 +210,7 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
           </form>
         </DialogContent>
       </Dialog>
-      {uploading && <UploadBudgetDialog plans={plans ?? []} from={id} onClose={() => setUploading(false)} onCreated={added} />}
+      {uploading && <UploadBudgetDialog plans={plans ?? []} onClose={() => setUploading(false)} onCreated={added} />}
       {approving && plan && <ApproveDialog plan={plan} busy={approve.isPending} onClose={() => setApproving(false)} onApprove={() => approve.mutate()} />}
       <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent>
