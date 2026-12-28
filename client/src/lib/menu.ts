@@ -1,10 +1,10 @@
-import {
+import { Contact,
   LayoutDashboard, CalendarRange, Globe, BedDouble, PartyPopper, Clapperboard, UtensilsCrossed, Users, Receipt, FileBarChart, FileText,
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-  HandCoins, Scale } from "lucide-react";
+  HandCoins, Scale, UsersRound } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -22,6 +22,10 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: "Front Office", block: "Operations", icon: ConciergeBell, items: [
     { sub: "Accommodation", title: "Room bookings", url: "/accommodation", icon: BedDouble, page: "Accommodation" },
     { sub: "Accommodation", title: "Rooms & rates", url: "/accommodation/rooms", icon: DoorOpen },
+    { sub: "Accommodation", title: "Group bookings", url: "/groups", icon: UsersRound },
+    { sub: "Accommodation", title: "Guests", url: "/guests", icon: Contact },
+    { sub: "Quotations", title: "Quotations", url: "/quotations", icon: FileText },
+    { sub: "Quotations", title: "Quotation setup", url: "/quotations/setup", icon: SlidersHorizontal },
     { sub: "Events", title: "Conference & events", url: "/facilities", icon: PartyPopper },
     { sub: "Events", title: "Movie room seats", url: "/movie-room", icon: Clapperboard, page: "Movie room" },
     { sub: "Cashier shifts", title: "My shift", url: "/cashier-shift", icon: Banknote, page: "Cashier shift" },

@@ -58,6 +58,9 @@ import WifiPage from "@/pages/wifi";
 import ShopPage from "@/pages/shop";
 import PublicShopPage, { PublicShopOrder } from "@/pages/public-shop";
 import InspectionsPage from "@/pages/inspections";
+import GuestsPage from "@/pages/guests";
+import GroupsPage from "@/pages/groups";
+import QuotationsPage from "@/pages/quotations";
 import CashierShiftPage from "@/pages/cashier-shift";
 import HousekeepingPage from "@/pages/housekeeping";
 import ExpiryPage from "@/pages/expiry";
@@ -162,6 +165,9 @@ function AppRouter() {
       <Route path="/shop/:tab?" component={() => <Guarded component={ShopPage} />} />
       <Route path="/wifi/:tab?" component={() => <Guarded component={WifiPage} />} />
       <Route path="/inspections/:tab?" component={() => <Guarded component={InspectionsPage} />} />
+      <Route path="/guests" component={() => <Guarded component={GuestsPage} />} />
+      <Route path="/groups" component={() => <Guarded component={GroupsPage} />} />
+      <Route path="/quotations/:tab?" component={() => <Guarded component={QuotationsPage} />} />
       <Route path="/cashier-shift/:tab?" component={() => <Guarded component={CashierShiftPage} />} />
       <Route path="/housekeeping/:tab?" component={() => <Guarded component={HousekeepingPage} />} />
       <Route path="/guest-reviews/:tab?" component={() => <Guarded component={GuestReviewsPage} />} />

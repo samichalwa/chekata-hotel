@@ -28,8 +28,8 @@ const TZ = 3 * 3600_000;
 const nairobiDate = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10);
 export const nairobiToday = () => nairobiDate(Date.now());
 const parse = (j: unknown): any => { try { return JSON.parse(String(j || "{}")); } catch { return {}; } };
-const LINK: Record<string, string> = { accommodation: "/accommodation", facility: "/facilities", movie: "/movie-room", bar: "/bar-restaurant", restaurant: "/bar-restaurant", tenancy: "/tenants", water: "/water-sales", water_bill: "/water-sales", wifi: "/wifi", shop: "/shop/sales", guest_deposit: "/online-bookings" };
-const STREAM: Record<string, string> = { accommodation: "Accommodation", facility: "Conference & facilities", movie: "Movie room", bar: "Bar", restaurant: "Restaurant", tenancy: "Shop rent & electricity", water: "Water sales", water_bill: "Metered water bills", wifi: "Wi-Fi hotspot vouchers", shop: "Hotel shop", guest_deposit: "Guest deposits held" };
+const LINK: Record<string, string> = { accommodation: "/accommodation", facility: "/facilities", movie: "/movie-room", bar: "/bar-restaurant", restaurant: "/bar-restaurant", tenancy: "/tenants", water: "/water-sales", water_bill: "/water-sales", wifi: "/wifi", shop: "/shop/sales", guest_deposit: "/online-bookings", group_extra: "/groups" };
+const STREAM: Record<string, string> = { accommodation: "Accommodation", facility: "Conference & facilities", movie: "Movie room", bar: "Bar", restaurant: "Restaurant", tenancy: "Shop rent & electricity", water: "Water sales", water_bill: "Metered water bills", wifi: "Wi-Fi hotspot vouchers", shop: "Hotel shop", guest_deposit: "Guest deposits held", group_extra: "Group booking extras" };
 
 /** Who is running the checks now, and what they posted. Runs go one at a time. */
 let runner = "System", posted: Posted[] = [], line: Promise<unknown> = Promise.resolve();
@@ -155,7 +155,7 @@ async function checkDuplicateRefs(): Promise<CheckResult> {
     const list = uses.get(r) ?? []; if (!list.some((x) => x.owner === owner)) list.push({ owner, label, refs }); uses.set(r, list);
   };
   const T: [string, string, string, string | null][] = [
-    ["accommodation_bookings", "Room booking", "id", "booking_ref"], ["facility_bookings", "Event booking", "id", null],
+    ["accommodation_bookings", "Room booking", "id", "booking_ref"], ["facility_bookings", "Event booking", "id", null], ["group_extras", "Group extra", "id", null],
     ["movie_seat_bookings", "Movie booking", "booking_ref", "booking_ref"], ["orders", "Bar/restaurant order", "id", null], ["pos_payments", "Bar/restaurant bill payment", "id", null],
     ["payment_vouchers", "Payment voucher", "id", null], ["rent_invoice_payments", "Rent payment", "id", null],
     ["wifi_vouchers", "Wi-Fi voucher", "id", null], ["water_sales", "Water sale", "id", null], ["water_bill_payments", "Metered water payment", "id", null], ["table_reservations", "Table reservation", "reservation_ref", "reservation_ref"],
@@ -163,8 +163,9 @@ async function checkDuplicateRefs(): Promise<CheckResult> {
     ["salary_advances", "Salary advance", "id", null], ["salary_advance_recoveries", "Salary advance paid back", "id", null],
   ];
   for (const [table, label, key, refCol] of T) {
-    const rows = await sql.unsafe(`SELECT ${key} AS k${refCol ? `, ${refCol} AS bref` : ""}, payment_reference FROM ${table} WHERE COALESCE(payment_reference,'') <> ''`) as any[];
-    for (const r of rows) add(r.payment_reference, `${table}:${r.k}`, `${label} ${r.k}`, r.bref ? [String(r.bref)] : []);
+    const rows = await sql.unsafe(`SELECT ${key} AS k, ${["accommodation_bookings", "facility_bookings", "group_extras"].includes(table) ? "group_id" : "NULL"} AS grp${refCol ? `, ${refCol} AS bref` : ""}, payment_reference FROM ${table} WHERE COALESCE(payment_reference,'') <> ''`) as any[];
+    for (const r of rows) add(r.payment_reference, r.grp ? `group:${r.grp}` : `${table}:${r.k}`, r.grp ? `Group booking ${r.grp}` : `${label} ${r.k}`, // one payment covers a whole group
+       r.bref ? [String(r.bref)] : []);
   }
   const op = await sql`SELECT id, mpesa_code, target_ref, kind FROM online_payments WHERE status <> 'rejected'` as any[];
   const items: CheckItem[] = [];
@@ -181,7 +182,7 @@ async function checkBookingBalances(): Promise<CheckResult> {
   const items: CheckItem[] = [];
   const lastDoc = new Map<string, number>();
   const docs = await sql`SELECT d.category, d.source_id, d.payload_json FROM documents d WHERE d.doc_type IN ('receipt','invoice') AND ${ORIGINAL_DOC("d")} ORDER BY d.id` as any[];
-  for (const d of docs) lastDoc.set(`${d.category}:${d.source_id}`, n(parse(d.payload_json).amountPaid));
+  for (const d of docs) lastDoc.set(`${d.category}:${d.source_id}`, ((p) => n(p.bookingPaid ?? p.amountPaid))(parse(d.payload_json)));
   // A refund after a credit note lowers what the booking shows as paid; the receipt keeps the amount received.
   const back = new Map((await sql`SELECT category, source_id, SUM(r.amount)::float8 AS amount FROM credit_refunds r
     WHERE r.document_id > COALESCE((SELECT MAX(d.id) FROM documents d WHERE d.category = r.category AND d.source_id = r.source_id AND d.doc_type IN ('receipt','invoice') AND ${ORIGINAL_DOC("d")}), 0) GROUP BY 1, 2` as any[]).map((r) => [`${r.category}:${r.source_id}`, n(r.amount)]));
@@ -343,7 +344,7 @@ export async function runTaxCheck(month: string, ranBy: string, only?: string): 
   const earlier = await sql`SELECT DISTINCT category, source_id FROM documents WHERE doc_type IN ('invoice','receipt') AND created_at < ${start}` as any[];
   const before = new Set(earlier.map((e) => `${e.category}:${e.source_id}`));
   for (const d of docs) {
-    if (d.doc_type === "credit_note" || d.category === "pos_bill") continue; // pos_bill = statement of orders already counted
+    if (d.doc_type === "credit_note" || d.category === "pos_bill" || d.category === "group_bill") continue; // statements of orders and bookings already counted
     const k = `${d.category}:${d.source_id}`;
     if (before.has(k)) continue;
     const cur = firstSale.get(k);
@@ -361,7 +362,7 @@ export async function runTaxCheck(month: string, ranBy: string, only?: string): 
     const total = n(p.totalAmount ?? d.amount);
     const tb = p.taxBreakdown;
     const label = `${d.doc_type === "invoice" ? "Invoice" : "Receipt"} #${d.id} · ${STREAM[d.category] ?? d.category} · ${d.recipient_name ?? ""}`;
-    const expected = computeInclusiveTaxBreakdown(total, taxes, DOC_CATEGORY_TO_TAX_CATEGORY[d.category]);
+    const expected = computeInclusiveTaxBreakdown(total, taxes, DOC_CATEGORY_TO_TAX_CATEGORY[d.category === "group_extra" ? Object.keys(p.taxSplit ?? {})[0] : d.category]);
     if (!tb) {
       // Issued before tax snapshots were stored on documents: the summary uses today's Settings for it.
       if (expected.lines.length && total > 0) missing.push({ label, detail: `Issued without a stored tax breakdown; counted in the summary at today's rates (${kes(expected.totalTax)} on ${kes(total)}).`, link: "/documents" });

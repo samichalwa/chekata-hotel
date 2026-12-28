@@ -73,6 +73,7 @@ export default function Reports() {
   const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
   const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`] });
   const shopRevenue = hotelShop?.shop ?? 0;
+  const { data: groupExtras } = useQuery<{ restaurant: number; bar: number; facility: number }>({ queryKey: [`/api/reports/group-extras-income?from=${fromDate}&to=${toDate}`] });
 
   const inRange = (d: string) => (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
 
@@ -92,18 +93,19 @@ export default function Reports() {
         const name = facilityById.get(b.facilityId)?.name ?? "Other facility";
         map.set(name, (map.get(name) ?? 0) + b.totalAmount - (b.creditedAmount ?? 0));
       });
+    if (groupExtras?.facility) map.set("Hall extras", groupExtras.facility);
     return map;
-  }, [facilityBookings, facilityById, fromDate, toDate]);
+  }, [facilityBookings, groupExtras, facilityById, fromDate, toDate]);
 
   const facilityRevenue = Array.from(facilityRevenueByName.values()).reduce((s, v) => s + v, 0);
 
   const barRevenue = useMemo(
-    () => orders.filter((o) => o.outlet === "bar" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), 0),
-    [orders, fromDate, toDate]
+    () => orders.filter((o) => o.outlet === "bar" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), groupExtras?.bar ?? 0),
+    [orders, groupExtras, fromDate, toDate]
   );
   const restaurantRevenue = useMemo(
-    () => orders.filter((o) => o.outlet === "restaurant" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), 0),
-    [orders, fromDate, toDate]
+    () => orders.filter((o) => o.outlet === "restaurant" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), groupExtras?.restaurant ?? 0),
+    [orders, groupExtras, fromDate, toDate]
   );
 
   const movieShowById = useMemo(() => new Map(movieShows.map((s) => [s.id, s])), [movieShows]);

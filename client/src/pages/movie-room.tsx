@@ -1,4 +1,5 @@
 import { WaitingChanges } from "@/components/waiting-changes";
+import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -402,12 +403,13 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
         <h3 className="font-semibold">Guest details & payment</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label>Guest name<Req /></Label>
-            <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-guest-name" />
-          </div>
-          <div className="space-y-1.5">
             <Label>Phone (optional)</Label>
             <Input value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} placeholder="07XXXXXXXX" data-testid="input-guest-phone" />
+            <GuestHint phone={guestPhone} name={guestName} email={guestEmail} onFill={(v) => { if (v.name !== undefined) setGuestName(v.name); if (v.email !== undefined) setGuestEmail(v.email); }} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Guest name<Req /></Label>
+            <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-guest-name" />
           </div>
         </div>
         <div className="space-y-1.5">

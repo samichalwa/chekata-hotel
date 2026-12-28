@@ -25,6 +25,12 @@ export async function shopIncome(from?: string, to?: string): Promise<Income> {
     FROM shop_orders WHERE sold_at >= ${start(from)} AND sold_at < ${end(to)} AND voided_at IS NULL` as any[];
   return { amount: n(r.amount), count: n(r.count) };
 }
+/** Meals, drinks and hall extras sold on group bookings, by the day they are for. They belong to the restaurant, bar and conference income. */
+export async function groupExtrasIncome(from?: string, to?: string): Promise<Record<"restaurant" | "bar" | "facility", Income>> {
+  const rows = await sql`SELECT extra, COALESCE(SUM(total - credited),0) AS amount, COUNT(*)::int AS count FROM group_extras WHERE status <> 'cancelled' AND day >= ${from || "0000"} AND day <= ${to || "9999"} GROUP BY extra` as any[];
+  const of = (k: string) => { const r = rows.find((x) => x.extra === k); return { amount: n(r?.amount), count: n(r?.count) }; };
+  return { restaurant: of("restaurant"), bar: of("bar"), facility: of("facility") };
+}
 export async function wifiIncome(from?: string, to?: string): Promise<Income> {
   const [r] = await sql`SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS count
     FROM wifi_vouchers WHERE status <> 'cancelled' AND created_at >= ${start(from)} AND created_at < ${end(to)}` as any[];

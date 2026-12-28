@@ -105,7 +105,7 @@ export const mayOpen = (user: SafeUser | null | undefined, location: string): bo
 
 /** The tabs at a page's own address; every other tab is the last part of its address. */
 const FIRST_TABS: Record<string, string[]> = {
-  "/accommodation": ["bookings"], "/housekeeping": ["rooms"], "/cashier-shift": ["mine"], "/bar-restaurant": ["open", "closed"], "/lists": ["tables"], "/guest-reviews": ["reviews"], "/inspections": ["new"], "/shop": ["till"],
+  "/accommodation": ["bookings"], "/housekeeping": ["rooms"], "/cashier-shift": ["mine"], "/quotations": ["list"], "/bar-restaurant": ["open", "closed"], "/lists": ["tables"], "/guest-reviews": ["reviews"], "/inspections": ["new"], "/shop": ["till"],
   "/wifi": ["sessions"], "/internal-requisitions": ["requisitions"], "/purchasing": ["requisitions"], "/inventory": ["balances"], "/finance-daily": ["receipts"], "/documents": ["invoices"], "/finance": ["accounts"],
   "/leave": ["requests"], "/water-sales": ["history"], "/maintenance": ["issues"], "/reports": ["overview"], "/system-admin": ["approval"], "/assets": ["register"], "/online-bookings": ["verify", "history"],
 };

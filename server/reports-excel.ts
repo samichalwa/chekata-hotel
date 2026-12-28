@@ -6,7 +6,7 @@ import { computeInclusiveTaxBreakdown } from "./tax";
 import type { TaxCategory } from "@shared/schema";
 import { getCurrentEnvironment } from "./db-context";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome, groupExtrasIncome } from "./stream-income";
 
 const BRAND = "FFB5502F"; // terracotta, matches invoice/brand accent
 const BRAND_DARK = "FF2A2118";
@@ -127,14 +127,16 @@ async function buildOverviewSheet(wb: ExcelJS.Workbook, storage: IStorage, hotel
       const name = facilityById.get(b.facilityId)?.name ?? "Other facility";
       facilityRevenueByName.set(name, (facilityRevenueByName.get(name) ?? 0) + b.totalAmount - (b.creditedAmount ?? 0));
     });
+  const groupExtras = await groupExtrasIncome(from, to);
+  if (groupExtras.facility.amount) facilityRevenueByName.set("Hall extras", groupExtras.facility.amount);
   const facilityRevenue = Array.from(facilityRevenueByName.values()).reduce((s, v) => s + v, 0);
 
   const barRevenue = orders
     .filter((o) => o.outlet === "bar" && inRange(o.orderDate, from, to))
-    .reduce((s, o) => s + orderRevenue(o), 0);
+    .reduce((s, o) => s + orderRevenue(o), groupExtras.bar.amount);
   const restaurantRevenue = orders
     .filter((o) => o.outlet === "restaurant" && inRange(o.orderDate, from, to))
-    .reduce((s, o) => s + orderRevenue(o), 0);
+    .reduce((s, o) => s + orderRevenue(o), groupExtras.restaurant.amount);
 
   const movieRevenue = movieSeatBookings
     .filter((b) => b.status !== "cancelled" && inRange(movieShowById.get(b.showId)?.showDate ?? "", from, to))
@@ -635,6 +637,8 @@ async function buildTaxesSheet(wb: ExcelJS.Workbook, storage: IStorage, hotelNam
   bookings.filter((b) => b.status !== "cancelled" && inRange(b.checkIn, from, to)).forEach((b) => apply(b.totalAmount - (b.posCharges ?? 0) - (b.creditedAmount ?? 0), "accommodation"));
   facilityBookings.filter((b) => b.status !== "cancelled" && inRange(b.eventDate, from, to)).forEach((b) => apply(b.totalAmount - (b.creditedAmount ?? 0), "facilities"));
   orders.filter((o) => isSoldOrder(o) && inRange(o.orderDate, from, to)).forEach((o) => apply(orderRevenue(o), o.outlet === "bar" ? "bar" : "restaurant"));
+  const extras = await groupExtrasIncome(from, to);
+  for (const [k, tax] of [["restaurant", "restaurant"], ["bar", "bar"], ["facility", "facilities"]] as const) if (extras[k].amount) apply(extras[k].amount, tax);
   // Movie room bookings share the "facilities" tax mapping, matching invoice/receipt generation (see DOC_CATEGORY_TO_TAX_CATEGORY in documents.ts).
   movieSeatBookings
     .filter((b) => b.status !== "cancelled" && b.amountPaid > 0 && inRange(movieShowById.get(b.showId)?.showDate ?? "", from, to))

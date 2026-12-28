@@ -77,6 +77,7 @@ const OWNERS: Record<string, string> = {
   "payroll-payment": "This entry came from paying salaries. Undo the payment under Payroll instead.",
   "salary-advance": "This entry came from a salary advance. Undo it under Payroll, Salary advances instead.",
   integrity: "This entry was posted by the integrity checks. Clear or reverse it under Integrity checks, Integrity Suspense instead.",
+  "group-bookings": "This entry moved a group's payment from a cancelled booking to the rest of the group. Post a correcting entry instead.",
   "water-deposits": "This entry came from a water deposit. Correct the deposit under Water instead.",
 };
 /** Why a Finance entry can't be cancelled on its own, or null. */

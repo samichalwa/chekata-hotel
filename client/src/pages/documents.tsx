@@ -38,6 +38,8 @@ const categoryLabel: Record<string, string> = {
   guest_deposit: "Deposit held",
   tenancy: "Shop rent",
   pos_bill: "Bar & Restaurant bill",
+  group_bill: "Group booking",
+  group_extra: "Group booking",
 };
 
 function formatDateTime(ts: number): string {

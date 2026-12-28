@@ -45,7 +45,7 @@ const post = (date: string, description: string, sourceModule: string, sourceId:
     .catch((e: any) => { throw new ShopError(e?.message ?? "Finance refused the entry.", 409); });
 
 // ---------- credit notes on a paid bill ----------
-type CreditOf = { category: string; sourceId: number; due: number; name: string; phone?: string | null; email?: string | null; what: string; link: string; module: Parameters<typeof officeAlert>[0] };
+type CreditOf = { category: string; income?: string; sourceId: number; due: number; name: string; phone?: string | null; email?: string | null; what: string; link: string; module: Parameters<typeof officeAlert>[0] };
 type Issued = { ok: true; document: { id: number } } | { ok: false; error: string };
 /** Issues a credit note. When the customer has then paid more than the bill, the extra is refunded or kept as a deposit, and `lower` takes it off what they have paid. */
 export async function creditAndSettle<T extends Issued>(req: Request, c: CreditOf, issue: () => Promise<T>, lower: (amount: number) => Promise<unknown>): Promise<T> {
@@ -54,14 +54,14 @@ export async function creditAndSettle<T extends Issued>(req: Request, c: CreditO
   const kind = r?.kind;
   if (kind !== "refund" && kind !== "deposit") return { ok: false, error: `${kes(due)} was already paid. Choose whether to refund it or keep it as a deposit.` } as any;
   const settings = await storage.getSettings() as any, cfg = parseReceiptPosting(settings.receiptPosting);
-  const income = Number(cfg.income[c.category] || cfg.income.default) || 0, held = Number(settings.waterDepositAccountId) || 0;
+  const income = Number(cfg.income[c.income ?? c.category] || cfg.income.default) || 0, held = Number(settings.waterDepositAccountId) || 0;
   if (cfg.enabled && !income) throw new ShopError("Choose the income account for this in Settings, Receipts to Finance, first.", 409);
   if (cfg.enabled && kind === "deposit" && !held) throw new ShopError("Choose the Deposits account in Water, Tariffs first.", 409);
   const date = await moneyDate(null), route = kind === "refund" ? await moneyRoute(r) : null;
   return withFreeRef(route?.reference ?? null, async () => {
     const label = route ? `Refund to ${c.name}, ${c.what}` : `Credit kept as a deposit for ${c.name}, ${c.what}`;
     const j = cfg.enabled ? await post(date, label, "credit-notes", c.sourceId, by, [
-      { accountId: income, debit: due, credit: 0, description: `${c.category} income returned` },
+      { accountId: income, debit: due, credit: 0, description: `${c.income ?? c.category} income returned` },
       route ? { accountId: route.bank.glAccountId, debit: 0, credit: due, description: `Paid from ${route.bank.name}` } : { accountId: held, debit: 0, credit: due, description: "Guest deposit held" },
     ]) : null;
     let out: T;

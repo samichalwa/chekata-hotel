@@ -1,4 +1,6 @@
+import { GroupLink } from "@/components/group-link";
 import { WaitingChanges } from "@/components/waiting-changes";
+import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -232,17 +234,18 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
               </FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="clientName" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Client name<Req /></FormLabel>
-                  <FormControl><Input {...field} data-testid="input-client-name" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
               <FormField control={form.control} name="clientPhone" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Phone (optional)</FormLabel>
                   <FormControl><Input {...field} value={field.value ?? ""} data-testid="input-client-phone" /></FormControl>
+                  {!booking && <GuestHint phone={form.watch("clientPhone")} name={form.watch("clientName")} email={form.watch("clientEmail")} onFill={(v) => { if (v.name !== undefined) form.setValue("clientName", v.name, { shouldValidate: true }); if (v.email !== undefined) form.setValue("clientEmail", v.email); }} />}
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="clientName" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Client name<Req /></FormLabel>
+                  <FormControl><Input {...field} data-testid="input-client-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
@@ -469,7 +472,8 @@ export default function Facilities() {
                           <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
-                              {b.status !== "cancelled" && (
+                              {b.groupId && <GroupLink id={b.groupId} />}
+                              {b.status !== "cancelled" && !b.groupId && (
                                 <RecordPaymentButton endpoint={`/api/facility-bookings/${b.id}/record-payment`} due={b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
                                   guestName={b.clientName} summary={`${f?.name ?? "Facility"} · ${formatDate(b.eventDate)}${b.startTime && b.endTime ? ` · ${b.startTime}–${b.endTime}` : ""}`}
                                   testId={`facility-${b.id}`} invalidate={[["/api/facility-bookings"]]} compact />

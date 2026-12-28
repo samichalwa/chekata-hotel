@@ -16,7 +16,7 @@ import { receivedOn, moneyDay, ORIGINAL_DOC, NOT_SELF_POSTED } from "./receipt-p
 import type { ModuleKey } from "@shared/schema";
 import { sendPushToUsers } from "./push";
 import { rentIncome } from "./rent-income";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, shopIncome, groupExtrasIncome } from "./stream-income";
 
 const TZ = "Africa/Nairobi";
 
@@ -72,7 +72,8 @@ const STREAMS: StreamDef[] = [
     query: async ({ from, to }) => {
       const [r] = await sql`SELECT COALESCE(SUM(total_amount - credited_amount),0) AS amount, COUNT(*)::int AS count
         FROM facility_bookings WHERE status <> 'cancelled' AND event_date BETWEEN ${from} AND ${to}`;
-      return { amount: n(r.amount), count: n(r.count) };
+      const g = (await groupExtrasIncome(from, to)).facility;
+      return { amount: n(r.amount) + g.amount, count: n(r.count) + g.count };
     },
   },
   {
@@ -89,7 +90,8 @@ const STREAMS: StreamDef[] = [
     query: async ({ from, to }) => {
       const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, LEAST(amount_paid, total_amount - credited_amount)) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
         FROM orders WHERE outlet = 'bar' AND status IN ('paid','room_posted','closed_unpaid') AND order_date BETWEEN ${from} AND ${to}`;
-      return { amount: n(r.amount), count: n(r.count) };
+      const g = (await groupExtrasIncome(from, to)).bar;
+      return { amount: n(r.amount) + g.amount, count: n(r.count) + g.count };
     },
   },
   {
@@ -97,7 +99,8 @@ const STREAMS: StreamDef[] = [
     query: async ({ from, to }) => {
       const [r] = await sql`SELECT COALESCE(SUM(CASE WHEN status = 'closed_unpaid' THEN GREATEST(0, LEAST(amount_paid, total_amount - credited_amount)) ELSE total_amount - credited_amount END),0) AS amount, COUNT(*)::int AS count
         FROM orders WHERE outlet = 'restaurant' AND status IN ('paid','room_posted','closed_unpaid') AND order_date BETWEEN ${from} AND ${to}`;
-      return { amount: n(r.amount), count: n(r.count) };
+      const g = (await groupExtrasIncome(from, to)).restaurant;
+      return { amount: n(r.amount) + g.amount, count: n(r.count) + g.count };
     },
   },
   {
@@ -398,7 +401,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   // and an invoice issued with a payment already on it (paid at booking) carries its amountPaid.
   const CAT_MODULE: Record<string, ModuleKey> = {
     accommodation: "accommodation", facility: "facilities", movie: "movie-room", bar: "bar-restaurant",
-    restaurant: "bar-restaurant", water: "water-sales", water_bill: "water-sales", tenancy: "tenants", wifi: "wifi", guest_deposit: "bar-restaurant",
+    restaurant: "bar-restaurant", water: "water-sales", water_bill: "water-sales", tenancy: "tenants", wifi: "wifi", guest_deposit: "bar-restaurant", group_extra: "accommodation",
   };
   const cats = Object.keys(CAT_MODULE).filter((c) => can(CAT_MODULE[c]));
   let collections: null | {

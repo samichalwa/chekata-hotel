@@ -8,6 +8,7 @@
 export const ACCESS_AREAS = {
   HOME: "Home and daily work",
   ACCOM: "Accommodation",
+  QUOTE: "Quotations",
   EVENT: "Conference, events and movie room",
   REVWS: "Guest reviews",
   CASHR: "Cashier shifts",
@@ -37,6 +38,7 @@ export type AreaCode = keyof typeof ACCESS_AREAS;
 export const CODE_PREFIXES: Record<string, string> = {
   GEN: "General",
   ACC: "Accommodation",
+  QUO: "Quotations",
   EVT: "Conference, events and movie room",
   REV: "Guest reviews",
   CSH: "Cashier shifts",
@@ -70,6 +72,10 @@ const REGISTER: Entry[] = [
   ["GEN006", "HOME", "Daily close report", "/daily-close"],
   ["ACC001", "ACCOM", "Room bookings", "/accommodation", [["ACC002", "Create or change a room booking"], ["ACC003", "Record a room payment"], ["ACC004", "Room Check-In"], ["ACC005", "Room check-out"], ["ACC006", "Cancel or delete a room booking"], ["ACC007", "Issue a room credit note"], ["ACC008", "Confirm a booking without payment"], ["ACC009", "Check in a guest without ID"], ["ACC013", "Check out a guest who owes money"]]],
   ["ACC010", "ACCOM", "Rooms & rates", "/accommodation/rooms", [["ACC011", "Add or change rooms and rates"], ["ACC012", "Delete a room"]]],
+  ["ACC014", "ACCOM", "Group bookings", "/groups", [["ACC015", "Create or change a group booking"], ["ACC016", "Record a group payment"], ["ACC017", "Cancel a group or its extras, and credit them"]]],
+  ["ACC018", "ACCOM", "Guests", "/guests", [["ACC019", "Add or change a guest"], ["ACC020", "Join two guest records"]]],
+  ["QUO001", "QUOTE", "Quotations", "/quotations", [["QUO002", "Write and send quotations"], ["QUO003", "Accept a quotation and make the booking"]]],
+  ["QUO004", "QUOTE", "Quotation setup", "/quotations/setup", [["QUO005", "Change quotation setup"]]],
   ["EVT001", "EVENT", "Conference & events", "/facilities", [["EVT002", "Create or change an event booking"], ["EVT003", "Record an event payment"], ["EVT004", "Cancel or delete an event booking"], ["EVT005", "Issue an event credit note"], ["EVT006", "Confirm an event without payment"], ["EVT007", "Add or change facilities"]]],
   ["EVT008", "EVENT", "Movie room seats", "/movie-room", [["EVT009", "Sell a movie seat"], ["EVT010", "Change, cancel or take payment for a movie seat"], ["EVT011", "Issue a movie credit note"], ["EVT012", "Add or change movie shows"]]],
   ["REV001", "REVWS", "Read reviews", "/guest-reviews"],

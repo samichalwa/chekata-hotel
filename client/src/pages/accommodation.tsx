@@ -1,6 +1,8 @@
+import { GroupLink } from "@/components/group-link";
 import { RoomPricesCard, StayPrice, useRoomPrices } from "@/components/room-prices";
 import { priceStay, readNights } from "@shared/room-prices";
 import { WaitingChanges } from "@/components/waiting-changes";
+import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -265,17 +267,18 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               </FormItem>
             )} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="guestName" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Guest name<Req /></FormLabel>
-                  <FormControl><Input {...field} data-testid="input-guest-name" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
               <FormField control={form.control} name="guestPhone" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Phone (optional)</FormLabel>
                   <FormControl><Input {...field} value={field.value ?? ""} data-testid="input-guest-phone" /></FormControl>
+                  {!booking && <GuestHint phone={form.watch("guestPhone")} name={form.watch("guestName")} email={form.watch("guestEmail")} onFill={(v) => { if (v.name !== undefined) form.setValue("guestName", v.name, { shouldValidate: true }); if (v.email !== undefined) form.setValue("guestEmail", v.email); }} />}
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="guestName" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Guest name<Req /></FormLabel>
+                  <FormControl><Input {...field} data-testid="input-guest-name" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
@@ -575,6 +578,9 @@ const statusVariant: Record<string, "default" | "secondary" | "outline" | "destr
   maintenance: "destructive",
 };
 
+/** What the guest in a group's room still owes for his own extras, when the group pays for the room only. */
+const guestPart = (b: AccommodationBooking) => (b.guestExtras ? Math.max(0, (b.posCharges ?? 0) - (b.guestPaid ?? 0)) : 0);
+
 export default function Accommodation() {
   const { data: currentUser } = useCurrentUser();
   const [pageTab, setPageTab] = usePageTab("/accommodation", "bookings");
@@ -624,8 +630,9 @@ export default function Accommodation() {
 
   const renderActions = (b: (typeof sortedBookings)[number], align: "start" | "end") => (
     <div className={`flex gap-1 ${align === "end" ? "flex-wrap items-center justify-end gap-0 xl:flex-nowrap" : "flex-wrap"}`}>
-  {b.status !== "cancelled" && (
-    <RecordPaymentButton endpoint={`/api/accommodation-bookings/${b.id}/record-payment`} due={b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
+  {b.groupId && <GroupLink id={b.groupId} />}
+  {b.status !== "cancelled" && (!b.groupId || guestPart(b) > 0.5) && (
+    <RecordPaymentButton endpoint={`/api/accommodation-bookings/${b.id}/record-payment`} due={b.groupId ? guestPart(b) : b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
       guestName={b.guestName} summary={`${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`}
       testId={`booking-${b.id}`} invalidate={[["/api/accommodation-bookings"]]} pending={b.bookingRef ? pendingOnline.get(b.bookingRef) : null} compact />
   )}
@@ -761,7 +768,7 @@ export default function Accommodation() {
                     <li key={b.id} className="px-4 py-3" data-testid={`card-booking-${b.id}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="ml-1 text-xs font-normal text-muted-foreground">({b.numberOfGuests} guests)</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</p>
+                          <p className="truncate font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="ml-1 text-xs font-normal text-muted-foreground">({b.numberOfGuests} guests)</span>}{b.groupName && b.groupName !== b.guestName && <span className="block text-xs font-normal text-muted-foreground">{b.groupName}</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</p>
                           <p className="text-xs text-muted-foreground">{room?.name ?? "—"} · {formatDate(b.checkIn)} → {formatDate(b.checkOut)}</p>
                         </div>
                         <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></div>
@@ -797,7 +804,7 @@ export default function Accommodation() {
                       const balance = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
                       return (
                         <TableRow key={b.id} data-testid={`row-booking-${b.id}`}>
-                          <TableCell className="font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="text-xs text-muted-foreground ml-1">({b.numberOfGuests} guests)</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</TableCell>
+                          <TableCell className="font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="text-xs text-muted-foreground ml-1">({b.numberOfGuests} guests)</span>}{b.groupName && b.groupName !== b.guestName && <span className="block text-xs font-normal text-muted-foreground">{b.groupName}</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</TableCell>
                           <TableCell className="whitespace-nowrap">{room?.name ?? "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkIn)}</TableCell>
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkOut)}</TableCell>

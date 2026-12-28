@@ -19,7 +19,7 @@ type Item = { id: number; docType: string; category: string; recipientName: stri
 type Bank = { id: number; name: string; bankName?: string | null; accountNumber?: string | null; isActive?: number | boolean };
 const monthStart = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }).slice(0, 8) + "01";
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const catLabel = (k: string) => RECEIPT_CATEGORIES.find((c) => c.key === k)?.label ?? k;
+const catLabel = (k: string) => RECEIPT_CATEGORIES.find((c) => c.key === k)?.label ?? (k === "group_extra" ? "Group booking extras" : k);
 const methodLabel = (k: string) => RECEIPT_METHODS.find((m) => m.key === k)?.label ?? (k || "—");
 
 export function ReceiptsToPostTab() {

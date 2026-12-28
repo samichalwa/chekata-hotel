@@ -50,9 +50,9 @@ export interface DocLineItem {
 }
 
 export interface DocPayload {
-  docType: "invoice" | "receipt" | "credit_note";
+  docType: "invoice" | "receipt" | "credit_note" | "quotation";
   docNumber: number;
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill";
   customDocNumber?: string; // overrides the auto "INV-00001"/"RCT-00001" label (e.g. a module's own sequence number like RENT-000012)
   recipientName: string;
   recipientEmail?: string | null;
@@ -72,6 +72,7 @@ export interface DocPayload {
   taxBreakdown?: { preTaxBase: number; totalTax: number; lines: { name: string; ratePercent: number; amount: number }[] };
   // Credit notes only
   stamp?: Stamp | null; // hotel stamp and signature lines (invoices and credit notes)
+  validUntil?: string; // quotations only
   relatedDocNumber?: string; // the invoice/receipt number this credit note is issued against
   reason?: string;
 }
@@ -94,6 +95,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   water_deposit: "Water Meter Deposit",
   guest_deposit: "Guest Deposit",
   pos_bill: "Bar & Restaurant",
+  group_extra: "Group booking",
+  group_bill: "Group booking",
 };
 
 // Company identifiers printed under the hotel contact lines on invoices, receipts and
@@ -193,13 +196,13 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
     }
 
     // ---- Doc title box (right) ----
-    const title = payload.docType === "invoice" ? "INVOICE" : payload.docType === "receipt" ? "RECEIPT" : "CREDIT NOTE";
+    const title = payload.docType === "invoice" ? "INVOICE" : payload.docType === "receipt" ? "RECEIPT" : payload.docType === "quotation" ? "QUOTATION" : "CREDIT NOTE";
     const docPrefix = payload.docType === "invoice" ? "INV" : payload.docType === "receipt" ? "RCT" : "CN";
     doc.fillColor(payload.docType === "credit_note" ? accent : dark).fontSize(18).font("Helvetica-Bold").text(title, 320, 50, { width: 225, align: "right" });
     doc.fillColor(muted).fontSize(9).font("Helvetica");
     doc.text(`No: ${payload.customDocNumber ?? `${docPrefix}-${String(payload.docNumber).padStart(5, "0")}`}`, 320, 74, { width: 225, align: "right" });
     doc.text(`Date: ${payload.issueDate}`, 320, 88, { width: 225, align: "right" });
-    doc.text(`Service: ${payload.serviceLabel || CATEGORY_LABEL[payload.category] || payload.category}`, 320, 102, { width: 225, align: "right" });
+    doc.text(payload.docType === "quotation" ? `Valid until: ${payload.validUntil}` : `Service: ${payload.serviceLabel || CATEGORY_LABEL[payload.category] || payload.category}`, 320, 102, { width: 225, align: "right" });
     if (payload.docType === "credit_note" && payload.relatedDocNumber) {
       doc.text(`Against: ${payload.relatedDocNumber}`, 320, 116, { width: 225, align: "right" });
     }
@@ -211,7 +214,7 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
     y += 18;
 
     // ---- Billed to ----
-    doc.fillColor(dark).fontSize(10).font("Helvetica-Bold").text("Billed to", 50, y);
+    doc.fillColor(dark).fontSize(10).font("Helvetica-Bold").text(payload.docType === "quotation" ? "Prepared for" : "Billed to", 50, y);
     y += 14;
     doc.fillColor(dark).fontSize(11).font("Helvetica").text(payload.recipientName || "Guest", 50, y);
     y += 14;
@@ -234,7 +237,7 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       y += 20;
       doc.font("Helvetica").fontSize(10);
     };
-    const pageLabel = `${payload.docType === "invoice" ? "INVOICE" : "CREDIT NOTE"} ${payload.customDocNumber ?? `${docPrefix}-${String(payload.docNumber).padStart(5, "0")}`}, KES ${payload.totalAmount.toLocaleString("en-KE")}`;
+    const pageLabel = `${title} ${payload.customDocNumber ?? `${docPrefix}-${String(payload.docNumber).padStart(5, "0")}`}, KES ${payload.totalAmount.toLocaleString("en-KE")}`;
     const ensureSpace = (h: number, repeatHeader = false) => {
       if (y + h <= PAGE_BOTTOM) return;
       if (payload.stamp) y = nextPage(doc, pageLabel);
@@ -298,6 +301,10 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       doc.font("Helvetica-Bold").fontSize(9).fillColor(payload.balance > 0 ? "#a3402a" : "#2f7a4f");
       doc.text("New balance", totalsX, y, { width: 90 });
       doc.fontSize(11).text(money(Math.max(0, payload.balance)), totalsX + 90, y - 1, { width: 105, align: "right" });
+      y += 30;
+    } else if (payload.docType === "quotation") {
+      doc.font("Helvetica-Bold").fontSize(12).fillColor(dark).text("Total", totalsX, y, { width: 90 });
+      doc.text(money(payload.totalAmount), totalsX + 90, y, { width: 105, align: "right" });
       y += 30;
     } else {
       doc.font("Helvetica").fontSize(10).fillColor(muted);

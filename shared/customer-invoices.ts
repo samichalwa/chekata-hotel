@@ -1,7 +1,7 @@
 // Customer invoices list (Invoices & Receipts → Customer invoices): row shape and the filters used by both the page and the Excel file.
 export const INVOICE_TYPES = {
   water: "Metered water", penalty: "Water penalty", rent: "Shop rent", electricity: "Shop electricity",
-  room: "Room", facility: "Conference / Movie room", movie: "Movie seats", bill: "Bar & Restaurant",
+  room: "Room", facility: "Conference / Movie room", movie: "Movie seats", bill: "Bar & Restaurant", group: "Group booking",
 } as const;
 export type InvoiceType = keyof typeof INVOICE_TYPES;
 export const INVOICE_STATUSES = {

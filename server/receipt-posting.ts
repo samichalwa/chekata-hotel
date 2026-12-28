@@ -17,8 +17,8 @@ export const ORIGINAL_DOC = (alias: string) => sql.unsafe(`(COALESCE(${alias}.pa
 // (see rent-cash.ts) in the Tenants module — never post those receipts a second time.
 // Water meter deposits post their own journal (Dr bank, Cr deposits held) and are never income.
 // A bill paid from a deposit held is not new money: guest-deposits.ts moves it from Deposits to income.
-// Bar & restaurant customer bills (pos_bill) are statements only — the per-order receipts carry the money.
-export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.category = 'water_deposit' OR ${alias}.category = 'pos_bill' OR COALESCE(${alias}.payload_json::jsonb ->> 'paymentMethod', '') = 'deposit' OR ${alias}.category = 'tenancy' AND ${alias}.doc_type = 'receipt' AND EXISTS (
+// Bar & restaurant customer bills (pos_bill) and group bills (group_bill) are statements only — the receipts of each order, room, hall or extra carry the money.
+export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.category = 'water_deposit' OR ${alias}.category IN ('pos_bill', 'group_bill') OR COALESCE(${alias}.payload_json::jsonb ->> 'paymentMethod', '') = 'deposit' OR ${alias}.category = 'tenancy' AND ${alias}.doc_type = 'receipt' AND EXISTS (
   SELECT 1 FROM journal_entries j WHERE j.source_module = 'tenants' AND j.source_id = ${alias}.source_id AND j.status = 'posted' AND j.description LIKE 'Payment received%'))`);
 
 const nairobiDate = (ms: number) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10);
@@ -63,11 +63,12 @@ export async function postReceiptToFinance(storage: IStorage, doc: PostableDoc, 
   // Money held for a guest is owed back, so it goes to the Deposits account.
   const held = doc.category === "guest_deposit";
   const incomeId = held ? (settings as any).waterDepositAccountId : cfg.income[doc.category] || cfg.income.default;
-  if (!incomeId) return { status: "failed", reason: held ? "No Deposits account chosen in Water → Tariffs" : `No income account chosen for ${doc.category} in Settings` };
   // A room bill that includes bar/restaurant orders posted to the room: the payment is split so each
   // part goes to its own income account (set on the document when it was issued).
   let split: Record<string, number> | null = null;
   try { const p = JSON.parse(doc.payloadJson || "{}"); if (p.incomeSplit && typeof p.incomeSplit === "object") split = p.incomeSplit; } catch { /* old row */ }
+  const elsewhere = split ? Object.entries(split).reduce((t, [cat, amt]) => t + (cat === doc.category ? 0 : Number(amt) || 0), 0) : 0;
+  if (!incomeId && r.amount - elsewhere > 0.004) return { status: "failed", reason: held ? "No Deposits account chosen in Water → Tariffs" : `No income account chosen for ${doc.category} in Settings` };
   const creditLines: { accountId: number; debit: number; credit: number; description: string }[] = [];
   if (split) {
     let rest = r.amount;
@@ -77,7 +78,7 @@ export async function postReceiptToFinance(storage: IStorage, doc: PostableDoc, 
       const acc = cfg.income[cat] || cfg.income.default;
       if (!acc) return { status: "failed", reason: `No income account chosen for ${cat} in Settings` };
       const take = Math.min(a, rest);
-      if (take > 0) { creditLines.push({ accountId: Number(acc), debit: 0, credit: take, description: `${cat} income (posted to room)` }); rest = Math.round((rest - take) * 100) / 100; }
+      if (take > 0) { creditLines.push({ accountId: Number(acc), debit: 0, credit: take, description: `${cat} income (${doc.category === "group_extra" ? "group booking" : "posted to room"})` }); rest = Math.round((rest - take) * 100) / 100; }
     }
     if (rest > 0) creditLines.unshift({ accountId: Number(incomeId), debit: 0, credit: rest, description: `${doc.category} income` });
   } else {

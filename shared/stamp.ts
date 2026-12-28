@@ -5,6 +5,7 @@ export const STAMP_DOCS = [
   { key: "payment_voucher", label: "Payment vouchers", when: "After approval" },
   { key: "credit_note", label: "Credit notes", when: "When the credit note is issued" },
   { key: "picking_slip", label: "Picking slips", when: "Once the requisition is approved" },
+  { key: "quotation", label: "Quotations", when: "When the quotation is printed or sent" },
   { key: "return_note", label: "Goods return notes", when: "When the return is recorded" },
 ] as const;
 export type StampDoc = (typeof STAMP_DOCS)[number]["key"];

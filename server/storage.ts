@@ -1527,6 +1527,25 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_matches (id SERIAL PRIMARY KEY, line_id INTEGER NOT NULL, journal_entry_id INTEGER NOT NULL, gl_account_id INTEGER NOT NULL, UNIQUE (journal_entry_id, gl_account_id))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_line_entries (id SERIAL PRIMARY KEY, line_id INTEGER NOT NULL, journal_entry_id INTEGER NOT NULL, payment_reference TEXT)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_reconciliation_month ON bank_reconciliations (bank_account_id, statement_date)`);
+  // One record for each guest, linked to the bookings by phone number (last nine digits).
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS guests (id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, notes TEXT, offers INTEGER NOT NULL DEFAULT 0, offers_at BIGINT, offers_by TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS guest_phones (key TEXT PRIMARY KEY, phone TEXT NOT NULL, guest_id INTEGER NOT NULL)`);
+  // Group bookings and quotations. Rooms and halls of a group are ordinary bookings that carry its id; meals and other extras are kept here.
+  for (const t of ["accommodation_bookings", "facility_bookings"]) { await ensureColumn(t, "group_id", "INTEGER"); await ensureColumn(t, "group_name", "TEXT"); }
+  await ensureColumn("accommodation_bookings", "guest_extras", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("accommodation_bookings", "guest_paid", "REAL NOT NULL DEFAULT 0");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS booking_groups (
+    id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT NOT NULL, phone TEXT, email TEXT, payer TEXT NOT NULL, notes TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS group_extras (
+    id SERIAL PRIMARY KEY, group_id INTEGER NOT NULL, extra TEXT NOT NULL, description TEXT NOT NULL, day TEXT NOT NULL, quantity NUMERIC(12,2) NOT NULL, price NUMERIC(14,2) NOT NULL, total NUMERIC(14,2) NOT NULL,
+    amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0, credited NUMERIC(14,2) NOT NULL DEFAULT 0, payment_method TEXT, payment_reference TEXT, status TEXT NOT NULL DEFAULT 'active', created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_group_extras ON group_extras (group_id)`);
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('booking_group', 'GRP', 1, 4), ('quotation', 'QUO', 1, 4) ON CONFLICT (sequence_key) DO NOTHING`;
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotations (
+    id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, email TEXT, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '', notes TEXT, payer TEXT NOT NULL,
+    lines_json TEXT NOT NULL, total NUMERIC(14,2) NOT NULL, status TEXT NOT NULL DEFAULT 'draft', token TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, sent_at BIGINT, decided_at BIGINT, decided_by TEXT, reason TEXT, booked_json TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotation_setup (id INTEGER PRIMARY KEY, days INTEGER NOT NULL, terms TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
+  await sql.unsafe(`ALTER TABLE document_stamp ADD COLUMN IF NOT EXISTS known TEXT`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_tills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, float_amount NUMERIC(14,2) NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_till_name ON cash_tills (lower(name))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_shift_setup (id INTEGER PRIMARY KEY, allowed NUMERIC(14,2) NOT NULL DEFAULT 0, account_id INTEGER, updated_by TEXT, updated_at BIGINT)`);

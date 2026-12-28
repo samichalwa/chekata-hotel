@@ -48,6 +48,7 @@ export default function Dashboard() {
   const waterRevenue = waterWifi?.water ?? 0, wifiRevenue = waterWifi?.wifi ?? 0;
   const { data: hotelShop } = useQuery<{ shop: number }>({ queryKey: [`/api/reports/shop-income?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/shop-income") });
   const shopRevenue = hotelShop?.shop ?? 0;
+  const { data: groupExtras } = useQuery<{ restaurant: number; bar: number; facility: number }>({ queryKey: [`/api/reports/group-extras-income?from=${fromDate}&to=${toDate}`], enabled: mayRead(user, "/api/reports/group-extras-income") });
 
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -56,16 +57,16 @@ export default function Dashboard() {
     [bookings, fromDate, toDate]
   );
   const facilityRevenue = useMemo(
-    () => facilityBookings.filter((b) => b.status !== "cancelled" && inRange(b.eventDate)).reduce((s, b) => s + b.totalAmount, 0),
-    [facilityBookings, fromDate, toDate]
+    () => facilityBookings.filter((b) => b.status !== "cancelled" && inRange(b.eventDate)).reduce((s, b) => s + b.totalAmount, groupExtras?.facility ?? 0),
+    [facilityBookings, groupExtras, fromDate, toDate]
   );
   const barRevenue = useMemo(
-    () => orders.filter((o) => o.outlet === "bar" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), 0),
-    [orders, fromDate, toDate]
+    () => orders.filter((o) => o.outlet === "bar" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), groupExtras?.bar ?? 0),
+    [orders, groupExtras, fromDate, toDate]
   );
   const restaurantRevenue = useMemo(
-    () => orders.filter((o) => o.outlet === "restaurant" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), 0),
-    [orders, fromDate, toDate]
+    () => orders.filter((o) => o.outlet === "restaurant" && inRange(o.orderDate)).reduce((s, o) => s + orderRevenue(o), groupExtras?.restaurant ?? 0),
+    [orders, groupExtras, fromDate, toDate]
   );
   const movieShowById = useMemo(() => new Map(movieShows.map((s) => [s.id, s])), [movieShows]);
   const movieRevenue = useMemo(

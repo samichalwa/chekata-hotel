@@ -2,6 +2,8 @@
 // PDF, so payments, credit notes and cancellations show at once. Resent copies never add a second row.
 import type { Express } from "express";
 import { sql, storage } from "./storage";
+import { loadGroups } from "./groups";
+import type { Group } from "@shared/booking-lines";
 import { requireModule } from "./auth";
 import { filterInvoices, invoiceTotals, INVOICE_STATUSES, INVOICE_TYPES, type CustomerInvoice, type InvoiceFilter, type InvoiceStatus, type InvoiceType } from "@shared/customer-invoices";
 
@@ -29,7 +31,7 @@ function row(r: Raw): CustomerInvoice {
 }
 
 export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
-  const [docRows, water, rent, rooms, halls, seats, bills] = await Promise.all([
+  const [docRows, water, rent, rooms, halls, seats, bills, booked] = await Promise.all([
     sql`SELECT id, category, source_id, recipient_name, recipient_email, amount, created_at, payload_json FROM documents WHERE doc_type = 'invoice' ORDER BY id`,
     sql`SELECT b.*, c.name, c.account_no, c.phone, c.email FROM water_bills b JOIN water_customers c ON c.id = b.customer_id`,
     sql`SELECT i.*, t.name, t.phone, t.email, s.shop_number, j.entry_date FROM rent_invoices i LEFT JOIN tenancy_leases l ON l.id = i.lease_id
@@ -41,6 +43,7 @@ export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
     sql`SELECT c.*, SUM(CASE WHEN o.status = 'room_posted' THEN o.amount_paid ELSE o.total_amount - o.credited_amount END) AS total,
       SUM(o.amount_paid) AS paid, BOOL_AND(o.status IN ('closed_unpaid','paid')) AND BOOL_OR(o.status = 'closed_unpaid') AS closed_unpaid
       FROM pos_customers c JOIN orders o ON o.customer_id = c.id AND o.status <> 'cancelled' GROUP BY c.id`,
+    loadGroups(),
   ]) as any[][];
 
   // Latest PDF for each bill or booking, numbered exactly as printed on it.
@@ -63,11 +66,18 @@ export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
     total: n(i.total_amount), paid: n(i.amount_paid), cancelled: i.status === "cancelled", doc: doc("tenancy", i.id), noEmail: i.shpms_invoice_id != null }));
 
   // Bookings and restaurant bills are listed once an invoice has been issued for them.
+  // A group has one invoice for all its rooms, halls and extras.
+  for (const g of booked as Group[]) { const d = doc("group_bill", g.id); if (!d) continue;
+    out.push(row({ type: "group", id: g.id, number: g.number, customer: g.name, phone: g.phone, email: g.email, details: `${[[g.rooms, "room"], [g.halls, "hall"], [g.extras, "extra"]].map(([l, w]) => [(l as any[]).filter((x) => x.status !== "cancelled").length, w] as const).filter(([k]) => k).map(([k, w]) => `${k} ${w}${k === 1 ? "" : "s"}`).join(", ") || "Everything cancelled"}${g.first ? ` · ${pretty(g.first)}${g.last !== g.first ? ` to ${pretty(g.last!)}` : ""}` : ""}`,
+      date: dayOf(d.created), total: g.total, paid: g.paid, cancelled: g.cancelled, doc: d })); }
   for (const b of rooms) { const d = doc("accommodation", b.id); if (!d) continue;
+    if (b.group_id) { // only what the guest owes himself
+      if (b.guest_extras && n(b.pos_charges) > 0) out.push(row({ type: "room", id: Number(b.id), number: d.number, customer: b.guest_name, phone: b.guest_phone, email: b.guest_email, details: `${b.room_name ?? "Room"} · items charged to the room · ${b.group_name}`, date: dayOf(d.created), total: n(b.pos_charges), paid: n(b.guest_paid), cancelled: b.status === "cancelled" }));
+      continue; }
     out.push(row({ type: "room", id: Number(b.id), number: d.number, customer: b.guest_name, phone: b.guest_phone, email: b.guest_email,
       details: `${b.room_name ?? "Room"} · ${pretty(b.check_in)} to ${pretty(b.check_out)}${n(b.pos_charges) > 0 ? " · includes bar, restaurant or shop charges" : ""}`, date: dayOf(d.created),
       total: n(b.total_amount), paid: n(b.amount_paid), credited: n(b.credited_amount), cancelled: b.status === "cancelled", doc: d })); }
-  for (const b of halls) { const d = doc("facility", b.id); if (!d) continue;
+  for (const b of halls) { const d = doc("facility", b.id); if (!d || b.group_id) continue;
     out.push(row({ type: "facility", id: Number(b.id), number: d.number, customer: b.client_name, phone: b.client_phone, email: b.client_email,
       details: `${b.facility_name ?? "Facility"} · ${pretty(b.event_date)}`, date: dayOf(d.created),
       total: n(b.total_amount), paid: n(b.amount_paid), credited: n(b.credited_amount), cancelled: b.status === "cancelled", doc: d })); }

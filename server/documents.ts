@@ -22,7 +22,7 @@ export const DOC_CATEGORY_TO_TAX_CATEGORY: Record<string, TaxCategory> = {
 
 export interface IssueDocumentInput {
   docType: "invoice" | "receipt" | "credit_note";
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill";
   sourceId: number;
   customDocNumber?: string; // e.g. a module's own sequence number like RENT-000012
   recipientName: string;
@@ -51,6 +51,12 @@ export interface IssueDocumentInput {
   taxSplit?: Record<string, number>;
   // Payment split by income stream for Finance posting (room bills with bar/restaurant orders).
   incomeSplit?: Record<string, number>;
+  /** Issued for one room, hall or extra of a group. The customer gets the group's own invoice and receipt (group_bill) instead. */
+  partOf?: string;
+  /** Group rooms: the payment covers the room only, or only what was charged to it. */
+  covers?: "room" | "extras";
+  /** What the booking shows as paid, when the document is about a part of it only. */
+  bookingPaid?: number;
 }
 
 // Generates a PDF, attempts to email it, and always logs the outcome to the
@@ -108,7 +114,7 @@ async function issueDocumentCore(storage: IStorage, input: IssueDocumentInput): 
       recipientEmail: null,
       amount: loggedAmount,
       status: "skipped",
-      errorMessage: "No email address on file for this guest/client.",
+      errorMessage: input.partOf ? `Covered by the invoice and receipt of ${input.partOf}.` : "No email address on file for this guest/client.",
       payloadJson,
       createdAt: Date.now(),
       publicToken,
@@ -239,7 +245,9 @@ function formatDate(): string {
 }
 
 export interface IssueCreditNoteParams {
-  category: "accommodation" | "facility" | "movie" | "bar" | "restaurant" | "water" | "water_bill" | "water_deposit";
+  category: "accommodation" | "facility" | "movie" | "bar" | "restaurant" | "water" | "water_bill" | "water_deposit" | "group_extra";
+  /** Tax by income stream, when the category alone does not say it. */
+  stream?: string;
   sourceId: number;
   requestedAmount: number;
   reason?: string;
@@ -303,6 +311,7 @@ export async function issueCreditNote(storage: IStorage, params: IssueCreditNote
     relatedDocumentId: billingDoc.id,
     relatedDocNumber,
     reason,
+    ...(params.stream ? { taxSplit: { [params.stream]: requestedAmount } } : {}),
   });
 
   return { ok: true, document, newCreditedAmount, newBalance };
@@ -354,7 +363,7 @@ async function applyRoomPosCharges(input: IssueDocumentInput): Promise<IssueDocu
   if (!(received > 0)) return out;
   const after = Number(input.amountPaid ?? 0);
   const before = Math.max(0, after - received);
-  const roomPart = r2(Math.max(0, Math.min(after, roomTotal) - Math.min(before, roomTotal)));
+  const roomPart = input.covers === "room" ? r2(received) : input.covers === "extras" ? 0 : r2(Math.max(0, Math.min(after, roomTotal) - Math.min(before, roomTotal)));
   let posPart = r2(received - roomPart);
   const split: Record<string, number> = { accommodation: roomPart };
   for (const o of posted) {

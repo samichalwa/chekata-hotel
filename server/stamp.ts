@@ -17,7 +17,8 @@ const KEYS = STAMP_DOCS.map((d) => d.key) as StampDoc[];
 async function read() {
   const [r] = await sql`SELECT * FROM document_stamp WHERE id = 1` as any[];
   let docs = KEYS;
-  if (r) try { docs = KEYS.filter((k) => (JSON.parse(r.docs) as string[]).includes(k)); } catch { /* keep them all */ }
+  // A kind added after the choice was made carries the stamp until it is switched off.
+  if (r) try { const on = JSON.parse(r.docs) as string[], known = r.known ? JSON.parse(r.known) as string[] : KEYS.filter((k) => k !== "quotation"); docs = KEYS.filter((k) => on.includes(k) || !known.includes(k)); } catch { /* keep them all */ }
   return { docs, image: (r?.image ?? null) as string | null, updatedBy: (r?.updated_by ?? null) as string | null, updatedAt: r?.updated_at ? Number(r.updated_at) : null };
 }
 const bytes = (url: string) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
@@ -41,6 +42,9 @@ async function cancelled(category: string, id: number): Promise<boolean> {
   if (category === "tenancy") return one(sql`SELECT status FROM rent_invoices WHERE id = ${id}`);
   if (category === "accommodation") return one(sql`SELECT status FROM accommodation_bookings WHERE id = ${id}`);
   if (category === "facility") return one(sql`SELECT status FROM facility_bookings WHERE id = ${id}`);
+  // A group's invoice stands while any room, hall or extra of it does.
+  if (category === "group_bill") return one(sql`SELECT CASE WHEN COUNT(*) FILTER (WHERE status <> 'cancelled') = 0 THEN 'cancelled' END AS status FROM (SELECT status FROM accommodation_bookings WHERE group_id = ${id}
+    UNION ALL SELECT status FROM facility_bookings WHERE group_id = ${id} UNION ALL SELECT status FROM group_extras WHERE group_id = ${id}) x`);
   // Seats bought together share one invoice, so it stands while any of them does.
   if (category === "movie") return one(sql`SELECT CASE WHEN BOOL_AND(b.status = 'cancelled') THEN 'cancelled' END AS status FROM movie_seat_bookings a JOIN movie_seat_bookings b ON b.booking_ref = a.booking_ref WHERE a.id = ${id} GROUP BY a.id`);
   return false;
@@ -121,8 +125,8 @@ export function registerStampRoutes(app: Express) {
     const { docs, image } = req.body ?? {};
     if (!Array.isArray(docs) || docs.some((d) => !KEYS.includes(d))) throw new ShopError("Choose the documents that carry the stamp.");
     const next = image === undefined ? (await read()).image : image === null ? null : readImage(image);
-    await sql`INSERT INTO document_stamp (id, docs, image, updated_by, updated_at) VALUES (1, ${JSON.stringify(docs)}, ${next}, ${who(req)}, ${Date.now()})
-      ON CONFLICT (id) DO UPDATE SET docs = EXCLUDED.docs, image = EXCLUDED.image, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
+    await sql`INSERT INTO document_stamp (id, docs, known, image, updated_by, updated_at) VALUES (1, ${JSON.stringify(docs)}, ${JSON.stringify(KEYS)}, ${next}, ${who(req)}, ${Date.now()})
+      ON CONFLICT (id) DO UPDATE SET docs = EXCLUDED.docs, known = EXCLUDED.known, image = EXCLUDED.image, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
     res.json(await reply());
   }));
 }

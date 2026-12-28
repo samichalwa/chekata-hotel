@@ -63,10 +63,15 @@ export const accommodationBookings = pgTable("accommodation_bookings", {
   bookingRef: text("booking_ref"), // e.g. RMS-ABC123 — set for online bookings
   source: text("source"), // "online" for bookings made on the public page; null = staff
   posCharges: real("pos_charges").notNull().default(0), // bar/restaurant orders posted to this room (included in totalAmount)
+  // Rooms of one group booking (server/groups.ts). guestExtras 1: the group pays for the room and the guest pays what is charged to it; guestPaid is that part of amountPaid.
+  groupId: integer("group_id"),
+  groupName: text("group_name"),
+  guestExtras: integer("guest_extras").notNull().default(0),
+  guestPaid: real("guest_paid").notNull().default(0),
   nightly: text("nightly"), // each night with its price, when the set prices were used (shared/room-prices.ts). Blank when staff typed the price
 });
 
-export const insertAccommodationBookingSchema = createInsertSchema(accommodationBookings).omit({ id: true, posCharges: true });
+export const insertAccommodationBookingSchema = createInsertSchema(accommodationBookings).omit({ id: true, posCharges: true, guestPaid: true });
 export type InsertAccommodationBooking = z.infer<typeof insertAccommodationBookingSchema>;
 export type AccommodationBooking = typeof accommodationBookings.$inferSelect;
 
@@ -126,6 +131,8 @@ export const facilityBookings = pgTable("facility_bookings", {
   overriddenBy: text("overridden_by"),
   overriddenAt: bigint("overridden_at", { mode: "number" }),
   overrideReason: text("override_reason"),
+  groupId: integer("group_id"), // part of a group booking
+  groupName: text("group_name"),
 });
 
 export const insertFacilityBookingSchema = createInsertSchema(facilityBookings).omit({ id: true });

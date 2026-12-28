@@ -79,10 +79,10 @@ export default function AllBookingsPage() {
         const amount = b.totalAmount - (b.creditedAmount ?? 0);
         out.push({
           key: `room-${b.id}`, kind: "room", name: b.guestName,
-          detail: `${roomById.get(b.roomId)?.name ?? "Room"}${b.numberOfGuests > 1 ? ` · ${b.numberOfGuests} guests` : ""}`,
+          detail: `${roomById.get(b.roomId)?.name ?? "Room"}${b.numberOfGuests > 1 ? ` · ${b.numberOfGuests} guests` : ""}${b.groupId ? ` · ${b.groupName}` : ""}`,
           date: b.checkIn, endDate: b.checkOut, amount, due: Math.max(0, amount - b.amountPaid), status: b.status,
-          createdAt: b.createdAt, href: "/accommodation",
-          pay: b.status === "cancelled" ? undefined : { endpoint: `/api/accommodation-bookings/${b.id}/record-payment`, ref: b.bookingRef, summary: `${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`, invalidate: [["/api/accommodation-bookings"]] },
+          createdAt: b.createdAt, href: b.groupId ? `/groups?open=${b.groupId}` : "/accommodation",
+          pay: b.status === "cancelled" || b.groupId ? undefined : { endpoint: `/api/accommodation-bookings/${b.id}/record-payment`, ref: b.bookingRef, summary: `${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`, invalidate: [["/api/accommodation-bookings"]] },
         });
       }
     }
@@ -93,8 +93,8 @@ export default function AllBookingsPage() {
         out.push({
           key: `event-${b.id}`, kind: "event", name: b.clientName, detail: facById.get(b.facilityId)?.name ?? "Facility",
           date: b.eventDate, time: [b.startTime, b.endTime].filter(Boolean).join("–") || null,
-          amount, due: Math.max(0, amount - b.amountPaid), status: b.status, createdAt: b.createdAt, href: "/facilities",
-          pay: b.status === "cancelled" ? undefined : { endpoint: `/api/facility-bookings/${b.id}/record-payment`, summary: `${facById.get(b.facilityId)?.name ?? "Facility"} · ${formatDate(b.eventDate)}`, invalidate: [["/api/facility-bookings"]] },
+          amount, due: Math.max(0, amount - b.amountPaid), status: b.status, createdAt: b.createdAt, href: b.groupId ? `/groups?open=${b.groupId}` : "/facilities",
+          pay: b.status === "cancelled" || b.groupId ? undefined : { endpoint: `/api/facility-bookings/${b.id}/record-payment`, summary: `${facById.get(b.facilityId)?.name ?? "Facility"} · ${formatDate(b.eventDate)}`, invalidate: [["/api/facility-bookings"]] },
         });
       }
     }

@@ -31,6 +31,10 @@ import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange } from "./cleaning";
 import { registerBankMatchingRoutes } from "./bank-matching";
+import { registerBookingLineRoutes } from "./booking-lines";
+import { registerGuestRoutes } from "./guests";
+import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
+import { registerQuotationLink, registerQuotationRoutes } from "./quotations";
 import { registerCashShiftRoutes } from "./cash-shifts";
 import { quoteStay, registerRoomPriceRoutes, stayLines } from "./room-prices";
 import { registerInspectionRoutes } from "./inspections";
@@ -107,7 +111,7 @@ import { sendSms } from "./sms";
 import { rentIncome } from "./rent-income";
 import { availableStock } from "./available";
 import { deleteGuard, depreciationBlock, entryOwner, facilityClash, oneAtATime, releaseDepreciation, roomClash } from "./guards";
-import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome } from "./stream-income";
+import { waterSalesIncome, meteredWaterIncome, wifiIncome, payrollCost, shopIncome, groupExtrasIncome } from "./stream-income";
 import { saveBase64Upload, UploadValidationError, UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 import { runTenantBillingCycle } from "./billing";
 import express from "express";
@@ -349,6 +353,7 @@ export async function registerRoutes(
   // messages, which can only carry text, never a real file attachment. Each token is an
   // unguessable random string; a mismatch or missing document returns a generic 404 so we never
   // reveal whether a given id exists. ----------
+  registerQuotationLink(app);
   app.get("/api/public/documents/:id/pdf", async (req, res) => {
     try {
       const token = typeof req.query.token === "string" ? req.query.token : "";
@@ -608,9 +613,10 @@ export async function registerRoutes(
 
   // ---------- Accommodation Bookings ----------
   // The records of the two exceptions (no payment, no ID) are written only by their own actions, never by a plain save.
-  const bookingInput = insertAccommodationBookingSchema.omit({ nightly: true, overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true, outOverriddenBy: true, outOverriddenAt: true, outOverrideReason: true });
+  const bookingInput = insertAccommodationBookingSchema.omit({ nightly: true, groupId: true, groupName: true, guestExtras: true, overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true, outOverriddenBy: true, outOverriddenAt: true, outOverrideReason: true });
+  const groupOwed = (b: any) => { const d = roomDues(b); return `${[d.group > 0.5 ? `${kesText(d.group)} is still owed by the group ${b.groupName} for this room. Record it under Group bookings` : "", d.guest > 0.5 ? `${kesText(d.guest)} is still owed by the guest. Use Record payment on this booking` : ""].filter(Boolean).join(". ")}, then check out.`; };
   const owedRefusal = (user: any, b: { totalAmount: number; amountPaid?: number | null; creditedAmount?: number | null }) => !owes(b) ? null
-    : `${kesText(due(b))} is still owed on this booking. Record the payment, then check out.${may(user, "ACC013") ? " If the guest will pay later, use Check out with balance and give the reason. It is sent for approval." : ""}`;
+    : `${(b as any).groupId ? groupOwed(b as any) : `${kesText(due(b))} is still owed on this booking. Record the payment, then check out.`}${may(user, "ACC013") ? " If the guest will pay later, use Check out with balance and give the reason. It is sent for approval." : ""}`;
   const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in" | "completed", code = "ACC008") =>
     (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
       : `No payment is recorded on this booking. Record a payment first, then ${{ confirmed: "confirm it", checked_in: "check in", completed: "mark it completed" }[to]}.${may(user, code) ? ` If the ${code === "ACC008" ? "guest" : "client"} will pay later, use Confirm without payment and give the reason. It is sent for approval.` : ""}`;
@@ -679,6 +685,7 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
+      if (before.groupId && req.body?.amountPaid !== undefined && Math.abs(Number(req.body.amountPaid) - before.amountPaid) > 0.004) return res.status(409).json({ error: groupRefusal(before) });
       const data: Partial<z.infer<typeof bookingInput>> & { nightly?: string | null } = bookingInput.partial().parse(req.body);
       if (req.body?.setPrices === true) { const q = await quoteStay(data.roomId ?? before.roomId, data.checkIn ?? before.checkIn, data.checkOut ?? before.checkOut, before); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
       else if (data.totalAmount !== undefined) data.nightly = null; // staff typed the price
@@ -822,7 +829,7 @@ export async function registerRoutes(
 
   // ---------- Facility Bookings ----------
   // As for rooms: the record of a confirm without payment is written only by that action.
-  const eventInput = insertFacilityBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true });
+  const eventInput = insertFacilityBookingSchema.omit({ groupId: true, groupName: true, overriddenBy: true, overriddenAt: true, overrideReason: true });
   app.get("/api/facility-bookings", requireModule("facilities"), async (_req, res) => {
     res.json(await storage.listFacilityBookings());
   });
@@ -864,6 +871,7 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getFacilityBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
+      if (before.groupId && req.body?.amountPaid !== undefined && Math.abs(Number(req.body.amountPaid) - before.amountPaid) > 0.004) return res.status(409).json({ error: groupRefusal(before) });
       const data = eventInput.partial().parse(req.body);
       // Same rule as rooms: confirming or completing needs a payment or a recorded reason.
       if ((data.status === "confirmed" || data.status === "completed") && data.status !== before.status) {
@@ -1195,23 +1203,26 @@ export async function registerRoutes(
       const b = await storage.getAccommodationBooking(Number(req.params.id));
       if (!b) return res.status(404).json({ error: "Booking not found" });
       if (b.status === "cancelled") return res.status(409).json({ error: "This booking is cancelled." });
-      const due = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
+      // A room of a group: the group pays for the room, and the guest pays here only for what was charged to it.
+      const own = !!b.groupId && !!b.guestExtras;
+      if (b.groupId && !(own && (b.posCharges ?? 0) > 0)) return res.status(409).json({ error: groupRefusal(b) });
+      const due = own ? roomDues(b).guest : b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
       const c = await checkRecordPayment(req.body, due, { targetRef: b.bookingRef });
       if ("error" in c) return res.status(c.status ?? 400).json({ error: c.error });
       lock = c.lock;
       // A payment confirms a booking that was waiting for one (same rule as the edit form).
       const updated = await storage.updateAccommodationBooking(b.id, {
-        amountPaid: b.amountPaid + c.amount, paymentMethod: c.method, paymentReference: c.reference ?? b.paymentReference,
-        ...(b.status === "pending_payment" ? { status: "confirmed" } : {}),
+        amountPaid: b.amountPaid + c.amount, ...(own ? { guestPaid: b.guestPaid + c.amount } : {}), paymentMethod: c.method, paymentReference: c.reference ?? b.paymentReference,
+        ...(b.status === "pending_payment" && !own ? { status: "confirmed" } : {}),
       });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
       const room = await storage.getRoom(updated.roomId);
-      const balance = updated.totalAmount - updated.amountPaid - (updated.creditedAmount ?? 0);
+      const balance = own ? roomDues(updated).guest : updated.totalAmount - updated.amountPaid - (updated.creditedAmount ?? 0);
       const doc = await issueDocument(storage, {
         docType: "receipt", category: "accommodation", sourceId: updated.id,
         recipientName: updated.guestName, recipientEmail: updated.guestEmail, issueDate: formatDate(),
-        lineItems: [{ label: `${room?.name ?? "Room"} \u2014 payment received`, amount: c.amount }],
-        totalAmount: updated.totalAmount, amountPaid: updated.amountPaid, balance: updated.totalAmount - updated.amountPaid,
+        lineItems: [{ label: own ? `${room?.name ?? "Room"}, items charged to the room` : `${room?.name ?? "Room"} \u2014 payment received`, amount: c.amount }],
+        ...(own ? { totalAmount: updated.posCharges ?? 0, amountPaid: updated.guestPaid, balance, covers: "extras" as const, bookingPaid: updated.amountPaid } : { totalAmount: updated.totalAmount, amountPaid: updated.amountPaid, balance: updated.totalAmount - updated.amountPaid }),
         paymentAmount: c.amount, paymentMethod: c.method, paymentReference: c.reference,
       });
       if (c.excess) await holdDeposit({ guestName: updated.guestName, phone: updated.guestPhone, email: updated.guestEmail, source: "overpaid", sourceRef: updated.bookingRef ?? `Room booking ${updated.id}`, about: `${room?.name ?? "room"} booking`, amount: c.excess, method: c.method, reference: c.reference, by: actingName(req) });
@@ -1227,6 +1238,7 @@ export async function registerRoutes(
       const b = await storage.getFacilityBooking(Number(req.params.id));
       if (!b) return res.status(404).json({ error: "Booking not found" });
       if (b.status === "cancelled") return res.status(409).json({ error: "This booking is cancelled." });
+      if (b.groupId) return res.status(409).json({ error: groupRefusal(b) });
       const due = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
       const c = await checkRecordPayment(req.body, due);
       if ("error" in c) return res.status(c.status ?? 400).json({ error: c.error });
@@ -1772,7 +1784,7 @@ export async function registerRoutes(
       const q = String(req.query.q ?? "").trim().toLowerCase();
       const like = `%${q.replace(/[%_]/g, "")}%`;
       const rows = await sql`SELECT id, created_at, doc_type, category, source_id, recipient_name, recipient_email, amount, status, error_message, public_token FROM documents
-        WHERE created_at >= ${fromMs} AND created_at < ${toMs}
+        WHERE created_at >= ${fromMs} AND created_at < ${toMs} AND payload_json NOT LIKE '%"partOf":%'
           ${status ? sql`AND status = ${status}` : sql``}
           ${q ? sql`AND (LOWER(COALESCE(recipient_name, '')) LIKE ${like} OR LOWER(COALESCE(recipient_email, '')) LIKE ${like} OR LOWER(doc_type) LIKE ${like} OR LOWER(category) LIKE ${like})` : sql``}
         ORDER BY created_at DESC LIMIT 2000` as any[];
@@ -1816,7 +1828,8 @@ export async function registerRoutes(
   // ---------- Documents (Invoices & Receipts) ----------
   app.get("/api/documents", requireModule("documents"), async (_req, res) => {
     const [docs, paid] = await Promise.all([storage.listDocuments(), paidInvoiceDocIds()]);
-    res.json(docs.slice().sort((a, b) => b.createdAt - a.createdAt).map((d) => ({ ...d, paidInvoice: paid.has(d.id) })));
+    // The parts of a group booking are covered by the group's own invoice and receipt.
+    res.json(docs.filter((d) => !/"partOf":/.test(d.payloadJson)).sort((a, b) => b.createdAt - a.createdAt).map((d) => ({ ...d, paidInvoice: paid.has(d.id) })));
   });
   app.get("/api/documents/:id/pdf", requireModule("documents"), async (req, res) => {
     try {
@@ -1857,6 +1870,10 @@ export async function registerRoutes(
       const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       res.json(await payrollCost(day(req.query.from), day(req.query.to)));
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load payroll cost" }); }
+  });
+  app.get("/api/reports/group-extras-income", requireModule("reports", "bar-restaurant"), async (req, res) => {
+    const iso = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) ? String(v) : undefined), r = await groupExtrasIncome(iso(req.query.from), iso(req.query.to));
+    res.json({ restaurant: r.restaurant.amount, bar: r.bar.amount, facility: r.facility.amount });
   });
   app.get("/api/reports/shop-income", requireModule("reports", "shop"), async (req, res) => {
     try {
@@ -2037,7 +2054,7 @@ export async function registerRoutes(
         const per = periods.filter((p) => d >= p.start_date && d <= p.end_date).pop();
         if (per && per.status === "closed") return `Accounting period "${per.name}" is closed — reopen it in Accounting Periods.`;
         if (r.category === "guest_deposit") return null;
-        if (!(cfg.income[r.category] || cfg.income.default)) return `No income account chosen for ${r.category} (Settings → Receipts to Finance).`;
+        if (r.category !== "group_extra" && !(cfg.income[r.category] || cfg.income.default)) return `No income account chosen for ${r.category} (Settings → Receipts to Finance).`;
         return null;
       };
       const out = rows.map((r) => ({ id: r.id, docType: r.doc_type, category: r.category, recipientName: r.recipient_name, createdAt: Number(r.created_at), day: moneyDay({ createdAt: Number(r.created_at), payloadJson: r.payload_json }), ...receivedOn({ docType: r.doc_type, amount: Number(r.amount), payloadJson: r.payload_json }) }))
@@ -3691,6 +3708,10 @@ export async function registerRoutes(
   registerCleaningRoutes(app);
   registerCashShiftRoutes(app);
   registerRoomPriceRoutes(app);
+  registerBookingLineRoutes(app);
+  registerGroupRoutes(app, { checkRecordPayment });
+  registerQuotationRoutes(app);
+  registerGuestRoutes(app);
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });
