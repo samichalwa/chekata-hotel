@@ -1,0 +1,5 @@
+export type WasteLine = { itemId: number; name: string; unit: string; quantity: number; cost: number };
+export type WasteRow = { id: number; number: string; storeId: number; store: string; day: string; what: string; lines: WasteLine[]; reason: string; note: string | null; value: number; by: string; at: number; changeNumber: string; status: string };
+export type WasteChoices = { stores: { id: number; name: string; items: { id: number; name: string; unit: string; balance: number }[] }[]; dishes: { id: number; name: string; category: string }[]; reasons: string[]; account: { id: number; code: string; name: string } | null; accounts: { id: number; code: string; name: string }[] };
+/** `sold`: taken by sales. `missing`: what stock counts found short, less what they found over. */
+export type WasteReport = { items: { id: number; name: string; unit: string; sold: number; wasted: number; missing: number; wastedValue: number; missingValue: number }[]; reasons: { name: string; times: number; value: number }[]; people: { name: string; times: number; value: number }[] };

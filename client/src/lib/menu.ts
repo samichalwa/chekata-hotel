@@ -4,7 +4,7 @@ import { ChartNoAxesCombined, Contact,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-  HandCoins, Scale, UsersRound } from "lucide-react";
+  HandCoins, Scale, UsersRound, Trash2 } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -53,6 +53,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Service", title: "Order pad", url: "/order-pad", icon: NotebookPen },
     { sub: "Service", title: "Kitchen screen", url: "/kitchen", icon: CookingPot, page: "Kitchen" },
     { sub: "Service", title: "Table reservations", url: "/online-bookings/reservations", icon: CalendarClock },
+    { sub: "Service", title: "Waste record", url: "/waste", icon: Trash2 },
+    { sub: "Service", title: "Waste report", url: "/waste/report", icon: FileBarChart },
     { sub: "Menu and costing", title: "Menu", url: "/bar-restaurant/menu", icon: BookOpen },
     { sub: "Menu and costing", title: "Food & drink costing", url: "/fnb-costing", icon: PiggyBank, page: "F&B Costing" },
   ] },

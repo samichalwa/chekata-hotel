@@ -1261,7 +1261,7 @@ export type InsertInventoryItem = z.infer<typeof insertInventoryItemSchema>;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 
 // ---------- Inventory: Stock Ledger (perpetual, one row per movement) ----------
-export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "receipt_reversed", "supplier_return", "return_cancelled", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void", "fnb_sale", "fnb_sale_reversed"] as const;
+export const STOCK_TRANSACTION_TYPES = ["goods_receipt", "receipt_reversed", "supplier_return", "return_cancelled", "internal_issue", "loan_issue", "loan_return", "issue_reversed", "adjustment", "shop_sale", "shop_void", "fnb_sale", "fnb_sale_reversed", "waste"] as const;
 export type StockTransactionType = typeof STOCK_TRANSACTION_TYPES[number];
 
 export const stockLedger = pgTable("stock_ledger", {

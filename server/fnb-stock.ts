@@ -15,17 +15,23 @@ export async function fnbStockSetup() {
   return { barStoreId: (s?.bar_store_id ?? null) as number | null, restaurantStoreId: (s?.restaurant_store_id ?? null) as number | null, cogsAccountId: (s?.fnb_cogs_account_id ?? null) as number | null, from: s?.fnb_stock_from ? Number(s.fnb_stock_from) : null };
 }
 
+const recipe = async (menuItemId: number) => await sql`SELECT g.inventory_item_id AS item, g.quantity_per_serving AS qty FROM recipe_ingredients g
+    WHERE g.recipe_id = (SELECT id FROM recipes WHERE menu_item_id = ${menuItemId} AND active = 1 ORDER BY id DESC LIMIT 1)` as any[];
+/** What one serving takes out of stock. A combined dish uses the recipes of what it includes. */
+export async function dishParts(menuItemId: number): Promise<{ item: number; qty: number }[]> {
+  const parts = [...await recipe(menuItemId)];
+  if (!parts.length) for (const c of await sql`SELECT included_menu_item_id AS id FROM menu_components WHERE menu_item_id = ${menuItemId} AND included_menu_item_id IS NOT NULL` as any[]) parts.push(...await recipe(c.id));
+  return parts.map((p) => ({ item: p.item, qty: n(p.qty) }));
+}
+
 /** Quantity of each stock item one order uses, and the dishes that have no recipe. */
 async function ingredients(orderId: number) {
   const items = await sql`SELECT menu_item_id, item_name, quantity FROM order_items WHERE order_id = ${orderId}` as any[];
   const use = new Map<number, number>(), missing: string[] = [];
-  const recipe = async (menuItemId: number) => await sql`SELECT g.inventory_item_id AS item, g.quantity_per_serving AS qty FROM recipe_ingredients g
-    WHERE g.recipe_id = (SELECT id FROM recipes WHERE menu_item_id = ${menuItemId} AND active = 1 ORDER BY id DESC LIMIT 1)` as any[];
   for (const it of items) {
-    const parts = it.menu_item_id ? await recipe(it.menu_item_id) : [];
-    if (!parts.length && it.menu_item_id) for (const c of await sql`SELECT included_menu_item_id AS id FROM menu_components WHERE menu_item_id = ${it.menu_item_id} AND included_menu_item_id IS NOT NULL` as any[]) parts.push(...await recipe(c.id));
+    const parts = it.menu_item_id ? await dishParts(it.menu_item_id) : [];
     if (!parts.length) missing.push(it.item_name);
-    for (const p of parts) use.set(p.item, q4((use.get(p.item) ?? 0) + n(p.qty) * n(it.quantity)));
+    for (const p of parts) use.set(p.item, q4((use.get(p.item) ?? 0) + p.qty * n(it.quantity)));
   }
   return { use, missing };
 }

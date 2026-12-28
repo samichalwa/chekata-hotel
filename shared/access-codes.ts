@@ -100,6 +100,8 @@ const REGISTER: Entry[] = [
   ["FNB009", "RESTO", "Kitchen screen", "/kitchen", [["FNB010", "Update a kitchen order"]]],
   ["FNB011", "RESTO", "Table reservations", "/online-bookings/reservations", [["FNB012", "Confirm or change a table reservation"]]],
   ["FNB013", "RESTO", "Menu", "/bar-restaurant/menu", [["FNB014", "Add or change dishes"]]],
+  ["FNB017", "RESTO", "Waste record", "/waste", [["FNB018", "Record waste"], ["FNB019", "Change the waste setup"]]],
+  ["FNB020", "RESTO", "Waste report", "/waste/report"],
   ["FNB015", "RESTO", "Food & drink costing", "/fnb-costing", [["FNB016", "Add or change recipes"]]],
   ["HSH001", "HSHOP", "Hotel Shop Sales", "/shop/sales", [["HSH002", "Void a shop sale"]]],
   ["HSH003", "HSHOP", "Till", "/shop", [["HSH004", "Record a shop sale"]]],

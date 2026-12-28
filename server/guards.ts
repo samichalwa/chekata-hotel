@@ -71,6 +71,7 @@ const OWNERS: Record<string, string> = {
   shop: "This entry came from the Hotel Shop. Correct the sale there instead.",
   "guest-deposits": "This entry came from a guest deposit. Correct it under Online bookings & payments, Deposits held.",
   "fnb-cost": "This entry came from bar and restaurant sales. It is corrected when the order is.",
+  waste: "This entry came from kitchen and bar waste. Put the item back with a stock adjustment instead.",
   expenses: "This entry came from Expenses. Change or delete the expense there instead.",
   "credit-notes": "This entry came from a credit note. Post a correcting entry instead.",
   "asset-disposal": "This entry came from an asset sold or written off. Put the asset back under Assets instead.",

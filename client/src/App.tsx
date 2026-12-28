@@ -62,6 +62,7 @@ import CashForecastPage from "@/pages/cash-forecast";
 import GuestsPage from "@/pages/guests";
 import GroupsPage from "@/pages/groups";
 import CancellationRulesPage from "@/pages/cancellation-rules";
+import WastePage from "@/pages/waste";
 import EventSheetsPage from "@/pages/event-sheets";
 import QuotationsPage from "@/pages/quotations";
 import CashierShiftPage from "@/pages/cashier-shift";
@@ -171,6 +172,7 @@ function AppRouter() {
       <Route path="/cash-forecast" component={() => <Guarded component={CashForecastPage} />} />
       <Route path="/guests" component={() => <Guarded component={GuestsPage} />} />
       <Route path="/cancellation-rules" component={() => <Guarded component={CancellationRulesPage} />} />
+      <Route path="/waste/:tab?" component={() => <Guarded component={WastePage} />} />
       <Route path="/event-sheets" component={() => <Guarded component={EventSheetsPage} />} />
       <Route path="/groups" component={() => <Guarded component={GroupsPage} />} />
       <Route path="/quotations/:tab?" component={() => <Guarded component={QuotationsPage} />} />

@@ -9,6 +9,7 @@ import { notifyUserByFullName, notifyUserIds, officeAlert } from "./director";
 import { sendTransactionalEmail } from "./email";
 import { mayRead } from "./item-card";
 import { decidersOf } from "./approvals";
+import { applyWaste } from "./waste";
 import { applyRoomPrice } from "./room-prices";
 import { EXCEPTION_TARGET, applyException, closeSettledExceptions, type ExceptionType } from "./booking-exceptions";
 
@@ -111,6 +112,7 @@ export const SUPPLIER_BANK: [key: string, column: string, label: string][] = [["
 // ---------- taking effect ----------
 const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> = {
   stock_adjustment: async (c, p) => {
+    if (p.wasteId) return applyWaste(c, p);
     await storage.createStockAdjustment({ ...p, createdBy: c.requested_by, notes: [p.notes, c.number].filter(Boolean).join(", ") });
   },
   price_change: async (c, p) => {

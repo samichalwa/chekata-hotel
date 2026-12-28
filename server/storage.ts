@@ -1542,13 +1542,16 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     id SERIAL PRIMARY KEY, group_id INTEGER NOT NULL, extra TEXT NOT NULL, description TEXT NOT NULL, day TEXT NOT NULL, quantity NUMERIC(12,2) NOT NULL, price NUMERIC(14,2) NOT NULL, total NUMERIC(14,2) NOT NULL,
     amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0, credited NUMERIC(14,2) NOT NULL DEFAULT 0, payment_method TEXT, payment_reference TEXT, status TEXT NOT NULL DEFAULT 'active', created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_group_extras ON group_extras (group_id)`);
-  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('booking_group', 'GRP', 1, 4), ('quotation', 'QUO', 1, 4) ON CONFLICT (sequence_key) DO NOTHING`;
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('booking_group', 'GRP', 1, 4), ('quotation', 'QUO', 1, 4), ('waste', 'WST', 1, 4) ON CONFLICT (sequence_key) DO NOTHING`;
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotations (
     id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, email TEXT, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '', notes TEXT, payer TEXT NOT NULL,
     lines_json TEXT NOT NULL, total NUMERIC(14,2) NOT NULL, status TEXT NOT NULL DEFAULT 'draft', token TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, sent_at BIGINT, decided_at BIGINT, decided_by TEXT, reason TEXT, booked_json TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cancellation_rules (id SERIAL PRIMARY KEY, data_json TEXT NOT NULL, set_by TEXT NOT NULL, from_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS booking_cancellations (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, booking_id INTEGER NOT NULL, no_show INTEGER NOT NULL DEFAULT 0, percent NUMERIC(5,2), paid NUMERIC(14,2) NOT NULL, refund NUMERIC(14,2) NOT NULL,
     refunded NUMERIC(14,2) NOT NULL DEFAULT 0, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (kind, booking_id))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS waste_records (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, store_id INTEGER NOT NULL, day TEXT NOT NULL, what TEXT NOT NULL, lines_json TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, value NUMERIC(14,2) NOT NULL,
+    change_id INTEGER, done_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await ensureColumn("settings", "waste_account_id", "INTEGER");
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS event_sheets (booking_id INTEGER PRIMARY KEY, data_json TEXT NOT NULL, saved_by TEXT NOT NULL, saved_at BIGINT NOT NULL, sent_at BIGINT, sent_by TEXT, sent_key TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotation_setup (id INTEGER PRIMARY KEY, days INTEGER NOT NULL, terms TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`ALTER TABLE document_stamp ADD COLUMN IF NOT EXISTS known TEXT`);
@@ -2047,6 +2050,7 @@ CREATE TABLE IF NOT EXISTS notifications (
       },
       { key: "hall_layout", label: "Hall Layout", items: [["theatre", "Theatre (rows of chairs)"], ["classroom", "Classroom (tables and chairs)"], ["u_shape", "U-shape"], ["boardroom", "Boardroom"], ["banquet", "Banquet (round tables)"], ["cocktail", "Cocktail (standing)"]].map(([code, label]) => ({ code, label })) },
       { key: "event_equipment", label: "Event Equipment", items: [["projector", "Projector and screen"], ["microphone", "Microphone"], ["speakers", "Speakers"], ["flip_chart", "Flip chart and markers"], ["extension", "Extension cable"], ["podium", "Podium"], ["water", "Drinking water"], ["notepads", "Notepads and pens"]].map(([code, label]) => ({ code, label })) },
+      { key: "waste_reason", label: "Waste Reason", items: [["spoiled", "Spoiled or expired"], ["spilled", "Spilled"], ["broken", "Broken"], ["burnt", "Burnt or overcooked"], ["wrong", "Wrong order"], ["returned", "Returned by guest"], ["other", "Other"]].map(([code, label]) => ({ code, label })) },
       { key: "event_team", label: "Event Team", items: [["everyone", "Everyone"], ["kitchen", "Kitchen"], ["waiters", "Waiters"], ["housekeeping", "Housekeeping"], ["front_office", "Front office"], ["maintenance", "Maintenance"]].map(([code, label]) => ({ code, label })) },
     ];
     for (const list of listDefs) {

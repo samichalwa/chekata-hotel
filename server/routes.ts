@@ -35,6 +35,7 @@ import { registerBookingLineRoutes } from "./booking-lines";
 import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
+import { registerWasteRoutes } from "./waste";
 import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
 import { eventMoved, registerEventSheetRoutes } from "./event-sheets";
 import { registerQuotationLink, registerQuotationRoutes } from "./quotations";
@@ -3721,6 +3722,7 @@ export async function registerRoutes(
   registerQuotationRoutes(app);
   registerEventSheetRoutes(app);
   registerCancellationRoutes(app);
+  registerWasteRoutes(app);
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);
   registerInspectionRoutes(app);
