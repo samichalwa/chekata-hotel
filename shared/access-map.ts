@@ -36,6 +36,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST booking-lines/price": "ACC015|QUO002", "POST booking-groups": "ACC015", "PATCH booking-groups/:id": "ACC015", "POST booking-groups/:id/lines": "ACC015", "PATCH booking-groups/:id/rooms/:bookingId": "ACC015|ACC002", "POST booking-groups/:id/invoice": "ACC015|ACC016",
   "POST booking-groups/:id/record-payment": "ACC016", "POST booking-groups/:id/use-cancelled": "ACC016", "POST booking-groups/:id/cancel": "ACC017", "POST booking-groups/:id/extras/:extraId/cancel": "ACC017", "POST booking-groups/:id/extras/:extraId/credit-note": "ACC017",
   "POST quotations": "QUO002", "PUT quotations/setup": "QUO005", "PUT quotations/:id": "QUO002", "DELETE quotations/:id": "QUO002", "POST quotations/:id/send": "QUO002", "POST quotations/:id/decline": "QUO002|QUO003", "POST quotations/:id/accept": "QUO003",
+  "POST cash-forecast/items": "FIN037", "PUT cash-forecast/items/:id": "FIN037", "DELETE cash-forecast/items/:id": "FIN037", "POST cash-forecast/items/:id/done": "FIN037", "PUT cash-forecast/setup": "FIN038",
   "POST guests": "ACC019", "PATCH guests/:id": "ACC019", "POST guests/:id/phones": "ACC019", "POST guests/:id/phones/:key/separate": "ACC019", "POST guests/:id/join": "ACC020",
   "POST rooms": "ACC011", "PATCH rooms/:id": [{ when: { only: "status" }, codes: "ACC002|ACC011" }, { codes: "ACC011" }], "DELETE rooms/:id": "ACC012",
   // Conference, events and movie room
@@ -147,6 +148,7 @@ const WRITES: Record<string, string | Case[]> = {
 /** Reading: "address": the screens that show it. */
 const READS: Record<string, string> = {
   "accommodation-bookings": "ACC001|RPT002|RPT001", "room-prices": "ACC001|ACC010",
+  "cash-forecast": "FIN036",
   "guests": "ACC018", "guests/lookup": "ACC018|ACC002|ACC015|EVT002|EVT009|QUO002", "guests/offers.csv": "ACC018", "guests/:id": "ACC018",
   "booking-lines/choices": "ACC014|QUO001", "booking-groups": "ACC014", "booking-groups/:id/rooms/pdf": "ACC014", "quotations": "QUO001", "quotations/setup": "QUO004", "quotations/:id/pdf": "QUO001",
   "accommodation-bookings/:bookingId/identity-documents": "ACC001",

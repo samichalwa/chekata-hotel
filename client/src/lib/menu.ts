@@ -1,4 +1,4 @@
-import { Contact,
+import { ChartNoAxesCombined, Contact,
   LayoutDashboard, CalendarRange, Globe, BedDouble, PartyPopper, Clapperboard, UtensilsCrossed, Users, Receipt, FileBarChart, FileText,
   Settings as SettingsIcon, Wrench, ClipboardList, Wallet, ShieldCheck, ListChecks, Package, ShoppingCart, ClipboardCheck, ChefHat, CalendarClock,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
@@ -93,6 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Set-up and banking", title: "Chart of Accounts", url: "/finance", icon: NotebookTabs, page: "Finance" },
     { sub: "Set-up and banking", title: "Accounting periods", url: "/finance/periods", icon: CalendarCog },
     { sub: "Set-up and banking", title: "Bank accounts", url: "/finance/banking", icon: Landmark },
+    { sub: "Set-up and banking", title: "Cash forecast", url: "/cash-forecast", icon: ChartNoAxesCombined },
     { sub: "Set-up and banking", title: "Budgeting", url: "/budgeting", icon: PiggyBank },
     { sub: "Daily accounting", title: "Receipts to post", url: "/finance-daily", icon: Receipt, page: "Accounting" },
     { sub: "Daily accounting", title: "Supplier bills", url: "/finance-daily/bills", icon: FileText },
