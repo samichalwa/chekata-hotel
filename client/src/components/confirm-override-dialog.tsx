@@ -94,7 +94,7 @@ export function ConfirmOverrideDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {description ?? `Director's-discretion override: confirms ${recipientName}'s booking even though no payment has been recorded yet. This action and your reason are logged against the booking.`}
+            {description ?? `Confirms ${recipientName}'s booking even though no payment is recorded yet. Your name, the time and your reason are recorded on the booking.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">

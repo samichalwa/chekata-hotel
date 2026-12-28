@@ -93,7 +93,7 @@ export function DailyReportSettingsTab() {
 
         <div className="space-y-1.5">
           <Label htmlFor="dr-emails">Email recipients</Label>
-          <Input id="dr-emails" placeholder="director@example.com, owner@example.com" value={form.emails} onChange={(e) => setForm((f) => ({ ...f, emails: e.target.value }))} data-testid="input-daily-emails" />
+          <Input id="dr-emails" placeholder="manager@example.com, owner@example.com" value={form.emails} onChange={(e) => setForm((f) => ({ ...f, emails: e.target.value }))} data-testid="input-daily-emails" />
           {badEmails.length > 0 ? (
             <p className="text-xs text-destructive" data-testid="text-daily-bad-emails">Check: {badEmails.join(", ")}</p>
           ) : (

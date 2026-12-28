@@ -701,7 +701,7 @@ function UserFormDialog({ user, trigger }: { user?: SafeUser; trigger: React.Rea
             <FormField control={form.control} name="staffId" render={({ field }) => (
               <FormItem>
                 <FormLabel>Linked HR staff record</FormLabel>
-                <FormDescription>Links this login to an HR staff record so position-based approvals (e.g. "Director") can be resolved. Optional.</FormDescription>
+                <FormDescription>Links this login to an HR staff record so position-based approvals (e.g. "Manager") can be resolved. Optional.</FormDescription>
                 <Select
                   value={field.value != null ? String(field.value) : "none"}
                   onValueChange={(v) => field.onChange(v === "none" ? null : Number(v))}

@@ -599,7 +599,7 @@ export async function registerRoutes(
   });
 
   // ---------- Accommodation Bookings ----------
-  // The records of the two director overrides are written only by their own actions, never by a plain save.
+  // The records of the two exceptions (no payment, no ID) are written only by their own actions, never by a plain save.
   const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true });
   const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in") =>
     (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
@@ -619,7 +619,7 @@ export async function registerRoutes(
       }
       // Payment-gated confirmation: a booking only starts "confirmed" when a
       // payment has already been recorded (amountPaid > 0). Otherwise it
-      // starts "pending_payment" — the director can override via the
+      // starts "pending_payment" — the exception goes through the
       // dedicated /confirm-override endpoint below. Status is server-computed
       // here so client input can't bypass the gate.
       data.status = (data.amountPaid ?? 0) > 0 ? "confirmed" : "pending_payment";
@@ -735,7 +735,7 @@ export async function registerRoutes(
     }
     res.status(204).end();
   });
-  // Director's-discretion override: confirm a booking that has no payment
+  // Exception: confirm a booking that has no payment
   // recorded yet. Gated by canConfirmBookingWithoutPayment (or isAdmin),
   // separate from general "accommodation" module access.
   app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), async (req, res) => {
@@ -758,7 +758,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) { handleZodError(res, err); }
   });
-  // Director's-discretion override: check in a guest with no ID document on
+  // Exception: check in a guest with no ID document on
   // file yet. Gated by canCheckInWithoutId (or isAdmin), separate from
   // general "accommodation" module access.
   app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), async (req, res) => {
@@ -883,7 +883,7 @@ export async function registerRoutes(
         const resultingAmountPaid = data.amountPaid !== undefined ? data.amountPaid : before.amountPaid;
         const currentUser = (req as any).user;
         if ((resultingAmountPaid ?? 0) <= 0 && !may(currentUser, "EVT006")) {
-          return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
+          return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or with Confirm without payment and a reason." });
         }
       }
       const next = { facilityId: data.facilityId ?? before.facilityId, eventDate: data.eventDate ?? before.eventDate,

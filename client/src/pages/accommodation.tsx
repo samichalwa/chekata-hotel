@@ -624,7 +624,7 @@ export default function Accommodation() {
       invalidateKeys={[["/api/accommodation-bookings"]]}
       recipientName={b.guestName}
       trigger={
-        <Button size="icon" variant="ghost" title="Confirm without payment (Director override)" data-testid={`button-confirm-override-${b.id}`}>
+        <Button size="icon" variant="ghost" title="Confirm without payment" data-testid={`button-confirm-override-${b.id}`}>
           <ShieldCheck className="h-4 w-4" />
         </Button>
       }
@@ -641,7 +641,7 @@ export default function Accommodation() {
       invalidateKeys={[["/api/accommodation-bookings"]]}
       recipientName={b.guestName}
       title="Check in without ID"
-      description={`Director's-discretion override: checks in ${b.guestName} even though no guest ID document has been recorded yet. This action and your reason are logged against the booking.`}
+      description={`Checks in ${b.guestName} even though no guest ID is saved yet. Your name, the time and your reason are recorded on the booking.`}
       placeholder="e.g. Repeat corporate guest, ID on file from a previous stay"
       actionLabel="Check in without ID"
       pendingLabel="Checking in..."
@@ -649,7 +649,7 @@ export default function Accommodation() {
       errorTitle="Could not check in"
       onOverrideSuccess={() => apiRequest("PATCH", `/api/rooms/${b.roomId}`, { status: "occupied" }).then(() => queryClient.invalidateQueries({ queryKey: ["/api/rooms"] }))}
       trigger={
-        <Button size="icon" variant="ghost" title="Check in without ID (Director override)" data-testid={`button-checkin-override-${b.id}`}>
+        <Button size="icon" variant="ghost" title="Check in without ID" data-testid={`button-checkin-override-${b.id}`}>
           <ShieldCheck className="h-4 w-4" />
         </Button>
       }

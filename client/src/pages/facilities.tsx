@@ -477,7 +477,7 @@ export default function Facilities() {
                                   invalidateKeys={[["/api/facility-bookings"]]}
                                   recipientName={b.clientName}
                                   trigger={
-                                    <Button size="icon" variant="ghost" title="Confirm without payment (Director override)" data-testid={`button-confirm-override-${b.id}`}>
+                                    <Button size="icon" variant="ghost" title="Confirm without payment" data-testid={`button-confirm-override-${b.id}`}>
                                       <ShieldCheck className="h-4 w-4" />
                                     </Button>
                                   }
