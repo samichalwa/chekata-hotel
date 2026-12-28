@@ -727,9 +727,11 @@ export const documents = pgTable("documents", {
   // Nullable — irrelevant for docType invoice/receipt and for rows created before this existed.
   relatedDocumentId: integer("related_document_id"),
   reason: text("reason"),
+  takenById: integer("taken_by_id"), // the user who recorded it; set by the server
+  takenBy: text("taken_by"),
 });
 
-export const insertDocumentSchema = createInsertSchema(documents).omit({ id: true });
+export const insertDocumentSchema = createInsertSchema(documents).omit({ id: true, takenById: true, takenBy: true });
 export type InsertDocument = z.infer<typeof insertDocumentSchema>;
 export type DocumentRecord = typeof documents.$inferSelect;
 
@@ -957,8 +959,9 @@ export const journalEntries = pgTable("journal_entries", {
   cancelledAt: bigint("cancelled_at", { mode: "number" }),
   cancelledBy: text("cancelled_by"),
   cancelReason: text("cancel_reason"),
+  takenById: integer("taken_by_id"), // the user whose request posted it; set by the server
 });
-export const insertJournalEntrySchema = createInsertSchema(journalEntries).omit({ id: true });
+export const insertJournalEntrySchema = createInsertSchema(journalEntries).omit({ id: true, takenById: true });
 export type InsertJournalEntry = z.infer<typeof insertJournalEntrySchema>;
 export type JournalEntry = typeof journalEntries.$inferSelect;
 

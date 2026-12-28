@@ -30,6 +30,7 @@ import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from ".
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange } from "./cleaning";
+import { registerCashShiftRoutes } from "./cash-shifts";
 import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
@@ -3706,6 +3707,7 @@ export async function registerRoutes(
   registerReviewStaffRoutes(app);
   registerHousekeepingRoutes(app);
   registerCleaningRoutes(app);
+  registerCashShiftRoutes(app);
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });

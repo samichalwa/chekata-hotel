@@ -3,6 +3,7 @@ import { postingProblem } from "@shared/gl-account";
 import type { Request } from "express";
 import { storage } from "./storage";
 import { buildOriginFromRequest, notifyApproversOfSubmission, notifyRequesterOfDecision } from "./approvals";
+import { currentPerson } from "./db-context";
 import { ShopError, r2, who } from "./shop";
 
 export const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
@@ -27,8 +28,8 @@ export async function postJournal(tx: any, e: { date: string; description: strin
   if (p?.status === "closed") throw new ShopError(`Accounting period "${p.name}" covering ${e.date} is closed. Reopen it, or use a date in an open period.`, 409);
   const accounts = await tx`SELECT id, code, name, type, active, blocked, kind, cost_centre FROM chart_of_accounts WHERE id IN ${tx(lines.map((l) => l.accountId))}` as any[], own = (id: number) => accounts.find((a) => a.id === id);
   for (const l of lines) { const a = own(l.accountId), why = a && postingProblem(a, false); if (why) throw new ShopError(why, 409); }
-  const [j] = await tx`INSERT INTO journal_entries (entry_number, entry_date, period_id, description, source_module, source_id, status, created_by, created_at)
-    VALUES (${await nextNumber(tx, "journal_entry")}, ${e.date}, ${p?.id ?? null}, ${e.description}, ${e.source}, ${e.sourceId}, 'posted', ${e.by}, ${Date.now()}) RETURNING id`;
+  const [j] = await tx`INSERT INTO journal_entries (entry_number, entry_date, period_id, description, source_module, source_id, status, created_by, created_at, taken_by_id)
+    VALUES (${await nextNumber(tx, "journal_entry")}, ${e.date}, ${p?.id ?? null}, ${e.description}, ${e.source}, ${e.sourceId}, 'posted', ${e.by}, ${Date.now()}, ${currentPerson()?.id ?? null}) RETURNING id`;
   for (const l of lines) await tx`INSERT INTO journal_entry_lines (journal_entry_id, account_id, debit, credit, description, cost_centre) VALUES (${j.id}, ${l.accountId}, ${l.debit}, ${l.credit}, ${l.description}, ${own(l.accountId)?.cost_centre ?? null})`;
   return j.id;
 }

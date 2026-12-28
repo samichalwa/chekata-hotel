@@ -22,3 +22,8 @@ export function getCurrentEnvironment(): DbEnvironment {
 export function runWithEnvironment<T>(env: DbEnvironment, fn: () => T): T {
   return storage.run(env, fn);
 }
+
+// The signed-in person whose request is running, so every payment and ledger entry records who took the money.
+const person = new AsyncLocalStorage<{ id: number; name: string }>();
+export const currentPerson = () => person.getStore() ?? null;
+export const runAsPerson = <T>(p: { id: number; name: string }, fn: () => T): T => person.run(p, fn);

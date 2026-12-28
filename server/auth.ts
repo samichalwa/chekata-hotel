@@ -3,7 +3,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { PgSessionStore } from "./session-store";
-import { runWithEnvironment, type DbEnvironment } from "./db-context";
+import { runAsPerson, runWithEnvironment, type DbEnvironment } from "./db-context";
 import { type ModuleKey, type SafeUser } from "@shared/schema";
 
 declare module "express-session" {
@@ -172,7 +172,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return res.status(403).json({ error: "You don't have Live environment access. Ask an administrator to grant it." });
   }
   (req as any).user = user;
-  next();
+  runAsPerson({ id: user.id, name: user.fullName || user.username }, next);
 }
 
 // The permission codes decide every request before a route is reached (registerAccess in access-compare.ts).

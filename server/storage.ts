@@ -93,7 +93,7 @@ import { postingProblem } from "@shared/gl-account";
 import { BILL_DEFAULTS, billable, supplierPayable } from "@shared/bills";
 import { supplierStatus, supplierType, supplies } from "@shared/supplier-card";
 import postgres from "postgres";
-import { getCurrentEnvironment } from "./db-context";
+import { currentPerson, getCurrentEnvironment } from "./db-context";
 import { forgetAccess, withAccess } from "./access-store";
 import { eq, and, ne, desc, gte, lte, inArray, sql as dsql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
@@ -1511,6 +1511,20 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_room_cleaning_open ON room_cleanings (room_id) WHERE stage IN ('to_clean', 'cleaning', 'to_check')`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_cleaning_returns (id SERIAL PRIMARY KEY, cleaning_id INTEGER NOT NULL, reason TEXT NOT NULL, returned_by TEXT NOT NULL, at BIGINT NOT NULL)`);
   await sql.unsafe(`ALTER TABLE internal_requisitions ADD COLUMN IF NOT EXISTS cleaning_id INTEGER`);
+  // Cashier shifts: who recorded each payment and ledger entry, the tills, and each shift with its cash count.
+  await ensureColumn("documents", "taken_by_id", "INTEGER");
+  await ensureColumn("documents", "taken_by", "TEXT");
+  await ensureColumn("journal_entries", "taken_by_id", "INTEGER");
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_journal_entries_taken ON journal_entries (taken_by_id, created_at)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_tills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, float_amount NUMERIC(14,2) NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_till_name ON cash_tills (lower(name))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_shift_setup (id INTEGER PRIMARY KEY, allowed NUMERIC(14,2) NOT NULL DEFAULT 0, account_id INTEGER, updated_by TEXT, updated_at BIGINT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_shifts (
+    id SERIAL PRIMARY KEY, till_id INTEGER NOT NULL, till TEXT NOT NULL, user_id INTEGER NOT NULL, cashier TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+    opened_at BIGINT NOT NULL, opening NUMERIC(14,2) NOT NULL, closed_at BIGINT, counted NUMERIC(14,2), expected NUMERIC(14,2), cash_in NUMERIC(14,2), cash_out NUMERIC(14,2), lines_json TEXT,
+    reason TEXT, recount_reason TEXT, decided_by TEXT, decided_at BIGINT, journal_entry_id INTEGER)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_shift_user ON cash_shifts (user_id) WHERE status IN ('open', 'recount')`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_shift_till ON cash_shifts (till_id) WHERE status = 'open'`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS laundry_batches (
     id SERIAL PRIMARY KEY, items TEXT NOT NULL, sent_qty INTEGER NOT NULL, sent_on TEXT NOT NULL, sent_to TEXT, returned_qty INTEGER, returned_on TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'out', created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
@@ -3239,7 +3253,8 @@ export class DatabaseStorage implements IStorage {
     return (await db.select().from(documents).where(eq(documents.id, id)))[0];
   }
   async createDocument(data: InsertDocument) {
-    return (await db.insert(documents).values(data).returning())[0];
+    const by = currentPerson();
+    return (await db.insert(documents).values({ ...data, takenById: by?.id ?? null, takenBy: by?.name ?? null }).returning())[0];
   }
   // Most recent document (invoice or receipt) issued for a given booking/order, used to embed
   // a PDF link in a WhatsApp confirmation sent later (e.g. from an edit/detail dialog) without
@@ -3434,6 +3449,7 @@ export class DatabaseStorage implements IStorage {
         entryNumber,
         periodId: period ? period.id : (entry as any).periodId ?? null,
         status: "posted",
+        takenById: currentPerson()?.id ?? null,
       }).returning();
       for (const line of lines) {
         await tx.insert(journalEntryLines).values({ ...line, costCentre: line.costCentre ?? accounts.find((x) => x.id === line.accountId)?.costCentre ?? null, journalEntryId: created.id });
