@@ -127,7 +127,7 @@ const REGISTER: Entry[] = [
   ["WIF005", "WIFI", "Table QR codes", "/wifi/tables", [["WIF006", "Make a new table code"]]],
   ["REQ001", "REQST", "Internal requisitions", "/internal-requisitions", [["REQ002", "Create or submit an internal requisition"], ["REQ003", "Review, approve or reject an internal requisition"], ["REQ004", "Issue items"], ["REQ005", "Return borrowed items"], ["REQ006", "Cancel an internal requisition"]]],
   ["REQ007", "REQST", "Picking slips", "/internal-requisitions/picking", [["REQ008", "Post a picking slip"], ["REQ009", "Reverse a picking slip"]]],
-  ["PUR001", "PURCH", "Purchase requisitions", "/purchasing", [["PUR002", "Create, change or submit a requisition"], ["PUR003", "Review, approve or reject a requisition"], ["PUR004", "Cancel a requisition"]]],
+  ["PUR001", "PURCH", "Purchase requisitions", "/purchasing", [["PUR002", "Create, change or submit a requisition"], ["PUR003", "Review, approve or reject a requisition"], ["PUR004", "Cancel a requisition"], ["PUR016", "Enter supplier prices"], ["PUR017", "Set how many supplier prices are needed"]]],
   ["PUR005", "PURCH", "Purchase orders", "/purchasing/orders", [["PUR006", "Submit an order or change its expected date"], ["PUR007", "Review, approve or reject an order"], ["PUR008", "Cancel an order"]]],
   ["PUR009", "PURCH", "Goods receipts", "/purchasing/receipts", [["PUR010", "Receive goods"], ["PUR011", "Return goods to a supplier"], ["PUR012", "Reverse a goods receipt"]]],
   ["PUR013", "PURCH", "Suppliers", "/purchasing/suppliers", [["PUR014", "Add or change a supplier"], ["PUR015", "Delete a supplier"]]],

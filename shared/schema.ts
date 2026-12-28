@@ -1385,6 +1385,7 @@ export const purchaseOrders = pgTable("purchase_orders", {
   cancelledBy: text("cancelled_by"),
   cancelledAt: bigint("cancelled_at", { mode: "number" }), // on a received order: only the balance was cancelled
   expectedDate: text("expected_date"), // expected delivery, set when the requisition is approved
+  choiceNote: text("choice_note"), // how the supplier was chosen when prices were compared
   dateChanges: text("date_changes"), // JSON: who moved the expected date, from what, and why
   notes: text("notes"),
 });

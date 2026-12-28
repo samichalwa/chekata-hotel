@@ -1552,6 +1552,11 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS waste_records (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, store_id INTEGER NOT NULL, day TEXT NOT NULL, what TEXT NOT NULL, lines_json TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, value NUMERIC(14,2) NOT NULL,
     change_id INTEGER, done_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await ensureColumn("settings", "waste_account_id", "INTEGER");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_quotes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, reference TEXT, quoted_on TEXT NOT NULL, valid_until TEXT, delivery_days INTEGER, note TEXT,
+    prices_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (requisition_id, supplier_id))`);
+  await ensureColumn("settings", "quote_min_count", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("settings", "quote_min_amount", "NUMERIC(14,2) NOT NULL DEFAULT 0");
+  await ensureColumn("purchase_orders", "choice_note", "TEXT");
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS event_sheets (booking_id INTEGER PRIMARY KEY, data_json TEXT NOT NULL, saved_by TEXT NOT NULL, saved_at BIGINT NOT NULL, sent_at BIGINT, sent_by TEXT, sent_key TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotation_setup (id INTEGER PRIMARY KEY, days INTEGER NOT NULL, terms TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`ALTER TABLE document_stamp ADD COLUMN IF NOT EXISTS known TEXT`);
@@ -2572,7 +2577,7 @@ export interface IStorage {
   updatePurchaseRequisition(id: number, data: Partial<InsertPurchaseRequisition>, lines?: Omit<InsertPurchaseRequisitionLine, "requisitionId">[]): Promise<PurchaseRequisition | undefined>;
   submitPurchaseRequisition(id: number): Promise<PurchaseRequisition | undefined>;
   reviewPurchaseRequisition(id: number, actor: ApprovalActor, reviewedBy: string): Promise<PurchaseRequisition | undefined>;
-  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
+  approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string; prices?: Record<number, number>; choiceNote?: string | null }): Promise<{ requisition: PurchaseRequisition; purchaseOrder: PurchaseOrder }>;
   rejectPurchaseRequisition(id: number, actor: ApprovalActor, reason: string): Promise<PurchaseRequisition | undefined>;
   cancelPurchaseRequisition(id: number, reason: string): Promise<PurchaseRequisition | undefined>;
 
@@ -4005,7 +4010,7 @@ export class DatabaseStorage implements IStorage {
     await this.assertNotOwnRequest(actor, current.requestedBy);
     return (await db.update(purchaseRequisitions).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseRequisitions.id, id)).returning())[0];
   }
-  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string }) {
+  async approvePurchaseRequisition(id: number, actor: ApprovalActor, approvedBy: string, poDetails: { supplierId: number; payableAccountId: number; accounts?: Record<string, number>; expenseAccountId?: number | null; expectedDate: string; prices?: Record<number, number>; choiceNote?: string | null }) {
     const current = await this.getPurchaseRequisition(id);
     if (!current) throw new Error("Purchase requisition not found");
     if (current.status !== "pending_approval") {
@@ -4024,7 +4029,9 @@ export class DatabaseStorage implements IStorage {
     const changes = prChanges(current.changes), change = changes.find((c) => !c.outcome);
     if (change) change.outcome = "approved";
     const poNumber = change ? "" : await this.getNextSequenceNumber("purchase_order");
-    const totalAmount = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0);
+    // The chosen supplier's own prices, when they were entered, go on the order in place of the estimate.
+    const estimate = lines.reduce((s, l) => s + l.quantity * l.estimatedUnitCost, 0), priceOf = (l: { id: number; estimatedUnitCost: number }) => poDetails.prices?.[l.id] ?? l.estimatedUnitCost, totalAmount = lines.reduce((s, l) => s + l.quantity * priceOf(l), 0);
+    if (rule && totalAmount > estimate + 0.005 && (await this.resolveApprovalRuleByAmount("purchase_requisition", totalAmount))?.id !== rule.id) throw new Error(`These prices bring the order to KES ${totalAmount.toLocaleString("en-KE")}, which another approval rule covers. Reject this requisition and raise it again with the new prices.`);
     return db.transaction(async (tx) => {
       const [held] = change ? await tx.select().from(purchaseOrders).where(eq(purchaseOrders.requisitionId, id)).for("update") : [];
       if (change && (!held || !poHeld(held))) throw new Error("The order held for this requisition can no longer be changed");
@@ -4035,7 +4042,7 @@ export class DatabaseStorage implements IStorage {
       // A changed requisition brings its own order up to date under the same number. The first approval raises the order.
       const [po] = held ? await tx.update(purchaseOrders).set({
         supplierId: poDetails.supplierId, type, payableAccountId: poDetails.payableAccountId, expenseAccountId,
-        expectedDate: poDetails.expectedDate, status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
+        expectedDate: poDetails.expectedDate, choiceNote: poDetails.choiceNote ?? null, status: "approved", totalAmount, approvedBy, approvedAt: Date.now(),
       }).where(eq(purchaseOrders.id, held.id)).returning() : await tx.insert(purchaseOrders).values({
         poNumber,
         requisitionId: id,
@@ -4045,6 +4052,7 @@ export class DatabaseStorage implements IStorage {
         payableAccountId: poDetails.payableAccountId,
         expenseAccountId,
         expectedDate: poDetails.expectedDate,
+        choiceNote: poDetails.choiceNote ?? null,
         totalAmount,
         createdBy: approvedBy,
         createdAt: Date.now(),
@@ -4062,8 +4070,8 @@ export class DatabaseStorage implements IStorage {
           description: line.description,
           quantity: line.quantity,
           unitOfMeasure: line.unitOfMeasure,
-          unitCost: line.estimatedUnitCost,
-          lineTotal: line.quantity * line.estimatedUnitCost,
+          unitCost: priceOf(line),
+          lineTotal: line.quantity * priceOf(line),
           quantityReceived: 0,
         } as typeof purchaseOrderLines.$inferInsert);
       }

@@ -150,8 +150,8 @@ export function registerSupplierRoutes(app: Express) {
     const id = idOf(req), s = await storage.getSupplier(id);
     if (!s) throw new ShopError("Supplier not found", 404);
     await sql.begin(async (tx: any) => {
-      const [u] = await tx`SELECT (SELECT COUNT(*) FROM purchase_orders WHERE supplier_id = ${id})::int AS orders, (SELECT COUNT(*) FROM supplier_bills WHERE supplier_id = ${id})::int AS bills`;
-      if (u.orders || u.bills) throw new ShopError(`${s.name} has ${u.orders ? "purchase orders" : "supplier bills"}, so it can't be deleted. Set its status to Inactive instead.`, 409);
+      const [u] = await tx`SELECT (SELECT COUNT(*) FROM purchase_orders WHERE supplier_id = ${id})::int AS orders, (SELECT COUNT(*) FROM supplier_bills WHERE supplier_id = ${id})::int AS bills, (SELECT COUNT(*) FROM supplier_quotes WHERE supplier_id = ${id})::int AS prices`;
+      if (u.orders || u.bills || u.prices) throw new ShopError(`${s.name} has ${u.orders ? "purchase orders" : u.bills ? "supplier bills" : "prices on a requisition"}, so it can't be deleted. Set its status to Inactive instead.`, 409);
       await tx`DELETE FROM supplier_items WHERE supplier_id = ${id}`;
       await tx`DELETE FROM suppliers WHERE id = ${id}`;
     });

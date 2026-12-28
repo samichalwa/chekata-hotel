@@ -10,6 +10,7 @@ import { registerShopRoutes } from "./shop-routes";
 import { registerStoreRoutes } from "./store-card";
 import { registerItemRoutes } from "./item-card";
 import { registerSupplierRoutes } from "./supplier-card";
+import { chosenPrices, registerSupplierPriceRoutes } from "./supplier-prices";
 import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
 import { registerStampRoutes, stampForIssued } from "./stamp";
@@ -2359,6 +2360,7 @@ export async function registerRoutes(
   });
 
   // ---------- Purchasing: Suppliers (master data) ----------
+  registerSupplierPriceRoutes(app); // prices from several suppliers on one requisition
   registerSupplierRoutes(app); // list, add, change, delete and the supplier card
 
   // ---------- Purchasing: Purchase Requisitions ----------
@@ -2449,7 +2451,8 @@ export async function registerRoutes(
       const { supplierId, payableAccountId, expenseAccountId, accounts } = req.body as { supplierId: number; payableAccountId: number; expenseAccountId?: number; accounts?: Record<string, number> };
       if (!supplierId || !payableAccountId) return res.status(400).json({ error: "supplierId and payableAccountId are required" });
       const expectedDate = await deliveryDate(req.body.expectedDate, supplierId);
-      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, accounts, expenseAccountId: expenseAccountId ?? null, expectedDate });
+      const pick = await chosenPrices(Number(req.params.id), Number(supplierId), req.body);
+      const result = await storage.approvePurchaseRequisition(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username, { supplierId, payableAccountId, accounts, expenseAccountId: expenseAccountId ?? null, expectedDate, prices: pick.prices, choiceNote: pick.note });
       res.json(result);
       try {
         const settings = await storage.getSettings();
