@@ -2,7 +2,7 @@ import { Req, StillNeeded } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ShoppingCart, Truck, FileText, PackageCheck, Ban, CheckCircle2, Send } from "lucide-react";
+import { Plus, Pencil, Trash2, ShoppingCart, Truck, FileText, Printer, PackageCheck, Ban, CheckCircle2, Send } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import { StatusBadge, SupplierCardDialog, SupplierFormDialog, useSupplierOptions } from "@/components/supplier-card";
 import { ReplacementNote, ReceiptStatus, ReturnDialog, ReturnsList } from "@/components/supplier-returns";
+import { PO_PRINTABLE } from "@shared/stamp";
 import { PO_AWAITING, PO_CANCELLABLE, dateChanges, openChange, poHeld, poLabel, prChanges, LINE_CODE, LINE_TYPE, lineType, typeCode, typeText, type LineType, type OrderExtra } from "@shared/orders";
 import { lateText, loanDate } from "@shared/loans";
 import { supplierStatus, supplies } from "@shared/supplier-card";
@@ -787,6 +788,7 @@ function PurchaseOrdersTab({ canCancel }: { canCancel: boolean }) {
                             <Button size="sm" variant="outline" data-testid={`button-receive-po-${po.id}`}><PackageCheck className="h-3.5 w-3.5 mr-1" /> Receive</Button>
                           } />
                         )}
+                        {PO_PRINTABLE.includes(po.status) && <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" title="Print order" aria-label={`Print ${po.poNumber}`} asChild><a href={`/api/purchasing/orders/${po.id}/pdf`} target="_blank" rel="noopener noreferrer" data-testid={`button-print-po-${po.id}`}><Printer className="h-4 w-4" /></a></Button>}
                         {PO_CANCELLABLE.includes(po.status) && <CancelOrder po={po} canCancel={canCancel} />}
                       </div>
                     </TableCell>

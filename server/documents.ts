@@ -1,3 +1,4 @@
+import { stampFor, stampForIssued } from "./stamp";
 import { postReceiptToFinance } from "./receipt-posting";
 import { randomBytes } from "node:crypto";
 import type { IStorage } from "./storage";
@@ -81,8 +82,11 @@ async function issueDocumentCore(storage: IStorage, input: IssueDocumentInput): 
   const taxBreakdownForSnapshot = input.taxSplit
     ? mergeTaxBreakdowns(Object.entries(input.taxSplit).map(([cat, amt]) => computeInclusiveTaxBreakdown(amt, allTaxesForSnapshot, DOC_CATEGORY_TO_TAX_CATEGORY[cat])))
     : computeInclusiveTaxBreakdown(input.totalAmount, allTaxesForSnapshot, taxCategoryForSnapshot);
-  const inputWithTax: IssueDocumentInput & { taxBreakdown: ReturnType<typeof computeInclusiveTaxBreakdown> } = {
+  // Invoices and credit notes carry the stamp when Settings says so. Kept with the document, so later copies look the same.
+  const stamp = input.docType === "receipt" ? null : await stampForIssued(input, !!(await stampFor(input.docType)));
+  const inputWithTax: IssueDocumentInput & { taxBreakdown: ReturnType<typeof computeInclusiveTaxBreakdown>; stamped: boolean } = {
     ...input,
+    stamped: !!stamp,
     taxBreakdown: taxBreakdownForSnapshot,
   };
 
@@ -158,6 +162,7 @@ async function issueDocumentCore(storage: IStorage, input: IssueDocumentInput): 
       taxBreakdown,
       relatedDocNumber: input.relatedDocNumber,
       reason: input.reason,
+      stamp,
     });
   } catch (e: any) {
     return storage.createDocument({

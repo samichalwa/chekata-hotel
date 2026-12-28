@@ -1,4 +1,5 @@
 // Goods sent back to a supplier, and goods receipts recorded by mistake. Both move stock and accounts together.
+import { drawSignBlock, nextPage, stampDate, stampFor } from "./stamp";
 import { may } from "./access-store";
 import { deniedMessage } from "@shared/access-map";
 import type { Express, Request } from "express";
@@ -207,7 +208,7 @@ export const receiptStates = async () => new Map<number, { status: string; rever
   .map((g) => [g.id, { status: g.state, reversedBy: g.reversed_by, reversedAt: g.reversed_at ? Number(g.reversed_at) : null, reason: g.reverse_reason }]));
 
 export async function returnPdf(r: ReturnFull): Promise<Buffer> {
-  const settings = await storage.getSettings() as any;
+  const settings = await storage.getSettings() as any, stamp = r.status === "posted" ? await stampFor("return_note") : null;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
@@ -224,12 +225,16 @@ export async function returnPdf(r: ReturnFull): Promise<Buffer> {
     head();
     for (const l of r.lines) {
       doc.font("Helvetica").fontSize(10); const h = Math.max(24, doc.heightOfString(l.name, { width: 290 }) + 12, doc.heightOfString(l.code, { width: 90 }) + 12);
-      if (y + h > 650) { doc.addPage(); y = 50; head(); }
+      if (y + h > 650) { y = nextPage(doc, `GOODS RETURN NOTE ${r.number}`); head(); doc.font("Helvetica").fontSize(10); }
       doc.fillColor(dark); [l.code, l.name, `${l.quantity} ${l.unit}`].forEach((t, i) => doc.text(t, cols[i][1], y, { width: cols[i][2], align: cols[i][3] }));
       y += h; doc.moveTo(50, y - 6).lineTo(545, y - 6).strokeColor(rule).stroke();
     }
-    y = Math.max(y + 40, 600);
-    ["Released by", "Collected by (supplier)"].forEach((t, i) => { const x = i ? 310 : 50; doc.moveTo(x, y + 30).lineTo(x + 235, y + 30).strokeColor(dark).stroke(); doc.font("Helvetica").fontSize(9).fillColor(muted).text(`${t}: name, signature, date`, x, y + 36); });
+    y = stamp ? Math.max(Math.min(y + 40, 667), 600) : Math.max(y + 40, 600);
+    if (stamp) {
+      drawSignBlock(doc, y, ["Released by", "Collected by (supplier)"].map((t) => ({ label: `${t}: name, signature, date` })), stamp, stampDate(r.at));
+      y += 44;
+      doc.font("Helvetica").fontSize(9).fillColor(muted);
+    } else ["Released by", "Collected by (supplier)"].forEach((t, i) => { const x = i ? 310 : 50; doc.moveTo(x, y + 30).lineTo(x + 235, y + 30).strokeColor(dark).stroke(); doc.font("Helvetica").fontSize(9).fillColor(muted).text(`${t}: name, signature, date`, x, y + 36); });
     doc.text(`Recorded by ${r.by}`, 50, y + 60, { width: 495 });
     if (r.cancelledAt) doc.text(`Cancelled by ${r.cancelledBy}, ${day(r.cancelledAt)}: ${r.cancelReason}`, 50, y + 74, { width: 495 });
     doc.end();

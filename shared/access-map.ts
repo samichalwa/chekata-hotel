@@ -15,7 +15,7 @@ GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/re
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
 /** Settings stay with the account named "admin", on top of the code. */
-export const OWNER_ONLY = new Set(["GET settings", "PUT settings", "POST settings/test-email", "POST settings/test-sms"]);
+export const OWNER_ONLY = new Set(["GET settings", "PUT settings", "POST settings/test-email", "POST settings/test-sms", "GET settings/document-stamp", "PUT settings/document-stamp"]);
 
 /** One address can hold several actions; the first line that fits what was sent decides. */
 type Case = { when?: { field: string; is: string } | { only: string }; codes: string };
@@ -130,7 +130,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST users": "SYS002", "PATCH users/:id": "SYS002", "DELETE users/:id": "SYS003",
   "POST admin/approval-matrix": "SYS012", "PATCH admin/approval-matrix/:id": "SYS012", "DELETE admin/approval-matrix/:id": "SYS012",
   "POST integrity/run": "SYS014", "POST integrity/suspense/:id/clear": "SYS024", "POST integrity/suspense/:id/reverse": "SYS024", "PUT automations": "SYS017", "POST settings/copy-live-to-test": "SYS022", "POST director/daily-report/send": "SYS020",
-  "PUT settings": "SYS019", "POST settings/test-email": "SYS019", "POST settings/test-sms": "SYS019",
+  "PUT settings": "SYS019", "PUT settings/document-stamp": "SYS019", "POST settings/test-email": "SYS019", "POST settings/test-sms": "SYS019",
   "PUT finance/supplier-bills/settings": "SYS019", "PATCH meter-reader/settings": "SYS019", "POST meter-reader/run-auto-billing": "SYS019", "PATCH water-billing/deposit-accounts": "SYS019",
 };
 
@@ -193,6 +193,7 @@ const READS: Record<string, string> = {
   "finance/journal-entries": "FIN023|FIN006+FIN001+FIN004+FIN032",
   "finance/journal-entries/:id/lines": "FIN023|FIN006+FIN001+FIN004+FIN032",
   "finance/payment-vouchers": "FIN018",
+  "finance/payment-vouchers/:id/pdf": "FIN018",
   "finance/periods": "FIN023|FIN018|FIN004",
   "finance/receipt-posting/pending": "FIN011",
   "finance/reports/balance-sheet": "FIN032",
@@ -302,6 +303,7 @@ const READS: Record<string, string> = {
   "purchasing/order-accounts": "PUR005|PUR001",
   "purchasing/orders": "PUR005|PUR009",
   "purchasing/orders/:id/lines": "PUR005|PUR009",
+  "purchasing/orders/:id/pdf": "PUR005|PUR009",
   "purchasing/requisitions": "PUR005|PUR001",
   "purchasing/requisitions/:id/lines": "PUR005|PUR001",
   "purchasing/returns": "PUR009",
@@ -321,6 +323,7 @@ const READS: Record<string, string> = {
   "reports/shop-income": "RPT001|HSH003+HSH001+HSH005+HSH009+HSH011+HSH015+HSH013",
   "reports/water-wifi-income": "RPT001|WAT001+WAT005+WAT012|WIF001+WIF003+WIF005+WIF007",
   "settings": "SYS018",
+  "settings/document-stamp": "SYS018",
   "settings/test-copy-status": "SYS021",
   "shop/catalog": "HSH009|HSH003",
   "shop/files/:id": "HSH005",

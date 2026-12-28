@@ -1,3 +1,4 @@
+import { SIGN_H, drawSignBeside, drawSignBlock, nextPage, type Stamp } from "./stamp";
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
@@ -70,6 +71,7 @@ export interface DocPayload {
   notes?: string;
   taxBreakdown?: { preTaxBase: number; totalTax: number; lines: { name: string; ratePercent: number; amount: number }[] };
   // Credit notes only
+  stamp?: Stamp | null; // hotel stamp and signature lines (invoices and credit notes)
   relatedDocNumber?: string; // the invoice/receipt number this credit note is issued against
   reason?: string;
 }
@@ -232,10 +234,11 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       y += 20;
       doc.font("Helvetica").fontSize(10);
     };
+    const pageLabel = `${payload.docType === "invoice" ? "INVOICE" : "CREDIT NOTE"} ${payload.customDocNumber ?? `${docPrefix}-${String(payload.docNumber).padStart(5, "0")}`}, KES ${payload.totalAmount.toLocaleString("en-KE")}`;
     const ensureSpace = (h: number, repeatHeader = false) => {
       if (y + h <= PAGE_BOTTOM) return;
-      doc.addPage();
-      y = 50;
+      if (payload.stamp) y = nextPage(doc, pageLabel);
+      else { doc.addPage(); y = 50; }
       if (repeatHeader) drawItemsHeader();
     };
     drawItemsHeader();
@@ -357,15 +360,22 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
       }
     }
 
+    let signed = !payload.stamp;
     // ---- How to pay (invoices only; configured in Settings > Invoice payments) ----
     if (payload.docType === "invoice") {
       const docLabel = payload.customDocNumber ?? `${docPrefix}-${String(payload.docNumber).padStart(5, "0")}`;
       const lines = invoicePaymentLines(settings, docLabel);
       if (lines.length) {
-        const boxW = 495, pad = 10, lh = 13;
-        const noteH = settings.invoicePaymentNote ? doc.font("Helvetica").fontSize(8.5).heightOfString(settings.invoicePaymentNote, { width: boxW - pad * 2 }) + 6 : 0;
-        const boxH = pad * 2 + 14 + lines.reduce((h, l) => h + (l.heading ? lh + 2 : lh), 0) + noteH;
+        let boxW = 495, labelW = 110;
+        const pad = 10, lh = 13;
+        const noteHeight = () => settings.invoicePaymentNote ? doc.font("Helvetica").fontSize(8.5).heightOfString(settings.invoicePaymentNote, { width: boxW - pad * 2 }) + 6 : 0;
+        const linesH = pad * 2 + 14 + lines.reduce((h, l) => h + (l.heading ? lh + 2 : lh), 0);
+        let boxH = linesH + noteHeight();
+        // No room for the signature under the box: it goes beside it, so the bill stays on one page.
+        const beside = !!payload.stamp && y + Math.max(boxH + 14, 134) <= PAGE_BOTTOM && y + boxH + 12 + SIGN_H > 752 && lines.every((l) => doc.font("Helvetica-Bold").fontSize(9).widthOfString(l.text) <= 170);
+        if (beside) { boxW = 285; labelW = 90; boxH = Math.max(linesH + noteHeight(), 134); }
         ensureSpace(boxH);
+        if (beside) { drawSignBeside(doc, y, payload.stamp!, payload.issueDate); signed = true; }
         doc.roundedRect(50, y, boxW, boxH, 4).fillAndStroke("#faf6f0", "#d9d0c4");
         let by = y + pad;
         doc.fillColor(accent).font("Helvetica-Bold").fontSize(10).text("How to pay", 50 + pad, by);
@@ -375,8 +385,8 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
             by += 2;
             doc.fillColor(dark).font("Helvetica-Bold").fontSize(9).text(l.text, 50 + pad, by, { width: boxW - pad * 2 });
           } else {
-            doc.fillColor(muted).font("Helvetica").fontSize(9).text(l.label, 50 + pad, by, { width: 110 });
-            doc.fillColor(dark).font("Helvetica-Bold").fontSize(9).text(l.text, 50 + pad + 110, by, { width: boxW - pad * 2 - 110 });
+            doc.fillColor(muted).font("Helvetica").fontSize(9).text(l.label, 50 + pad, by, { width: labelW });
+            doc.fillColor(dark).font("Helvetica-Bold").fontSize(9).text(l.text, 50 + pad + labelW, by, { width: boxW - pad * 2 - labelW });
           }
           by += lh;
         }
@@ -386,6 +396,13 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
         }
         y += boxH + 12;
       }
+    }
+
+    // ---- Signature and stamp ----
+    if (payload.stamp && !signed) {
+      if (y + SIGN_H > 752) y = nextPage(doc, pageLabel);
+      y = Math.max(y, 640);
+      drawSignBlock(doc, y, [{ label: "Authorised signature" }, { label: "Name and date" }], payload.stamp, payload.issueDate);
     }
 
     // ---- Footer ----

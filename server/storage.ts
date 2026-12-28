@@ -1073,6 +1073,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("users", "can_approve_budget", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("budget_lines", "version_id", "INTEGER"); // set when the amount comes from an approved budget
   await (await import("./budget-plans")).createBudgetPlanTables(sql);
+  await (await import("./stamp")).createStampTable(sql);
   await ensureColumn("users", "store_access", "TEXT");
   await ensureColumn("users", "favorites", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
