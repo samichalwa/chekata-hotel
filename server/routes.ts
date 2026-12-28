@@ -599,12 +599,17 @@ export async function registerRoutes(
   });
 
   // ---------- Accommodation Bookings ----------
+  // The records of the two director overrides are written only by their own actions, never by a plain save.
+  const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true });
+  const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in") =>
+    (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
+      : `No payment is recorded on this booking. Record a payment first, then ${to === "confirmed" ? "confirm it" : "check in"}.${may(user, "ACC008") ? " If the guest will pay later, use Confirm without payment and give the reason." : ""}`;
   app.get("/api/accommodation-bookings", requireModule("accommodation"), async (_req, res) => {
     res.json(await storage.listAccommodationBookings());
   });
   app.post("/api/accommodation-bookings", requireModule("accommodation"), async (req, res) => {
     try {
-      const data = insertAccommodationBookingSchema.omit({ idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true }).parse(req.body);
+      const data = bookingInput.parse(req.body);
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -652,8 +657,7 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      // The record of a check-in without ID is written only by that action.
-      const data = insertAccommodationBookingSchema.omit({ idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true }).partial().parse(req.body);
+      const data = bookingInput.partial().parse(req.body);
       if (data.numberOfGuests !== undefined && data.numberOfGuests > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -662,16 +666,11 @@ export async function registerRoutes(
       if (data.totalAmount !== undefined && (before.posCharges ?? 0) > 0) {
         data.totalAmount = Math.round((data.totalAmount + (before.posCharges ?? 0)) * 100) / 100;
       }
-      // Payment-gated confirmation: block a direct attempt to set status to
-      // "confirmed" from a pending_payment booking unless a payment is part
-      // of this same update, or the requester holds the override right. Use
-      // the dedicated /confirm-override endpoint for the no-payment exception.
-      if (data.status === "confirmed" && before.status === "pending_payment") {
-        const resultingAmountPaid = data.amountPaid !== undefined ? data.amountPaid : before.amountPaid;
-        const currentUser = (req as any).user;
-        if ((resultingAmountPaid ?? 0) <= 0 && !may(currentUser, "ACC008")) {
-          return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
-        }
+      // Confirming or checking in needs a payment (this same save counts), or a recorded
+      // confirm-without-payment. Nobody can skip that by setting the status directly.
+      if ((data.status === "confirmed" || data.status === "checked_in") && data.status !== before.status) {
+        const no = unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status);
+        if (no) return res.status(409).json({ error: no });
       }
       // Check in always needs a saved guest ID, whoever is signed in. The only way round it is
       // /checkin-override, which records who allowed it and why. Undoing a check-out keeps that record.
@@ -744,10 +743,11 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      if (before.status !== "pending_payment") {
+      // A confirmed booking whose payment was later taken off also needs this before check-in.
+      if (before.status !== "pending_payment" && !(before.status === "confirmed" && unpaidRefusal(null, before, "confirmed"))) {
         return res.status(400).json({ error: "Only a booking awaiting payment can be confirmed by override." });
       }
-      const { reason } = z.object({ reason: z.string().min(1, "A reason is required for this override") }).parse(req.body);
+      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
       const currentUser = (req as any).user;
       const updated = await storage.updateAccommodationBooking(id, {
         status: "confirmed",
@@ -769,6 +769,8 @@ export async function registerRoutes(
       if (before.status !== "confirmed") {
         return res.status(400).json({ error: "Only a confirmed booking can be checked in by override." });
       }
+      const unpaid = unpaidRefusal((req as any).user, before, "checked_in");
+      if (unpaid) return res.status(409).json({ error: unpaid });
       const notReady = await roomNotReady(before.roomId);
       if (notReady) return res.status(409).json({ error: notReady });
       const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);

@@ -618,7 +618,7 @@ export default function Accommodation() {
       guestName={b.guestName} summary={`${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`}
       testId={`booking-${b.id}`} invalidate={[["/api/accommodation-bookings"]]} pending={b.bookingRef ? pendingOnline.get(b.bookingRef) : null} compact />
   )}
-  {b.status === "pending_payment" && (
+  {(b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
     <ConfirmOverrideDialog
       endpoint={`/api/accommodation-bookings/${b.id}/confirm-override`}
       invalidateKeys={[["/api/accommodation-bookings"]]}

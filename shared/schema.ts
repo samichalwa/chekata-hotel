@@ -41,8 +41,8 @@ export const accommodationBookings = pgTable("accommodation_bookings", {
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   // ---- Payment-gated confirmation (additive-only) ----
   // A booking only reaches "confirmed" once a payment is recorded (amountPaid > 0),
-  // unless overridden by someone with canConfirmBookingWithoutPayment (Director's
-  // discretion). Override fields are the audit trail for that exception.
+  // administrators included, and the same holds for "checked_in". The only exception is the
+  // Confirm without payment action (ACC008), which fills these fields. Override fields are the audit trail for that exception.
   overriddenBy: text("overridden_by"),
   overriddenAt: bigint("overridden_at", { mode: "number" }),
   overrideReason: text("override_reason"),
