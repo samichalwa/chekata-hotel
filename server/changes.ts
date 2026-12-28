@@ -1,20 +1,23 @@
-// Changes that wait for approval before they take effect: stock adjustments, service prices, supplier payment details and salary advances.
+// Changes that wait for approval before they take effect: stock adjustments, service prices, supplier payment details, salary advances and booking exceptions.
 // The Approval Matrix decides who reviews and approves. Until then the old price, stock or bank details stay in use.
 import type { Express, Request, Response } from "express";
-import { APPROVAL_DOCUMENT_TYPE_LABELS, type ApprovalMatrixRule } from "@shared/schema";
+import { APPROVAL_DOCUMENT_TYPE_LABELS, APPROVAL_NO_AMOUNT_TYPES, type ApprovalMatrixRule } from "@shared/schema";
 import { sql, storage } from "./storage";
 import { ShopError, baseUrl, kes, n, r2, str, who, wrap } from "./shop";
 import { actor, idOf, may, mustDecide, nextNumber } from "./payables";
 import { notifyUserByFullName, notifyUserIds, officeAlert } from "./director";
 import { sendTransactionalEmail } from "./email";
 import { mayRead } from "./item-card";
+import { decidersOf } from "./approvals";
+import { EXCEPTION_TARGET, applyException, closeSettledExceptions, type ExceptionType } from "./booking-exceptions";
 
-export type ChangeType = "stock_adjustment" | "price_change" | "supplier_payment_details" | "salary_advance";
+export type ChangeType = "stock_adjustment" | "price_change" | "supplier_payment_details" | "salary_advance" | ExceptionType;
 type MatrixType = ChangeType | "payroll";
 export type ChangeLine = { label: string; from?: string; to: string };
-const MODULE: Record<ChangeType, Parameters<typeof officeAlert>[0]> = { stock_adjustment: "inventory", price_change: "settings", supplier_payment_details: "finance-daily", salary_advance: "payroll" };
-/** Bank details carry no amount, so any active rule for them applies. */
-const NO_AMOUNT = new Set<string>(["supplier_payment_details"]);
+const MODULE: Record<ChangeType, Parameters<typeof officeAlert>[0]> = { stock_adjustment: "inventory", price_change: "settings", supplier_payment_details: "finance-daily", salary_advance: "payroll", room_without_payment: "accommodation", event_without_payment: "facilities", checkin_without_id: "accommodation" };
+const isException = (type: string): type is ExceptionType => type in EXCEPTION_TARGET;
+/** These carry no amount, so any active rule for them applies. */
+const NO_AMOUNT = new Set<string>(APPROVAL_NO_AMOUNT_TYPES);
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 const hasReviewer = (r: ApprovalMatrixRule) => r.reviewerUserId != null || !!r.reviewerPosition?.trim();
@@ -25,21 +28,20 @@ export async function mustHaveRule(type: MatrixType, amount: number): Promise<Ap
   return rule;
 }
 /** Tells the people named by the rule for this step, by bell, push and email. */
-export async function tellDeciders(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", title: string, body: string) {
+export async function tellDeciders(rule: ApprovalMatrixRule | undefined, stage: "review" | "approve", title: string, body: string, requestedBy?: string | null, staffId?: number | null) {
   try {
-    const userId = stage === "review" ? rule?.reviewerUserId : rule?.approverUserId, position = (stage === "review" ? rule?.reviewerPosition : rule?.approverPosition)?.trim().toLowerCase();
-    const [users, staff] = await Promise.all([storage.listUsers(), storage.listStaff()]);
-    const people = users.filter((u: any) => u.active && (position ? staff.some((s) => s.id === u.staffId && s.role?.trim().toLowerCase() === position) : u.id === userId));
+    const people = await decidersOf(storage, rule, stage, requestedBy, staffId);
     await notifyUserIds(people.map((u) => u.id), { category: "approval", title, body, linkPath: "/approvals" });
     const settings = await storage.getSettings();
     for (const u of people) if (/@/.test(u.username)) await sendTransactionalEmail({ settings, to: u.username, toName: u.fullName, subject: title, html: `<p>${esc(body)}</p><p><a href="${baseUrl()}/#/approvals">Open Approvals</a></p>` }).catch(() => null);
   } catch (e) { console.error("[changes] notify:", e); }
 }
 
-export type NewChange = { type: ChangeType; amount: number; target?: string | null; title: string; lines: ChangeLine[]; payload: any; page: string; staffId?: number | null; module?: Parameters<typeof officeAlert>[0] };
+export type NewChange = { type: ChangeType; amount: number; target?: string | null; title: string; lines: ChangeLine[]; payload: any; page: string; note?: string; staffId?: number | null; module?: Parameters<typeof officeAlert>[0] };
 /** Checks everything that could refuse a change, so nothing else is saved first. Call the result to send it for approval. */
 export async function prepareChange(req: Request, c: NewChange) {
   const rule = await mustHaveRule(c.type, c.amount);
+  if (isException(c.type)) await closeSettledExceptions();
   if (c.target) {
     const [w] = await sql`SELECT number FROM held_changes WHERE target = ${c.target} AND status IN ('pending_review', 'pending_approval') LIMIT 1` as any[];
     if (w) throw new ShopError(`${w.number} is already waiting for approval on this record. Approve, reject or cancel it first.`, 409);
@@ -52,7 +54,7 @@ export async function prepareChange(req: Request, c: NewChange) {
         VALUES (${number}, ${c.type}, ${c.module ?? MODULE[c.type]}, ${status}, ${rule.id}, ${c.target ?? null}, ${c.title}, ${JSON.stringify(c.lines)}, ${r2(c.amount)}, ${JSON.stringify(c.payload)}, ${c.page}, ${c.staffId ?? null}, ${who(req)}, ${(req as any).user?.id ?? null}, ${Date.now()}) RETURNING *`;
       return x;
     }).catch((e: any) => { throw e?.code === "23505" ? new ShopError("Another change to this record has just been sent for approval.", 409) : e; }) as any;
-    void tellDeciders(rule, status === "pending_review" ? "review" : "approve", `Approval needed: ${row.number}`, `${APPROVAL_DOCUMENT_TYPE_LABELS[c.type]} from ${who(req)}: ${c.title}.`);
+    void tellDeciders(rule, status === "pending_review" ? "review" : "approve", `Approval needed: ${row.number}`, `${APPROVAL_DOCUMENT_TYPE_LABELS[c.type]} from ${who(req)}: ${c.title}.${c.note ? ` ${c.note}` : ""}`, who(req), c.staffId);
     return row as { id: number; number: string; status: string };
   };
 }
@@ -132,9 +134,11 @@ const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> =
     await sql`INSERT INTO salary_advances (number, staff_id, amount, months, first_month, reason, status, change_id, created_by, created_at, approved_by, approved_at)
       VALUES (${c.number}, ${p.staffId}, ${p.amount}, ${p.months}, ${p.firstMonth}, ${p.reason}, 'approved', ${c.id}, ${c.requested_by}, ${Number(c.created_at)}, ${by}, ${Date.now()})`;
   },
+  room_without_payment: applyException, event_without_payment: applyException, checkin_without_id: applyException,
 };
 const WAITING = ["pending_review", "pending_approval"];
-const DONE: Record<ChangeType, string> = { stock_adjustment: "Stock and Finance are updated.", price_change: "The new price is now in use.", supplier_payment_details: "The new bank details are now in use.", salary_advance: "It can now be paid." };
+const DONE: Record<ChangeType, string> = { stock_adjustment: "Stock and Finance are updated.", price_change: "The new price is now in use.", supplier_payment_details: "The new bank details are now in use.", salary_advance: "It can now be paid.",
+  room_without_payment: "The booking is confirmed.", event_without_payment: "The booking is confirmed.", checkin_without_id: "The guest is checked in." };
 const seesBank = (req: Request) => mayRead(req, "finance-daily", "/api/finance/supplier-bills");
 
 async function view(req: Request, c: any) {
@@ -149,18 +153,20 @@ async function mayDecide(c: any, u: { id: number; isAdmin: number }) {
   if (Number(c.requested_by_id) === u.id) return false;
   return storage.assertNotOwnRequest(u, c.requested_by, c.staff_id).then(() => true, () => false);
 }
-const load = async (req: Request) => { const [c] = await sql`SELECT * FROM held_changes WHERE id = ${idOf(req)}` as any[]; if (!c) throw new ShopError("Change not found", 404); return c; };
-/** How many changes this person can decide now. Shown with the other approvals. */
+const load = async (req: Request) => { await closeSettledExceptions(); const [c] = await sql`SELECT * FROM held_changes WHERE id = ${idOf(req)}` as any[]; if (!c) throw new ShopError("Change not found", 404); return c; };
+/** The changes this person can decide now. Shown with the other approvals. */
 export async function changesToDecide(user: any) {
+  await closeSettledExceptions();
   const rows = await sql`SELECT * FROM held_changes WHERE status IN ('pending_review', 'pending_approval') ORDER BY id` as any[], u = { id: user.id, isAdmin: user.isAdmin };
   const mine = []; for (const c of rows) if (await mayDecide(c, u)) mine.push(c);
-  return { count: mine.length, oldest: mine[0] ? Number(mine[0].created_at) : null };
+  return mine.map((c) => ({ id: c.id as number, at: Number(c.created_at) as number | null }));
 }
 
 export function registerChangeRoutes(app: Express) {
   // `scope=decide`: what this person can decide. Otherwise the changes of one type or record, for the screen they belong to.
   app.get("/api/changes", wrap(async (req, res) => {
     const u = actor(req), type = str(req.query.type, 40), target = str(req.query.target, 60);
+    await closeSettledExceptions();
     if (req.query.scope === "decide") {
       const rows = await sql`SELECT * FROM held_changes WHERE status IN ('pending_review', 'pending_approval') ORDER BY id DESC` as any[], out = [];
       for (const c of rows) if (await mayDecide(c, u)) out.push(await view(req, c));
@@ -170,7 +176,8 @@ export function registerChangeRoutes(app: Express) {
     const rows = (await sql`SELECT * FROM held_changes WHERE type = ${type} AND (status IN ('pending_review', 'pending_approval') OR created_at > ${Date.now() - 30 * 86400e3}) ORDER BY id DESC LIMIT 200` as any[])
       .filter((c) => !kinds.length || kinds.some((k) => (k.includes(":") ? c.target === k : String(c.target).startsWith(`${k}:`)))).slice(0, 30);
     const own = (c: any) => Number(c.requested_by_id) === u.id;
-    const open = type === "salary_advance" ? mayRead(req, "payroll", "/api/payroll/advances") : type === "stock_adjustment" ? mayRead(req, "inventory", "/api/inventory/stock-ledger") : type === "supplier_payment_details" ? mayRead(req, "purchasing", "/api/purchasing/suppliers") : true;
+    const open = type === "salary_advance" ? mayRead(req, "payroll", "/api/payroll/advances") : type === "stock_adjustment" ? mayRead(req, "inventory", "/api/inventory/stock-ledger") : type === "supplier_payment_details" ? mayRead(req, "purchasing", "/api/purchasing/suppliers")
+      : type === "event_without_payment" ? mayRead(req, "facilities", "/api/facility-bookings") : isException(type) ? mayRead(req, "accommodation", "/api/accommodation-bookings") : true;
     res.json(await Promise.all(rows.filter((c) => open || own(c)).map((c) => view(req, c))));
   }));
 
@@ -180,13 +187,13 @@ export function registerChangeRoutes(app: Express) {
     await mustDecide(c.rule_id, c.status, u, "review this", c.requested_by);
     const [r] = await sql`UPDATE held_changes SET status = 'pending_approval', reviewed_by = ${who(req)}, reviewed_at = ${Date.now()} WHERE id = ${c.id} AND status = 'pending_review' RETURNING *` as any[];
     if (!r) throw new ShopError(`${c.number} has just been decided by someone else.`, 409);
-    void tellDeciders(c.rule_id ? await storage.getApprovalMatrixRule(c.rule_id) : undefined, "approve", `Approval needed: ${c.number}`, `${c.title}, reviewed by ${who(req)}.`);
+    void tellDeciders(c.rule_id ? await storage.getApprovalMatrixRule(c.rule_id) : undefined, "approve", `Approval needed: ${c.number}`, `${c.title}, reviewed by ${who(req)}.`, c.requested_by, c.staff_id);
     res.json(await view(req, r));
   }));
   app.post("/api/changes/:id/approve", wrap(async (req, res) => {
     const c = await load(req), u = actor(req), by = who(req);
     if (c.status === "pending_review") throw new ShopError(`${c.number} must be reviewed first.`, 409);
-    if (c.status !== "pending_approval") throw new ShopError(`${c.number} is already ${c.status}.`, 409);
+    if (c.status !== "pending_approval") throw new ShopError(`${c.number} is already ${c.status}.${c.reason ? ` ${c.reason}` : ""}`, 409);
     if (!u.isAdmin && c.staff_id) await storage.assertNotOwnRequest(u, c.requested_by, c.staff_id);
     await mustDecide(c.rule_id, c.status, u, "approve this", c.requested_by);
     // Claimed first, so two people approving together can't apply it twice.
@@ -199,7 +206,8 @@ export function registerChangeRoutes(app: Express) {
     }
     const text = `${c.title}, approved by ${by}. ${DONE[c.type as ChangeType]}`;
     void notifyUserByFullName(c.requested_by, { category: "decision", title: `Approved: ${c.number}`, body: text, linkPath: c.page });
-    void officeAlert(c.module, { category: "decision", title: c.type === "salary_advance" ? `Salary advance to pay: ${kes(n(c.amount))}` : `Changed: ${c.title}`, body: c.type === "supplier_payment_details" ? `${text} Confirm with the supplier by phone before the next payment.` : text, linkPath: c.page, page: c.page }, { base: baseUrl() });
+    // Only two decisions leave someone else with work: paying an advance, and checking new bank details. For prices and stock the office mailbox gets a copy.
+    if (!isException(c.type)) void officeAlert(c.module, { category: "decision", title: c.type === "salary_advance" ? `Salary advance to pay: ${kes(n(c.amount))}` : `Changed: ${c.title}`, body: c.type === "supplier_payment_details" ? `${text} Confirm with the supplier by phone before the next payment.` : text, linkPath: c.page, page: c.page }, { base: baseUrl(), ...(c.type === "salary_advance" || c.type === "supplier_payment_details" ? {} : { only: { ids: [], emails: [] } }) });
     res.json(await view(req, r));
   }));
   app.post("/api/changes/:id/reject", wrap(async (req, res) => {

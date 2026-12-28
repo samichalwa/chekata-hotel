@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { PushPrompt } from "@/components/notification-bell";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser, mayRead } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
@@ -98,6 +99,8 @@ function usePending() {
 
   const changes = useQuery<Change[]>({ queryKey: ["/api/changes?scope=decide"], refetchOnMount: "always" });
   const bills = useQuery<{ rows: any[] }>({ queryKey: ["/api/finance/supplier-bills?view=held"], enabled: can.finance });
+
+  const mine = useQuery<Record<string, number[]>>({ queryKey: ["/api/approvals/mine"], refetchOnMount: "always" });
 
   const items = useMemo(() => {
     const out: Item[] = [];
@@ -192,11 +195,12 @@ function usePending() {
         amount: c.type === "price_change" ? undefined : c.amount ?? undefined, date: c.createdAt, lines: c.lines, pageLink: c.page, actionUrl: `/api/changes/${c.id}/${review ? "review" : "approve"}`, actionLabel: review ? "Mark reviewed" : "Approve", rejectUrl: `/api/changes/${c.id}/reject`, rejectLabel: "Reject", rejectNeedsReason: true,
       });
     }
-    out.sort((a, b) => toMs(b.date) - toMs(a.date));
-    return out;
-  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data, bills.data, changes.data]);
+    // Only what this person can decide. The server says which.
+    const yours = out.filter((i) => mine.data?.[i.kind === "change" ? "held_change" : i.kind]?.includes(i.id));
+    return yours.sort((a, b) => toMs(b.date) - toMs(a.date));
+  }, [pr.data, po.data, suppliers.data, ir.data, tlr.data, leave.data, leaveTypes.data, staff.data, payroll.data, vouchers.data, bills.data, changes.data, mine.data]);
 
-  const all = [pr, po, ir, tlr, leave, payroll, vouchers, bills, changes];
+  const all = [pr, po, ir, tlr, leave, payroll, vouchers, bills, changes, mine];
   const isLoading = all.some((q) => q.isLoading && q.fetchStatus !== "idle");
   const errorCount = all.filter((q) => q.isError).length;
   const isFetching = all.some((q) => q.isFetching);
@@ -206,7 +210,7 @@ function usePending() {
 
 function invalidateAfterDecision() {
   void refreshChanges();
-  queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(payroll\/advances|inventory\/stock|rooms|facilities|movie|water|settings|meter-reader|tenancy-leases|wifi|purchasing\/suppliers)/.test(String(q.queryKey[0])) });
+  queryClient.invalidateQueries({ predicate: (q) => /^\/api\/(payroll\/advances|inventory\/stock|rooms|accommodation-bookings|facility-bookings|facilities|movie|water|settings|meter-reader|tenancy-leases|wifi|purchasing\/suppliers)/.test(String(q.queryKey[0])) });
   for (const k of ["/api/purchasing/requisitions", "/api/purchasing/orders", "/api/internal-requisitions", "/api/temporary-labor-requisitions", "/api/leave-requests", "/api/payroll/runs", "/api/finance/payment-vouchers"]) {
     queryClient.invalidateQueries({ queryKey: [k] });
   }
@@ -214,6 +218,7 @@ function invalidateAfterDecision() {
   queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/reports/payroll-cost") });
   queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
   queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+  queryClient.invalidateQueries({ queryKey: ["/api/approvals/mine"] });
 }
 
 function LinesPreview({ item, glAccounts, can }: { item: Item; glAccounts: ChartOfAccount[]; can: { staff: boolean } }) {
@@ -365,8 +370,10 @@ export default function ApprovalsPage() {
 
   return (
   <div className="p-4 sm:p-6 space-y-4 w-full">
-      <PageHeader title="Approvals" description="Everything waiting for a decision, across all your modules."
+      <PageHeader title="Approvals" description="Everything waiting for your decision."
         action={<Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} data-testid="button-approvals-refresh"><RefreshCw className={`h-4 w-4 mr-1 ${isFetching ? "animate-spin" : ""}`} />Refresh</Button>} />
+
+      <PushPrompt />
 
       {counts.length > 1 && (
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="tablist" aria-label="Filter approvals">

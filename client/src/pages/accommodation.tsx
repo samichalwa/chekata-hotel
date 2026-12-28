@@ -27,7 +27,7 @@ import { formatKES, formatDate, nightsBetween, nowTs, titleCase } from "@/lib/fo
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { RecordPaymentButton, usePendingOnlinePayments } from "@/components/record-payment-button";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
-import { ConfirmOverrideDialog } from "@/components/confirm-override-dialog";
+import { ConfirmOverrideDialog, WaitingBadge, useWaitingExceptions } from "@/components/confirm-override-dialog";
 import { CameraCapture } from "@/components/camera-capture";
 import type { Room, AccommodationBooking, GuestIdentityDocument } from "@shared/schema";
 import { firstName } from "@shared/names";
@@ -604,6 +604,7 @@ export default function Accommodation() {
   const occupied = rooms.filter((r) => r.status === "occupied").length;
   const activeBookings = bookings.filter((b) => b.status === "confirmed" || b.status === "checked_in" || b.status === "pending_payment");
   const pendingOnline = usePendingOnlinePayments();
+  const payWaiting = useWaitingExceptions("room_without_payment"), idWaiting = useWaitingExceptions("checkin_without_id");
   const outstanding = bookings.reduce((s, b) => s + Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)), 0);
   const totalRevenue = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + b.totalAmount - (b.creditedAmount ?? 0), 0);
 
@@ -618,10 +619,9 @@ export default function Accommodation() {
       guestName={b.guestName} summary={`${roomById.get(b.roomId)?.name ?? "Room"} · ${formatDate(b.checkIn)} → ${formatDate(b.checkOut)}`}
       testId={`booking-${b.id}`} invalidate={[["/api/accommodation-bookings"]]} pending={b.bookingRef ? pendingOnline.get(b.bookingRef) : null} compact />
   )}
-  {(b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
+  {!payWaiting.has(b.id) && (b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
     <ConfirmOverrideDialog
       endpoint={`/api/accommodation-bookings/${b.id}/confirm-override`}
-      invalidateKeys={[["/api/accommodation-bookings"]]}
       recipientName={b.guestName}
       trigger={
         <Button size="icon" variant="ghost" title="Confirm without payment" data-testid={`button-confirm-override-${b.id}`}>
@@ -635,19 +635,11 @@ export default function Accommodation() {
       <LogIn className="h-4 w-4" />
     </Button>
   )}
-  {b.status === "confirmed" && (
+  {b.status === "confirmed" && !idWaiting.has(b.id) && (
     <ConfirmOverrideDialog
       endpoint={`/api/accommodation-bookings/${b.id}/checkin-override`}
-      invalidateKeys={[["/api/accommodation-bookings"]]}
       recipientName={b.guestName}
-      title="Check in without ID"
-      description={`Checks in ${b.guestName} even though no guest ID is saved yet. Your name, the time and your reason are recorded on the booking.`}
-      placeholder="e.g. Repeat corporate guest, ID on file from a previous stay"
-      actionLabel="Check in without ID"
-      pendingLabel="Checking in..."
-      successTitle="Guest checked in without ID"
-      errorTitle="Could not check in"
-      onOverrideSuccess={() => apiRequest("PATCH", `/api/rooms/${b.roomId}`, { status: "occupied" }).then(() => queryClient.invalidateQueries({ queryKey: ["/api/rooms"] }))}
+      kind="id"
       trigger={
         <Button size="icon" variant="ghost" title="Check in without ID" data-testid={`button-checkin-override-${b.id}`}>
           <ShieldCheck className="h-4 w-4" />
@@ -719,6 +711,8 @@ export default function Accommodation() {
         </div>
 
         <TabsContent value="bookings" className="mt-4">
+          <WaitingChanges type="room_without_payment" className="mb-4" />
+          <WaitingChanges type="checkin_without_id" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>
@@ -746,7 +740,7 @@ export default function Accommodation() {
                           <p className="truncate font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="ml-1 text-xs font-normal text-muted-foreground">({b.numberOfGuests} guests)</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</p>
                           <p className="text-xs text-muted-foreground">{room?.name ?? "—"} · {formatDate(b.checkIn)} → {formatDate(b.checkOut)}</p>
                         </div>
-                        <Badge variant={statusVariant[b.status]} className="shrink-0">{titleCase(b.status)}</Badge>
+                        <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id)} /></div>
                       </div>
                       <div className="mt-2 flex items-baseline justify-between gap-3 text-sm">
                         <span className="text-muted-foreground">Total <span className="font-medium text-foreground tabular-nums">{formatKES(b.totalAmount)}</span>{(b.posCharges ?? 0) > 0 && <span className="block text-xs" data-testid={`text-pos-charges-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</span>
@@ -785,7 +779,7 @@ export default function Accommodation() {
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkOut)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}{(b.posCharges ?? 0) > 0 && <span className="block text-xs text-muted-foreground" data-testid={`text-pos-charges-row-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</TableCell>
                           <TableCell className="text-right tabular-nums">{balance > 0 ? formatKES(balance) : "Paid"}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge></TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             {renderActions(b, "end")}
                           </TableCell>

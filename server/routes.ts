@@ -52,7 +52,8 @@ import { DAILY_CHECKS, isCheck, runDailyChecks, runTaxCheck, latestRun, runHisto
 import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefMessage, findReferenceUse } from "./payment-refs";
 import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
 import { registerPublicBookingRoutes, registerOnlineBookingStaffRoutes, hasPendingBillPayment } from "./public-booking";
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
+import { bookingException, type ExceptionType } from "./booking-exceptions";
 import { deniedMessage } from "@shared/access-map";
 import { z } from "zod";
 import { createServer } from 'node:http';
@@ -60,6 +61,7 @@ import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { sql, storage } from "./storage";
 import { holdsMenu } from "./access-menus";
+import { registerMyApprovalRoutes } from "./my-approvals";
 import { registerAccess } from "./access-compare";
 import {
   insertRoomSchema, insertAccommodationBookingSchema,
@@ -603,7 +605,18 @@ export async function registerRoutes(
   const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true });
   const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in" | "completed", code = "ACC008") =>
     (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
-      : `No payment is recorded on this booking. Record a payment first, then ${{ confirmed: "confirm it", checked_in: "check in", completed: "mark it completed" }[to]}.${may(user, code) ? ` If the ${code === "ACC008" ? "guest" : "client"} will pay later, use Confirm without payment and give the reason.` : ""}`;
+      : `No payment is recorded on this booking. Record a payment first, then ${{ confirmed: "confirm it", checked_in: "check in", completed: "mark it completed" }[to]}.${may(user, code) ? ` If the ${code === "ACC008" ? "guest" : "client"} will pay later, use Confirm without payment and give the reason. It is sent for approval.` : ""}`;
+  // The booking stays as it is. The Approval Matrix says who decides, and approving applies it (server/booking-exceptions.ts).
+  const askException = (type: ExceptionType) => async (req: Request, res: Response) => {
+    try {
+      const reason = String(req.body?.reason ?? "").trim();
+      if (reason.length < 3) return res.status(400).json({ error: "Give the reason." });
+      if (reason.length > 300) return res.status(400).json({ error: "Keep the reason under 300 characters." });
+      const send = await prepareChange(req, await bookingException(type, Number(req.params.id), reason));
+      const c = await send();
+      res.status(202).json({ number: c.number, status: c.status });
+    } catch (err) { handleZodError(res, err); }
+  };
   app.get("/api/accommodation-bookings", requireModule("accommodation"), async (_req, res) => {
     res.json(await storage.listAccommodationBookings());
   });
@@ -673,9 +686,9 @@ export async function registerRoutes(
         if (no) return res.status(409).json({ error: no });
       }
       // Check in always needs a saved guest ID, whoever is signed in. The only way round it is
-      // /checkin-override, which records who allowed it and why. Undoing a check-out keeps that record.
+      // /checkin-override, which waits for approval and records who asked, who approved and why. Undoing a check-out keeps that record.
       if (data.status === "checked_in" && before.status !== "checked_in" && !before.idOverriddenBy && (await storage.listGuestIdentityDocuments(id)).length === 0) {
-        return res.status(409).json({ error: `No guest ID is saved on this booking. Add it under Guest ID documents, then check in.${may((req as any).user, "ACC009") ? " If the guest has no ID, use Check in without ID and give the reason." : ""}` });
+        return res.status(409).json({ error: `No guest ID is saved on this booking. Add it under Guest ID documents, then check in.${may((req as any).user, "ACC009") ? " If the guest has no ID, use Check in without ID and give the reason. It is sent for approval." : ""}` });
       }
       // A room waiting for housekeeping can't take a guest until it is marked Ready (undoing a check-out is fine).
       if (data.status === "checked_in" && before.status !== "checked_in" && before.status !== "checked_out") {
@@ -735,55 +748,9 @@ export async function registerRoutes(
     }
     res.status(204).end();
   });
-  // Exception: confirm a booking that has no payment
-  // recorded yet. Gated by canConfirmBookingWithoutPayment (or isAdmin),
-  // separate from general "accommodation" module access.
-  app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      const before = await storage.getAccommodationBooking(id);
-      if (!before) return res.status(404).json({ error: "Booking not found" });
-      // A confirmed booking whose payment was later taken off also needs this before check-in.
-      if (before.status !== "pending_payment" && !(before.status === "confirmed" && unpaidRefusal(null, before, "confirmed"))) {
-        return res.status(400).json({ error: "Only a booking awaiting payment can be confirmed by override." });
-      }
-      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
-      const currentUser = (req as any).user;
-      const updated = await storage.updateAccommodationBooking(id, {
-        status: "confirmed",
-        overriddenBy: currentUser?.fullName ?? currentUser?.username ?? "system",
-        overriddenAt: Date.now(),
-        overrideReason: reason,
-      });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
-  // Exception: check in a guest with no ID document on
-  // file yet. Gated by canCheckInWithoutId (or isAdmin), separate from
-  // general "accommodation" module access.
-  app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      const before = await storage.getAccommodationBooking(id);
-      if (!before) return res.status(404).json({ error: "Booking not found" });
-      if (before.status !== "confirmed") {
-        return res.status(400).json({ error: "Only a confirmed booking can be checked in by override." });
-      }
-      const unpaid = unpaidRefusal((req as any).user, before, "checked_in");
-      if (unpaid) return res.status(409).json({ error: unpaid });
-      const notReady = await roomNotReady(before.roomId);
-      if (notReady) return res.status(409).json({ error: notReady });
-      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
-      const currentUser = (req as any).user;
-      const updated = await storage.updateAccommodationBooking(id, {
-        status: "checked_in",
-        idOverriddenBy: currentUser?.fullName ?? currentUser?.username ?? "system",
-        idOverriddenAt: Date.now(),
-        idOverrideReason: reason,
-      });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
+  // Exceptions: no payment yet, or no guest ID. Both need their own permission to ask, and wait for approval.
+  app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), askException("room_without_payment"));
+  app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), askException("checkin_without_id"));
   app.post("/api/accommodation-bookings/:id/credit-note", requireModule("accommodation"), async (req, res) => {
     try {
       const id = Number(req.params.id);
@@ -926,25 +893,7 @@ export async function registerRoutes(
     await storage.deleteFacilityBooking(Number(req.params.id));
     res.status(204).end();
   });
-  app.post("/api/facility-bookings/:id/confirm-override", requireModule("facilities"), async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      const before = await storage.getFacilityBooking(id);
-      if (!before) return res.status(404).json({ error: "Booking not found" });
-      if (before.status !== "pending_payment" && !(before.status === "confirmed" && unpaidRefusal(null, before, "confirmed"))) {
-        return res.status(400).json({ error: "Only a booking awaiting payment can be confirmed by override." });
-      }
-      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
-      const currentUser = (req as any).user;
-      const updated = await storage.updateFacilityBooking(id, {
-        status: "confirmed",
-        overriddenBy: currentUser?.fullName ?? currentUser?.username ?? "system",
-        overriddenAt: Date.now(),
-        overrideReason: reason,
-      });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
+  app.post("/api/facility-bookings/:id/confirm-override", requireModule("facilities"), askException("event_without_payment"));
   app.post("/api/facility-bookings/:id/credit-note", requireModule("facilities"), async (req, res) => {
     try {
       const id = Number(req.params.id);
@@ -2439,7 +2388,7 @@ export async function registerRoutes(
       res.json(done.requisition);
       const { requisition: pr, order: po } = done, note = { category: "approval" as const, linkPath: "/purchasing/orders", title: `${po.poNumber} is on hold`, body: `${pr.prNumber} was changed by ${by}: ${String(reason).trim()}. Nothing can be received until it is approved again.` };
       void (async () => {
-        await notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, { moduleKey: "purchasing", docType: "Changed purchase requisition", docNumber: pr.prNumber, requestedBy: by, purpose: `${reason}. ${po.poNumber} is on hold`, linkPath: "/purchasing" });
+        await notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, { doc: pr, docType: "Changed purchase requisition", docNumber: pr.prNumber, requestedBy: by, purpose: `${reason}. ${po.poNumber} is on hold`, linkPath: "/purchasing" });
         await officeAlert("purchasing", note, { excludeUserId: user.id, base: buildOriginFromRequest(req) });
         if (pr.requestedBy !== by) await notifyUserByFullName(pr.requestedBy, note);
       })().catch((e) => console.error("[requisition change] notify:", e));
@@ -2453,7 +2402,7 @@ export async function registerRoutes(
       try {
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
-          moduleKey: "purchasing", docType: "Purchase Requisition", docNumber: updated.prNumber,
+          doc: updated, docType: "Purchase Requisition", docNumber: updated.prNumber,
           requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/purchasing",
         });
       } catch (notifyErr) { console.error("Failed to send PR submission notification:", notifyErr); }
@@ -2466,7 +2415,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ error: "Purchase requisition not found" });
       res.json(updated);
       if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
-        moduleKey: "purchasing", docType: "Purchase Requisition", docNumber: updated.prNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/purchasing",
+        doc: updated, docType: "Purchase Requisition", docNumber: updated.prNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/purchasing",
       }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review purchase requisition" }); }
   });
@@ -2530,7 +2479,7 @@ export async function registerRoutes(
       try {
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
-          moduleKey: "purchasing", docType: "Purchase Order", docNumber: updated.poNumber,
+          doc: updated, docType: "Purchase Order", docNumber: updated.poNumber,
           requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing/orders",
         });
       } catch (notifyErr) { console.error("Failed to send PO submission notification:", notifyErr); }
@@ -2543,7 +2492,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ error: "Purchase order not found" });
       res.json(updated);
       if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
-        moduleKey: "purchasing", docType: "Purchase Order", docNumber: updated.poNumber, requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing/orders",
+        doc: updated, docType: "Purchase Order", docNumber: updated.poNumber, requestedBy: updated.createdBy, purpose: updated.notes, linkPath: "/purchasing/orders",
       }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review purchase order" }); }
   });
@@ -2643,7 +2592,7 @@ export async function registerRoutes(
       try {
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
-          moduleKey: "internal-requisitions", docType: "Internal Requisition", docNumber: updated.irNumber,
+          doc: updated, docType: "Internal Requisition", docNumber: updated.irNumber,
           requestedBy: updated.requestedBy, purpose: updated.returnBy ? `${updated.purpose} (loan, return by ${loanDate(updated.returnBy)})` : updated.purpose, linkPath: "/internal-requisitions",
         });
       } catch (notifyErr) { console.error("Failed to send IR submission notification:", notifyErr); }
@@ -2656,7 +2605,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ error: "Internal requisition not found" });
       res.json(updated);
       if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
-        moduleKey: "internal-requisitions", docType: "Internal Requisition", docNumber: updated.irNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/internal-requisitions",
+        doc: updated, docType: "Internal Requisition", docNumber: updated.irNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/internal-requisitions",
       }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review internal requisition" }); }
   });
@@ -2759,7 +2708,7 @@ export async function registerRoutes(
       try {
         const settings = await storage.getSettings();
         await notifyApproversOfSubmission({ storage, settings, origin: buildOriginFromRequest(req) }, {
-          moduleKey: "hr", docType: "Temporary Labor Requisition", docNumber: updated.tlrNumber,
+          doc: updated, docType: "Temporary Labor Requisition", docNumber: updated.tlrNumber,
           requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/temporary-labor-requisitions",
         });
       } catch (notifyErr) { console.error("Failed to send TLR submission notification:", notifyErr); }
@@ -2772,7 +2721,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ error: "Temporary labor requisition not found" });
       res.json(updated);
       if (updated.status === "pending_approval") void (async () => notifyApproversOfSubmission({ storage, settings: await storage.getSettings(), origin: buildOriginFromRequest(req) }, {
-        moduleKey: "hr", docType: "Temporary Labor Requisition", docNumber: updated.tlrNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/temporary-labor-requisitions",
+        doc: updated, docType: "Temporary Labor Requisition", docNumber: updated.tlrNumber, requestedBy: updated.requestedBy, purpose: updated.purpose, linkPath: "/temporary-labor-requisitions",
       }))().catch((e) => console.error("[approvals] next approver:", e));
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review temporary labor requisition" }); }
   });
@@ -3243,6 +3192,11 @@ export async function registerRoutes(
     const staffId = req.query.staffId ? Number(req.query.staffId) : undefined;
     res.json(await storage.listLeaveRequests(staffId));
   });
+  // The people the Approval Matrix names for this step are asked, by bell, phone alert and email.
+  const askLeave = async (r: { staffId: number; approvalRuleId: number | null; status: string; days: number; startDate: string; endDate: string }, title: string) => {
+    const [rule, staff] = await Promise.all([r.approvalRuleId ? storage.getApprovalMatrixRule(r.approvalRuleId) : undefined, storage.getStaff(r.staffId)]);
+    await tellDeciders(rule, r.status === "pending_review" ? "review" : "approve", title, `${staff?.name ?? "Staff"}: ${r.days} day${r.days === 1 ? "" : "s"}, ${r.startDate} to ${r.endDate}.`, null, r.staffId);
+  };
   // The staff member (if they sign in) and the leave office hear what was decided.
   const tellLeaveDecision = async (r: { staffId: number; status: string; startDate: string; endDate: string; rejectedReason?: string | null }, by?: number) => {
     const note = { category: "leave", title: `Leave ${r.status}`, body: `${r.startDate} → ${r.endDate}${r.status === "rejected" && r.rejectedReason ? ` · ${r.rejectedReason}` : ""}`, linkPath: "/leave" };
@@ -3254,7 +3208,7 @@ export async function registerRoutes(
       const data = insertLeaveRequestSchema.parse(req.body);
       const created = await storage.createLeaveRequest(data);
       res.status(201).json(created);
-      void notifyModuleUsers("leave", { category: "leave", title: "New leave request", body: `${created.days} day${created.days === 1 ? "" : "s"} · ${created.startDate} → ${created.endDate}`, page: "/leave", linkPath: "/approvals" }, (req as any).user?.id);
+      void askLeave(created, created.status === "pending_review" ? "Leave request to review" : "Leave request to approve");
     } catch (err) { handleZodError(res, err); }
   });
   app.post("/api/leave-requests/:id/review", requireModule("leave"), async (req, res) => {
@@ -3263,7 +3217,7 @@ export async function registerRoutes(
       const updated = await storage.reviewLeaveRequest(Number(req.params.id), { id: user.id, isAdmin: user.isAdmin }, user.fullName ?? user.username);
       if (!updated) return res.status(404).json({ error: "Leave request not found" });
       res.json(updated);
-      void notifyModuleUsers("leave", { category: "leave", title: "Leave request reviewed, needs approval", body: `${updated.days} day${updated.days === 1 ? "" : "s"} · ${updated.startDate} → ${updated.endDate}`, page: "/leave", linkPath: "/approvals" }, user.id);
+      void askLeave(updated, "Leave request reviewed, needs approval");
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to review leave request" }); }
   });
   app.post("/api/leave-requests/:id/approve", requireModule("leave"), async (req, res) => {
@@ -3377,7 +3331,7 @@ export async function registerRoutes(
       const createdBy = (req as any).user?.fullName ?? (req as any).user?.username ?? "system";
       const run = await storage.createPayrollRun(periodMonth, periodStart, periodEnd, createdBy);
       const rule = await storage.resolveApprovalRuleByAmount("payroll", run.totalGross), review = rule && (rule.reviewerUserId != null || rule.reviewerPosition?.trim());
-      void tellDeciders(rule, review ? "review" : "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, prepared by ${createdBy}.`);
+      void tellDeciders(rule, review ? "review" : "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, prepared by ${createdBy}.`, createdBy);
       res.status(201).json(run);
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed to create payroll run" }); }
   });
@@ -3415,7 +3369,7 @@ export async function registerRoutes(
       if (rule.reviewerUserId == null && !rule.reviewerPosition?.trim()) return res.status(409).json({ error: "This pay run needs no review. It can be approved." });
       await mustDecide(rule.id, "pending_review", actor(req), "review this pay run", run.createdBy);
       await sql`UPDATE payroll_runs SET reviewed_by = ${by}, reviewed_at = ${Date.now()} WHERE id = ${run.id} AND status = 'draft'`;
-      void tellDeciders(rule, "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, reviewed by ${by}.`);
+      void tellDeciders(rule, "approve", `Approval needed: ${run.runNumber}`, `Payroll for ${run.periodMonth}, KES ${run.totalGross.toLocaleString("en-KE")} gross, reviewed by ${by}.`, run.createdBy);
       res.json(await storage.getPayrollRun(run.id));
     } catch (err: any) { res.status(err?.status ?? 400).json({ error: err?.message ?? "Failed to review payroll run" }); }
   });
@@ -3745,6 +3699,7 @@ export async function registerRoutes(
   registerReversalRoutes(app);
   registerSettlementRoutes(app);
   registerChangeRoutes(app);
+  registerMyApprovalRoutes(app);
   registerAdvanceRoutes(app);
   registerSuspenseRoutes(app);
   registerMenuRoutes(app);

@@ -211,7 +211,7 @@ async function runReorder(a: AutomationSettings, today: string): Promise<number>
     }
     await claim("reorder", pr.prNumber, submitted ? "for approval" : "draft", `${pr.prNumber} · ${list.map((i) => i.name).join(", ")}${problem ? ` · ${problem}` : ""}`);
     if (submitted) {
-      await notifyApproversOfSubmission({ storage, settings, origin: BASE() }, { moduleKey: "purchasing", docType: "Purchase Requisition", docNumber: pr.prNumber, requestedBy: "Automatic reorder", purpose, linkPath: "/approvals" });
+      await notifyApproversOfSubmission({ storage, settings, origin: BASE() }, { doc: (await storage.getPurchaseRequisition(pr.id)) ?? pr, docType: "Purchase Requisition", docNumber: pr.prNumber, requestedBy: "Automatic reorder", purpose, linkPath: "/approvals" });
     } else {
       await officeAlert("purchasing", {
         category: "stock", title: `${pr.prNumber}: low stock request to check and submit`, body: `${plural(list.length, "item")}: ${list.map((i) => i.name).join(", ")}`,

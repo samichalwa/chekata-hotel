@@ -26,7 +26,7 @@ import { formatKES, formatDate, hoursBetween, nowTs, titleCase } from "@/lib/for
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
 import { RecordPaymentButton } from "@/components/record-payment-button";
-import { ConfirmOverrideDialog, extractErrorMessage } from "@/components/confirm-override-dialog";
+import { ConfirmOverrideDialog, WaitingBadge, useWaitingExceptions, extractErrorMessage } from "@/components/confirm-override-dialog";
 import type { Facility, FacilityBooking } from "@shared/schema";
 import { firstName } from "@shared/names";
 import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
@@ -390,6 +390,7 @@ export default function Facilities() {
   const { data: facilities = [], isLoading: facilitiesLoading } = useQuery<Facility[]>({ queryKey: ["/api/facilities"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<FacilityBooking[]>({ queryKey: ["/api/facility-bookings"] });
 
+  const payWaiting = useWaitingExceptions("event_without_payment");
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
   const deleteFacility = useMutation({
@@ -424,6 +425,7 @@ export default function Facilities() {
         </TabsList>
 
         <TabsContent value="bookings" className="mt-4">
+          <WaitingChanges type="event_without_payment" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>
@@ -463,7 +465,7 @@ export default function Facilities() {
                           <TableCell>{b.startTime && b.endTime ? `${b.startTime}–${b.endTime}` : "—"}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}</TableCell>
                           <TableCell className="text-right tabular-nums" data-testid={`text-facility-balance-${b.id}`}>{(() => { const bal = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0); return bal > 0.5 ? formatKES(bal) : "Paid"; })()}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge></TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               {b.status !== "cancelled" && (
@@ -471,10 +473,9 @@ export default function Facilities() {
                                   guestName={b.clientName} summary={`${f?.name ?? "Facility"} · ${formatDate(b.eventDate)}${b.startTime && b.endTime ? ` · ${b.startTime}–${b.endTime}` : ""}`}
                                   testId={`facility-${b.id}`} invalidate={[["/api/facility-bookings"]]} compact />
                               )}
-                              {(b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
+                              {!payWaiting.has(b.id) && (b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
                                 <ConfirmOverrideDialog
                                   endpoint={`/api/facility-bookings/${b.id}/confirm-override`}
-                                  invalidateKeys={[["/api/facility-bookings"]]}
                                   recipientName={b.clientName}
                                   trigger={
                                     <Button size="icon" variant="ghost" title="Confirm without payment" data-testid={`button-confirm-override-${b.id}`}>

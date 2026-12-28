@@ -61,8 +61,8 @@ export const may = (ruleId: number | null, status: string, a: Actor) => mustDeci
 
 // ---------- telling people ----------
 const DOC = { bill: { type: "Supplier Bill", page: "/finance-daily/bills" }, voucher: { type: "Payment Voucher", page: "/finance-daily/vouchers" } };
-export async function askApprovers(origin: string, kind: keyof typeof DOC, number: string, by: string, purpose: string) {
-  try { await notifyApproversOfSubmission({ storage, settings: await storage.getSettings() as any, origin }, { moduleKey: "finance-daily", docType: DOC[kind].type, docNumber: number, requestedBy: by, purpose, linkPath: DOC[kind].page }); }
+export async function askApprovers(origin: string, kind: keyof typeof DOC, number: string, by: string, purpose: string, doc: { approvalRuleId: number | null; status: string }) {
+  try { await notifyApproversOfSubmission({ storage, settings: await storage.getSettings() as any, origin }, { doc, docType: DOC[kind].type, docNumber: number, requestedBy: by, purpose, linkPath: DOC[kind].page }); }
   catch (e) { console.error("[payables] notify:", e); }
 }
 export async function tellRequester(req: Request, kind: keyof typeof DOC, number: string, to: string, decision: "approved" | "rejected", reason?: string) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bell, CheckCheck, AlertOctagon, AlertTriangle, Info, CheckSquare, BedDouble, Wrench, CalendarDays, FileCheck2, BellRing, BellOff, FileBarChart, Star, X } from "lucide-react";
 import { usePush } from "@/lib/push";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   useNotifications, useRemoveNotifications, useDismissedAlerts, useDirectorSummary, relativeTime,
@@ -124,6 +125,24 @@ export function NotificationBell() {
         <PushFooter />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** On Approvals: this device won't ring for new requests until its owner turns alerts on, so say so until they do. */
+export function PushPrompt() {
+  const { state, error, enable } = usePush();
+  if (state !== "off" && state !== "denied" && state !== "needs-install") return null;
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/50 bg-amber-500/10 p-3 sm:px-4" data-testid="push-prompt">
+      <div className="min-w-0 flex-1 basis-60 text-sm">
+        <p className="font-medium">Alerts are off on this device</p>
+        <p className="text-muted-foreground">{state === "off" ? "Turn them on to be told when something needs your approval, even when CHAIMS is closed."
+          : state === "denied" ? "They are blocked. Allow notifications for CHAIMS in your browser or phone settings, then reopen this page."
+          : "On this iPhone or iPad, tap Share, then “Add to Home Screen”. Open CHAIMS from the home screen and turn alerts on here."}</p>
+        {error && <p className="mt-1 text-destructive">{error}</p>}
+      </div>
+      {state === "off" && <Button size="sm" onClick={() => void enable()} data-testid="button-push-prompt"><BellRing className="mr-1 h-4 w-4" />Turn on</Button>}
+    </Card>
   );
 }
 

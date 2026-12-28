@@ -11,7 +11,7 @@ export const SIGNED_IN = new Set(`
 GET rooms|GET definitions/:listKey/items|GET documents/latest/:category/:sourceId|GET shop/store-access
 GET director/summary|GET director/daily-report/pdf|GET director/daily-report/data
 GET notifications|POST access/request|POST notifications/read|POST notifications/delete|DELETE notifications/read|DELETE notifications/:id
-GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
+GET approvals/mine|GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
 /** Settings stay with the account named "admin", on top of the code. */

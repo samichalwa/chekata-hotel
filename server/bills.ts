@@ -113,7 +113,7 @@ async function settle(tx: any, id: number, to: { ruleId: number | null; status: 
 async function tellNext(b: any, origin: string) {
   const what = `${b.supplier}, invoice ${b.invoice_number}, ${kes(n(b.total))}`, why = JSON.parse(b.reasons || "[]") as string[];
   if (b.status === "waiting_goods") await notifyModuleUsers("purchasing", { category: "approval", title: `${b.bill_number} is held: quantity`, body: `${what}. ${why[0]}`, linkPath: "/purchasing/orders" });
-  else if (b.status !== "approved") await askApprovers(origin, "bill", b.bill_number, b.requested_by, `${what}. ${why.join(" ")}`);
+  else if (b.status !== "approved") await askApprovers(origin, "bill", b.bill_number, b.requested_by, `${what}. ${why.join(" ")}`, { approvalRuleId: b.approval_rule_id, status: b.status });
   else await notifyModuleUsers("finance-daily", { category: "approval", title: `${b.bill_number} is ready to pay`, body: `${what}, due ${b.due_date}`, linkPath: PAGE });
   if (b.status === "approved") await tellCredit(b, origin);
 }
@@ -394,7 +394,7 @@ export function registerBillRoutes(app: Express) {
       else await postBill(tx, b, who(req));
     });
     res.json(await oneBill(id));
-    if (step === "review") void askApprovers(buildOriginFromRequest(req), "bill", cur.number, cur.requestedBy, `${cur.supplier}, invoice ${cur.invoiceNumber}, ${kes(cur.total)}`);
+    if (step === "review") void askApprovers(buildOriginFromRequest(req), "bill", cur.number, cur.requestedBy, `${cur.supplier}, invoice ${cur.invoiceNumber}, ${kes(cur.total)}`, { approvalRuleId: cur.ruleId, status: "pending_approval" });
     else void tellRequester(req, "bill", cur.number, cur.requestedBy, step === "approve" ? "approved" : "rejected", reason);
     if (step === "approve") void tellCredit(cur, buildOriginFromRequest(req)).catch((e) => console.error("[bills] notify:", e));
     if (step === "reject" && cur.poId) void recheckBills(cur.poId, buildOriginFromRequest(req));

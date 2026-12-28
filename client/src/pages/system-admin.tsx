@@ -24,7 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser, useSetupStatus, may } from "@/hooks/use-auth";
 import { formatKES } from "@/lib/format";
 import {
-  APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS,
+  APPROVAL_DOCUMENT_TYPES, APPROVAL_DOCUMENT_TYPE_LABELS, APPROVAL_NO_AMOUNT_TYPES,
   type ApprovalMatrixRule, type DefinitionList, type DefinitionListItem,
   type SafeUser,
 } from "@shared/schema";
@@ -62,8 +62,8 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
       const categoryRouted = CATEGORY_ROUTED_DOC_TYPES.includes(values.documentType);
       const payload = {
         ...values,
-        minAmount: categoryRouted || values.documentType === "supplier_payment_details" ? 0 : values.minAmount,
-        maxAmount: categoryRouted || values.documentType === "supplier_payment_details" ? null : (values.maxAmount === "" ? null : Number(values.maxAmount)),
+        minAmount: categoryRouted || APPROVAL_NO_AMOUNT_TYPES.includes(values.documentType) ? 0 : values.minAmount,
+        maxAmount: categoryRouted || APPROVAL_NO_AMOUNT_TYPES.includes(values.documentType) ? null : (values.maxAmount === "" ? null : Number(values.maxAmount)),
         itemCategory: categoryRouted ? ((values.itemCategory ?? "").trim() === "" ? null : values.itemCategory!.trim()) : null,
         reviewerUserId: values.reviewerUserId === "" ? null : Number(values.reviewerUserId),
       };
@@ -112,7 +112,7 @@ function ApprovalRuleFormDialog({ rule, users, trigger }: { rule?: ApprovalMatri
                   <FormMessage />
                 </FormItem>
               )} />
-            ) : docType === "supplier_payment_details" ? null : (
+            ) : APPROVAL_NO_AMOUNT_TYPES.includes(docType) ? null : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField control={form.control} name="minAmount" render={({ field }) => (
                   <FormItem><FormLabel>{isDayBanded ? "Min days" : "Min amount (KES)"}</FormLabel><FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-rule-min" /></FormControl><FormMessage /></FormItem>
@@ -196,7 +196,7 @@ function ApprovalMatrixTab() {
                   <TableCell className="text-right tabular-nums">
                     {r.documentType === "internal_requisition"
                       ? (r.itemCategory ? r.itemCategory : "Any category")
-                      : r.documentType === "supplier_payment_details" ? "Any change"
+                      : APPROVAL_NO_AMOUNT_TYPES.includes(r.documentType) ? "Any"
                       : r.documentType === "leave_request"
                         ? `${r.minAmount} – ${r.maxAmount != null ? r.maxAmount : "∞"} days`
                         : `${formatKES(r.minAmount)} – ${r.maxAmount != null ? formatKES(r.maxAmount) : "∞"}`}

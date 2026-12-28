@@ -73,7 +73,7 @@ export function registerVoucherRoutes(app: Express) {
       return v;
     });
     res.status(201).json(camel(v));
-    void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, v.requested_by, what(v));
+    void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, v.requested_by, what(v), { approvalRuleId: v.approval_rule_id, status: v.status });
   }));
   // Only a draft can be changed, and never its status or approval.
   app.patch(`${V}/:id`, ...write, wrap(async (req, res) => {
@@ -94,7 +94,7 @@ export function registerVoucherRoutes(app: Express) {
       return (await tx`UPDATE payment_vouchers SET status = ${to.status}, approval_rule_id = ${to.ruleId} WHERE id = ${cur.id} RETURNING *`)[0];
     }) as any;
     res.json(camel(v));
-    void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, who(req), what(v));
+    void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, who(req), what(v), { approvalRuleId: v.approval_rule_id, status: v.status });
   }));
   const decide = (step: "review" | "approve" | "reject") => wrap(async (req, res) => {
     const cur = await read(idOf(req)), reason = str(req.body?.reason, 300), at = step === "review" ? ["pending_review"] : step === "approve" ? ["pending_approval"] : ["pending_review", "pending_approval"];
@@ -105,7 +105,7 @@ export function registerVoucherRoutes(app: Express) {
     const [v] = await sql`UPDATE payment_vouchers SET ${sql(set)} WHERE id = ${cur.id} AND status = ${cur.status} RETURNING *` as any[];
     if (!v) throw new ShopError("Someone else has just dealt with this voucher. Refresh the page.", 409);
     res.json(camel(v));
-    if (step === "review") return void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, v.requested_by, what(v));
+    if (step === "review") return void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, v.requested_by, what(v), { approvalRuleId: v.approval_rule_id, status: v.status });
     void tellRequester(req, "voucher", v.voucher_number, v.requested_by, step === "approve" ? "approved" : "rejected", reason);
     if (step === "approve") void notifyModuleUsers("finance-daily", { category: "approval", title: `${v.voucher_number} is approved: pay it, then post it`, body: what(v), linkPath: "/finance-daily/vouchers" });
   });
