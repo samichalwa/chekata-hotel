@@ -48,8 +48,8 @@ export const accommodationBookings = pgTable("accommodation_bookings", {
   overrideReason: text("override_reason"),
   // ---- ID-required-for-check-in override (additive-only) ----
   // A booking can only move to "checked_in" once at least one guest ID
-  // document is on file for it, unless overridden by someone with
-  // canCheckInWithoutId (Director's discretion). Separate audit trail from
+  // document is on file for it, administrators included. The only exception is
+  // the Check in without ID action (ACC009), which fills these fields. Separate audit trail from
   // the payment-gate override above so both can be recorded independently.
   idOverriddenBy: text("id_overridden_by"),
   idOverriddenAt: bigint("id_overridden_at", { mode: "number" }),

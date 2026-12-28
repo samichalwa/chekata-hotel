@@ -604,7 +604,7 @@ export async function registerRoutes(
   });
   app.post("/api/accommodation-bookings", requireModule("accommodation"), async (req, res) => {
     try {
-      const data = insertAccommodationBookingSchema.parse(req.body);
+      const data = insertAccommodationBookingSchema.omit({ idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true }).parse(req.body);
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -652,7 +652,8 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      const data = insertAccommodationBookingSchema.partial().parse(req.body);
+      // The record of a check-in without ID is written only by that action.
+      const data = insertAccommodationBookingSchema.omit({ idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true }).partial().parse(req.body);
       if (data.numberOfGuests !== undefined && data.numberOfGuests > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -672,18 +673,10 @@ export async function registerRoutes(
           return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or via the director's no-payment override." });
         }
       }
-      // ID-required-for-check-in: block a direct attempt to move into
-      // "checked_in" unless at least one guest ID document is on file, or the
-      // requester holds the override right. Use the dedicated
-      // /checkin-override endpoint for the no-ID exception.
-      if (data.status === "checked_in" && before.status !== "checked_in") {
-        const currentUser = (req as any).user;
-        if (!may(currentUser, "ACC009")) {
-          const idDocs = await storage.listGuestIdentityDocuments(id);
-          if (idDocs.length === 0) {
-            return res.status(403).json({ error: "At least one guest ID document must be recorded before check-in, or via the director's no-ID override." });
-          }
-        }
+      // Check in always needs a saved guest ID, whoever is signed in. The only way round it is
+      // /checkin-override, which records who allowed it and why. Undoing a check-out keeps that record.
+      if (data.status === "checked_in" && before.status !== "checked_in" && !before.idOverriddenBy && (await storage.listGuestIdentityDocuments(id)).length === 0) {
+        return res.status(409).json({ error: `No guest ID is saved on this booking. Add it under Guest ID documents, then check in.${may((req as any).user, "ACC009") ? " If the guest has no ID, use Check in without ID and give the reason." : ""}` });
       }
       // A room waiting for housekeeping can't take a guest until it is marked Ready (undoing a check-out is fine).
       if (data.status === "checked_in" && before.status !== "checked_in" && before.status !== "checked_out") {
@@ -778,7 +771,7 @@ export async function registerRoutes(
       }
       const notReady = await roomNotReady(before.roomId);
       if (notReady) return res.status(409).json({ error: notReady });
-      const { reason } = z.object({ reason: z.string().min(1, "A reason is required for this override") }).parse(req.body);
+      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
       const currentUser = (req as any).user;
       const updated = await storage.updateAccommodationBooking(id, {
         status: "checked_in",
@@ -2836,6 +2829,7 @@ export async function registerRoutes(
       if (!ID_DOCUMENT_TYPES.includes(data.idType as any)) {
         return res.status(400).json({ error: `idType must be one of: ${ID_DOCUMENT_TYPES.join(", ")}` });
       }
+      if (!data.frontImageUrl.trim()) return res.status(400).json({ error: "Add a photo of the ID." });
       if (data.idType === "national_id" && !data.backImageUrl) {
         return res.status(400).json({ error: "backImageUrl is required for a national ID document." });
       }

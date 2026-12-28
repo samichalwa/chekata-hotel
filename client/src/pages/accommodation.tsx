@@ -226,7 +226,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
       setOpen(false);
       form.reset();
     },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Could not save booking", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
   return (
@@ -596,7 +596,7 @@ export default function Accommodation() {
       queryClient.invalidateQueries({ queryKey: ["/api/accommodation-bookings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/rooms"] });
     },
-    onError: (err: Error) => toast({ title: "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
+    onError: (err: Error, v) => toast({ title: v.status === "checked_in" ? "Could not check in" : "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
   const [cleaning, setCleaning] = useState<Room | null>(null);
