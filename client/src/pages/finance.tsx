@@ -1,3 +1,4 @@
+import { VOUCHER_PRINTABLE } from "@shared/stamp";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useState } from "react";
@@ -5,7 +6,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, Wallet, BookOpen, Landmark, Receipt, FileBarChart, Ban, CheckCircle2, CalendarRange, Lock, LockOpen, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, Wallet, BookOpen, Landmark, Receipt, FileBarChart, Ban, CheckCircle2, CalendarRange, Lock, LockOpen, Download, Printer } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -764,7 +765,10 @@ function PaymentVouchersTab() {
                 <p className="text-xs text-muted-foreground break-words">{v.description}{v.cancelReason ? ` · ${v.cancelReason}` : ""}</p>
               </div>
               <span className="font-semibold tabular-nums">{formatKES(v.amount)}</span>
-              {!["posted", "cancelled", "rejected"].includes(v.status) && <div className="ml-auto">{buttons(v)}</div>}
+              <div className="ml-auto flex items-center gap-1">
+                {VOUCHER_PRINTABLE.includes(v.status) && <Button size="icon" variant="ghost" title="Print voucher" aria-label={`Print ${v.voucherNumber}`} asChild><a href={`/api/finance/payment-vouchers/${v.id}/pdf`} target="_blank" rel="noopener noreferrer" data-testid={`button-print-voucher-${v.id}`}><Printer className="h-4 w-4" /></a></Button>}
+                {!["posted", "cancelled", "rejected"].includes(v.status) && buttons(v)}
+              </div>
             </li>
           ))}
         </ul>

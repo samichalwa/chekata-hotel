@@ -1,0 +1,14 @@
+// Documents that can carry the hotel stamp. Receipts and payslips never do.
+export const STAMP_DOCS = [
+  { key: "invoice", label: "Invoices", when: "When the invoice is issued" },
+  { key: "purchase_order", label: "Purchase orders", when: "After approval" },
+  { key: "payment_voucher", label: "Payment vouchers", when: "After approval" },
+  { key: "credit_note", label: "Credit notes", when: "When the credit note is issued" },
+  { key: "picking_slip", label: "Picking slips", when: "Once the requisition is approved" },
+  { key: "return_note", label: "Goods return notes", when: "When the return is recorded" },
+] as const;
+export type StampDoc = (typeof STAMP_DOCS)[number]["key"];
+export type StampSettings = { docs: StampDoc[]; custom: boolean; preview: string; updatedBy: string | null; updatedAt: number | null };
+/** Purchase orders that are approved and not on hold or cancelled. Only these can be printed. */
+export const PO_PRINTABLE = ["approved", "partially_received", "received", "completed"];
+export const VOUCHER_PRINTABLE = ["approved", "posted"];

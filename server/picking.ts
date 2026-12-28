@@ -1,4 +1,5 @@
 // Picking slips: the only way stock leaves a store for an internal requisition. Posting issues it, reversing puts it back.
+import { drawSignBlock, nextPage, stampDate, stampFor } from "./stamp";
 import { may } from "./access-store";
 import { deniedMessage } from "@shared/access-map";
 import type { Express, Request } from "express";
@@ -125,7 +126,7 @@ async function reverseSlip(id: number, by: string, reason: string, again: boolea
 }
 
 export async function slipPdf(s: Slip): Promise<Buffer> {
-  const settings = await storage.getSettings() as any;
+  const settings = await storage.getSettings() as any, stamp = ["waiting", "posted"].includes(s.status) ? await stampFor("picking_slip") : null;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
@@ -142,13 +143,17 @@ export async function slipPdf(s: Slip): Promise<Buffer> {
     y += 6; head();
     for (const l of s.lines) {
       doc.font("Helvetica").fontSize(10); const h = Math.max(24, doc.heightOfString(`${l.code}  ${l.name}`, { width: 205 }) + 12);
-      if (y + h > 660) { doc.addPage(); y = 50; head(); }
+      if (y + h > 660) { y = nextPage(doc, `PICKING SLIP ${s.number}`); head(); doc.font("Helvetica").fontSize(10); }
       doc.fillColor(dark); [`${l.code}  ${l.name}`, l.shelf || "-", l.bin || "-", `${l.quantity} ${l.unit}`].forEach((t, i) => doc.text(t, cols[i][1], y, { width: cols[i][2], align: cols[i][3] }));
       doc.moveTo(485, y + 11).lineTo(545, y + 11).strokeColor(muted).stroke();
       y += h; doc.moveTo(50, y - 6).lineTo(545, y - 6).strokeColor(rule).stroke();
     }
-    y = Math.max(y + 40, 600);
-    ["Issued by (storekeeper)", "Received by"].forEach((t, i) => { const x = i ? 310 : 50; doc.moveTo(x, y + 30).lineTo(x + 235, y + 30).strokeColor(dark).stroke(); doc.font("Helvetica").fontSize(9).fillColor(muted).text(`${t}: name, signature, date`, x, y + 36); });
+    y = stamp ? Math.max(Math.min(y + 40, 667), 600) : Math.max(y + 40, 600);
+    if (stamp) {
+      drawSignBlock(doc, y, ["Issued by (storekeeper)", "Received by"].map((t) => ({ label: `${t}: name, signature, date` })), stamp, stampDate(s.postedAt ?? s.createdAt));
+      y += 44;
+      doc.font("Helvetica").fontSize(9).fillColor(muted);
+    } else ["Issued by (storekeeper)", "Received by"].forEach((t, i) => { const x = i ? 310 : 50; doc.moveTo(x, y + 30).lineTo(x + 235, y + 30).strokeColor(dark).stroke(); doc.font("Helvetica").fontSize(9).fillColor(muted).text(`${t}: name, signature, date`, x, y + 36); });
     if (s.postedAt) doc.text(`Posted by ${s.postedBy}, ${day(s.postedAt)}`, 50, y + 60, { width: 495 });
     if (s.reversedAt) doc.text(`Reversed by ${s.reversedBy}, ${day(s.reversedAt)}: ${s.reason}`, 50, y + 74, { width: 495 });
     doc.end();

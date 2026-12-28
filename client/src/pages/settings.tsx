@@ -1,3 +1,4 @@
+import { StampSettingsCard } from "@/components/stamp-settings";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
@@ -880,6 +881,7 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="company" className="pt-4">
           <CompanyInfoSettingsTab onOpenOnlineBooking={currentUser?.isAdmin ? () => setTab("online-booking") : undefined} onOpenHotel={() => setTab("hotel")} />
+          {currentUser?.isAdmin && <StampSettingsCard />}
         </TabsContent>
         {currentUser?.isAdmin && (
           <TabsContent value="daily-report" className="pt-4">

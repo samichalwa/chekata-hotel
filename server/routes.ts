@@ -12,6 +12,8 @@ import { registerItemRoutes } from "./item-card";
 import { registerSupplierRoutes } from "./supplier-card";
 import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
+import { registerStampRoutes, stampForIssued } from "./stamp";
+import { registerOrderPdfRoutes } from "./order-pdfs";
 import { registerGlAccountRoutes } from "./gl-accounts";
 import { postingProblem } from "@shared/gl-account";
 import { registerStockTakeRoutes } from "./stock-take";
@@ -350,7 +352,7 @@ export async function registerRoutes(
       }
       const settings = await storage.getSettings();
       const payload = JSON.parse(doc.payloadJson);
-      const pdf = await buildDocumentPdf(settings, { docNumber: doc.sourceId, ...payload });
+      const pdf = await buildDocumentPdf(settings, { docNumber: doc.sourceId, ...payload, stamp: await stampForIssued(doc, payload.stamped) });
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="${doc.docType}-${doc.sourceId}.pdf"`);
       res.send(pdf);
@@ -1861,7 +1863,7 @@ export async function registerRoutes(
       if (!doc) return res.status(404).json({ error: "Document not found" });
       const settings = await storage.getSettings();
       const payload = JSON.parse(doc.payloadJson);
-      const pdf = await buildDocumentPdf(settings, { docNumber: doc.sourceId, ...payload });
+      const pdf = await buildDocumentPdf(settings, { docNumber: doc.sourceId, ...payload, stamp: await stampForIssued(doc, payload.stamped) });
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="${doc.docType}-${doc.sourceId}.pdf"`);
       res.send(pdf);
@@ -2166,6 +2168,7 @@ export async function registerRoutes(
     res.json(vouchers.slice().sort((a, b) => b.id - a.id));
   });
   registerVoucherRoutes(app);
+  registerOrderPdfRoutes(app);
   registerBillRoutes(app);
   registerCreditRoutes(app);
 
@@ -2698,6 +2701,7 @@ export async function registerRoutes(
   // Pages opened before picking slips existed still have this button.
   app.post("/api/internal-requisitions/:id/issue", requireModule("internal-requisitions"), (_req, res) => void res.status(409).json({ error: "Stock is now issued by posting the picking slip. Refresh the page and open Picking slips." }));
   registerPickingRoutes(app);
+  registerStampRoutes(app);
   registerStockTakeRoutes(app);
   app.post("/api/internal-requisition-lines/:lineId/return", requireModule("internal-requisitions"), async (req, res) => {
     try {
