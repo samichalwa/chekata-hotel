@@ -20,6 +20,13 @@ const row = (ws: ExcelJS.Worksheet, ref: string) => { let n = 0; ws.eachRow((r, 
   assert.deepEqual(fresh.problems, []); const f = fresh.assumptions!, g = f.staff.find((x) => x.position === "Gardener")!;
   assert.equal(f.staff.length, a.staff.length); assert.ok(!f.staff.some((x) => x.id === "p1")); assert.deepEqual({ ...g, id: "" }, { id: "", position: "Gardener", count: 2, salary: 14000, start: "2027-06" }); assert.equal(f.restaurant.share, 35); assert.deepEqual(f.monthly![`staff.${g.id}.count`], { "2027-08": 3 });
 
+  // Every month is linked to its starting figure, and only typed figures come back as changes.
+  const linked = budgetFile("Test", a, adj).getWorksheet("Monthly values")!; let bare = 0;
+  linked.eachRow((r, n) => { if (n > 4 && r.getCell(1).value) for (let i = 4; i < 40; i++) if (r.getCell(i).type !== ExcelJS.ValueType.Formula) bare++; }); assert.equal(bare, 4);
+  const typed = await edited((wb) => { row(wb.getWorksheet("Monthly values")!, "staff.p5.count").getCell(9).value = 3; const c = row(wb.getWorksheet("Monthly values")!, "bar.spend").getCell(9); c.value = { formula: `(${c.formula})*2`, result: 600 }; });
+  assert.deepEqual(typed.problems, []); assert.deepEqual(typed.assumptions!.monthly, { ...a.monthly, "staff.p5.count": { "2027-06": 3 }, "bar.spend": { "2027-06": 600 } });
+  const crossed = await edited((wb) => { const m = wb.getWorksheet("Monthly values")!, c = row(m, "staff.p5.count").getCell(9); c.value = { formula: row(m, "staff.p6.count").getCell(9).formula, result: 2 }; }); console.log(crossed.problems.join("\n")); assert.equal(crossed.problems.length, 1);
+
   const wrong = await edited((wb) => { const s = wb.getWorksheet("Staffing")!; s.getCell("D6").value = "abc"; s.getCell("C7").value = null; s.getCell("E8").value = "soon"; wb.getWorksheet("Occupancy")!.getCell("C5").value = 140; });
   console.log(wrong.problems.join("\n")); assert.equal(wrong.problems.length, 4); assert.equal(wrong.assumptions, null);
   const closed = await edited((wb) => { row(wb.getWorksheet("Start here")!, "openingMonth").getCell(3).value = new Date("2027-07-01T00:00:00Z"); }); console.log(closed.problems.join("\n")); assert.equal(closed.problems.length, 1);

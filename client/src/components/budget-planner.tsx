@@ -258,6 +258,8 @@ function ApproveDialog({ plan, busy, onClose, onApprove }: { plan: BudgetPlan; b
   );
 }
 
+/** A line with no activity shows 0, not a dash. */
+const zeroAmount = (v: number) => (Math.round(v) === 0 ? "0" : plainAmount(v));
 function Actuals({ canEdit }: { canEdit: boolean }) {
   const month = thisMonth();
   const [from, setFrom] = useState(month), [to, setTo] = useState(month), [linking, setLinking] = useState(false);
@@ -311,8 +313,8 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
                     {rows.map((r) => (
                       <TableRow key={r.key} data-testid={`row-actual-${r.key.slice(2)}`}>
                         <TableCell>{r.name}</TableCell>
-                        <TableCell className="text-right tabular-nums">{plainAmount(r.budget)}</TableCell><TableCell className="text-right tabular-nums">{plainAmount(r.actual)}</TableCell><TableCell className="text-right tabular-nums">{plainAmount(r.difference)}</TableCell>
-                        {([r.ytd?.budget, r.ytd?.actual, r.ytd?.difference, r.year?.budget]).map((v, i) => <TableCell key={i} className={`text-right tabular-nums ${i % 3 ? "" : "border-l border-border"}`}>{plainAmount(v ?? 0)}</TableCell>)}
+                        <TableCell className="text-right tabular-nums">{zeroAmount(r.budget)}</TableCell><TableCell className="text-right tabular-nums">{zeroAmount(r.actual)}</TableCell><TableCell className="text-right tabular-nums">{zeroAmount(r.difference)}</TableCell>
+                        {([r.ytd?.budget, r.ytd?.actual, r.ytd?.difference, r.year?.budget]).map((v, i) => <TableCell key={i} className={`text-right tabular-nums ${i % 3 ? "" : "border-l border-border"}`}>{zeroAmount(v ?? 0)}</TableCell>)}
                         <TableCell className="whitespace-nowrap">{data.hasBudget && r.flag && <Badge variant={r.flag === "over" ? "destructive" : "secondary"}>{r.flag === "over" ? "Over budget" : "Behind target"}</Badge>}</TableCell>
                       </TableRow>
                     ))}

@@ -40,8 +40,42 @@ const GROUP_NAMES = { income: "Income", direct: "Direct costs", operating: "Oper
 const asDate = (m: string) => new Date(`${m}-01T00:00:00Z`);
 const INPUT: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF8E1" } }, LINE = { style: "thin" as const, color: { argb: "FFD9D2C5" } };
 
+/** Excel formulas that carry a starting figure into each month of "Monthly values". `rowOf` finds the row a reference is on in this workbook. Null when that row isn't there. */
+type RowOf = (sheet: string, ref: string) => number | undefined;
+function monthFormula(key: string, col: string, rowOf: RowOf): string | null {
+  const [part, id, field] = key.split("."), q = (s: string) => (/^\w+$/.test(s) ? s : `'${s}'`), month = `${col}$${HEAD}`;
+  const cell = (sheet: string, ref: string, c: string) => { const n = rowOf(sheet, ref); return n ? `${q(sheet)}!$${c}$${n}` : null; };
+  const range = (sheet: string, first: string, last: string, c: string, d = c) => { const a = rowOf(sheet, first), z = rowOf(sheet, last); return a && z ? `${q(sheet)}!$${c}$${a}:$${d}$${z}` : null; };
+  const opens = cell(START, "openingMonth", "C"); if (!opens) return null;
+  const since = `((YEAR(${month})-YEAR(${opens}))*12+MONTH(${month})-MONTH(${opens}))`, year = `INT(MAX(0,${since})/12)`, open = (v: string) => `IF(${since}>=0,${v},0)`;
+  if (part === "staff") {
+    const v = cell(LISTS.staff.sheet, id, field === "count" ? "C" : "D"), start = cell(LISTS.staff.sheet, id, "E"), raise = cell(GENERAL, "payroll.raise", "C"); if (!v || !start || !raise) return null;
+    return field === "count" ? `IF(IF(${start}="",${opens},${start})<=EOMONTH(${month},0),${v},0)` : `${v}*(1+${raise}/100)^${year}`;
+  }
+  if (part === "rooms") { const v = cell(LISTS.rooms.sheet, id, field === "count" ? "C" : "D"); return v && open(v); }
+  if (part === "shops" || (part === "streams" && field === "volume")) {
+    const l = LISTS[part], v = cell(l.sheet, id, part === "shops" ? "C" : "E"), start = cell(l.sheet, id, part === "shops" ? "D" : "F"); return v && start && `IF(${start}="",0,IF(${start}<=EOMONTH(${month},0),${v},0))`;
+  }
+  if (part === "streams") { const v = cell(LISTS.streams.sheet, id, field === "price" ? "D" : "G"); return v && `${v}+0`; }
+  if (part === "costs") { const v = range(YEARS.costs.sheet, key, key, "C", "E"), before = cell(YEARS.costs.sheet, key, "F"); return v && before && `IF(${since}>=0,INDEX(${v},${year}+1)/12,${before})`; }
+  if (part === "occupancy" || part === "dayUse") {
+    const occ = (c: string) => range(YEARS.occupancy.sheet, "occupancy.0", "occupancy.2", c), season = range(GENERAL, "season.0", "season.11", "C"), jan = cell(GENERAL, "season.0", "C"); if (!occ("C") || !season || !jan) return null;
+    const of = (c: string) => `INDEX(${occ(c)},${year}+1)`, now = `INDEX(${season},MONTH(${month}))`;
+    if (part === "dayUse") return open(`IFERROR(${of("E")}*${now}*12/SUM(${season}),0)`);
+    // The month's place between the first and last figure, shaped by the season, keeping the yearly average.
+    const at = (k: string) => `(${of("C")}+${k}*(${of("D")}-${of("C")})/11)`;
+    return open(`IFERROR(${at(`MOD(${since},12)`)}*${now}*6*(${of("C")}+${of("D")})/SUMPRODUCT(${at(`MOD(ROW(${season})-ROW(${jan})+1-MONTH(${opens}),12)`)}*${season}),0)`);
+  }
+  const v = cell(GENERAL, key, "C"); return v && (part === "payroll" ? v : open(v));
+}
+/** The row each reference in column A is on, sheet by sheet. */
+const rowFinder = (wb: ExcelJS.Workbook): RowOf => {
+  const found = new Map<string, Map<string, number>>();
+  return (sheet, ref) => { let rows = found.get(sheet); if (!rows) { rows = new Map(); const ws = wb.getWorksheet(sheet)!; for (let n = HEAD + 1; n <= Math.min(ws.rowCount, 2000); n++) { const k = String(ws.getCell(n, 1).value ?? "").trim(); if (k && !rows.has(k)) rows.set(k, n); } found.set(sheet, rows); } return rows.get(ref); };
+};
+
 export function budgetFile(name: string, a: Assumptions, adjustments: Adjustments): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook();
+  const wb = new ExcelJS.Workbook(); wb.calcProperties.fullCalcOnLoad = true;
   const page = { orientation: "landscape" as const, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   const sheet = (title: string, note: string, xSplit = 0) => {
     const ws = wb.addWorksheet(title, { pageSetup: page, views: [{ state: "frozen", xSplit, ySplit: HEAD, showGridLines: false }] });
@@ -72,7 +106,7 @@ export function budgetFile(name: string, a: Assumptions, adjustments: Adjustment
   table(home, [{ head: "Budget", kind: "text", width: 30 }, { head: "Your entry", kind: "text", width: 40 }], [{ ref: "name", values: ["Budget name", name] }], 0, true);
   for (const [ref, label, m] of [["startMonth", "Budget starts", a.startMonth], ["openingMonth", "Hotel opens", a.openingMonth]]) { const r = home.addRow([ref, label, asDate(m)]); input(r.getCell(3), { head: "", kind: "month" }); r.getCell(3).alignment = { horizontal: "left" }; }
   home.addRow([]);
-  for (const t of ["The upload makes a new draft. Budgets already in the app stay as they are.", "Type months as Mar 2027 and percentages as 35, not 35%.", "To add a position, shop, room type, income line or asset, use an empty row. To remove one, clear or delete its row.", `Starting figures fill every month. Use "${MONTHLY}" only for months that differ, and leave the rest blank.`, `Type your monthly income for each line on "${BY_HAND}". A month left blank uses the calculated amount.`, "Keep the sheet names and column headings as they are."]) home.addRow([null, t]);
+  for (const t of ["The upload makes a new draft. Budgets already in the app stay as they are.", "Type months as Mar 2027 and percentages as 35, not 35%.", "To add a position, shop, room type, income line or asset, use an empty row. To remove one, clear or delete its row.", `"${MONTHLY}" follows the starting figures by formula. Type over a month only where it differs.`, `Type your monthly income for each line on "${BY_HAND}". A month left blank uses the calculated amount.`, "Keep the sheet names and column headings as they are."]) home.addRow([null, t]);
 
   for (const k of ["staff", "rooms"] as const) list(k);
   function list(k: ListKey) { const l = LISTS[k]; table(sheet(l.sheet, l.note), l.cols, (a[k] as any[]).map((x) => ({ ref: x.id, values: l.fields.map((f) => x[f]) })), k === "staff" ? 15 : 8); }
@@ -89,17 +123,18 @@ export function budgetFile(name: string, a: Assumptions, adjustments: Adjustment
   list("assets");
 
   const months = monthsFrom(a.startMonth);
-  const byMonth = (title: string, note: string, spare: number, rows: { ref: string; group: string; name: string; max?: number; values: (number | null)[] }[]) => {
+  const byMonth = (title: string, note: string, spare: number, rows: { ref: string; group: string; name: string; max?: number; values: (number | null | ExcelJS.CellFormulaValue)[] }[]) => {
     const ws = sheet(title, note, 3), h = ws.addRow(["Reference", ...HEADS_BY_MONTH[title], ...months.map((m, i) => ({ formula: `EDATE('${START}'!$C$6,${i})`, result: asDate(m) }))]);
     styleHeaderRow(h); ws.getColumn(2).width = 26; ws.getColumn(3).width = 42;
     months.forEach((_, i) => { h.getCell(i + 4).numFmt = "mmm yyyy"; h.getCell(i + 4).alignment = { horizontal: "right", vertical: "middle" }; ws.getColumn(i + 4).width = 12; });
     for (const r of [...rows, ...Array.from({ length: spare }, () => ({ ref: "", group: "", name: "", max: undefined, values: months.map(() => null) }))]) {
       const row = ws.addRow([r.ref || null, r.group || null, r.name || null, ...r.values]);
-      months.forEach((_, i) => { const c = row.getCell(i + 4); c.fill = INPUT; c.border = { top: LINE, left: LINE, bottom: LINE, right: LINE }; c.numFmt = "#,##0.######"; if (typeof c.value === "number") c.numFmt = Number.isInteger(c.value) ? "#,##0" : "#,##0.00"; });
+      months.forEach((_, i) => { const c = row.getCell(i + 4); c.fill = INPUT; c.border = { top: LINE, left: LINE, bottom: LINE, right: LINE }; c.numFmt = "#,##0.######"; const v = r.values[i] !== null && typeof r.values[i] === "object" ? (r.values[i] as ExcelJS.CellFormulaValue).result : c.value; if (typeof v === "number") c.numFmt = Number.isInteger(v) ? "#,##0" : "#,##0.00"; });
       if (!r.ref) for (const i of [2, 3]) { row.getCell(i).fill = INPUT; row.getCell(i).border = { top: LINE, left: LINE, bottom: LINE, right: LINE }; }
     }
   };
-  byMonth(MONTHLY, "Leave a month blank to use the starting figure. For a row you added elsewhere, copy its group and name into an empty row at the bottom.", 15, driversOf(a).map((d) => ({ ref: d.key, group: d.group, name: d.name, values: months.map((m, i) => (d.byHand[i] ? a.monthly![d.key][m] : null)) })));
+  const rowOf = rowFinder(wb), starting = new Map(driversOf({ ...a, monthly: undefined }).map((d) => [d.key, d.values]));
+  byMonth(MONTHLY, "Each month follows the starting figure by formula. Type over a month to change it. For a row you added elsewhere, copy its group and name into an empty row at the bottom.", 15, driversOf(a).map((d) => ({ ref: d.key, group: d.group, name: d.name, values: months.map((m, i) => { const own = d.byHand[i] ? a.monthly![d.key][m] : null, formula = own === null && monthFormula(d.key, wb.getWorksheet(START)!.getColumn(i + 4).letter, rowOf); return formula ? { formula, result: starting.get(d.key)![i] } as ExcelJS.CellFormulaValue : own; }) })));
   byMonth(BY_HAND, "KES. Type your own amount for each month, such as the income you budget for a line. A blank month uses the calculated amount.", 0, budgetLines().map((l) => ({ ref: l.code, group: GROUP_NAMES[l.group], name: l.name, values: months.map((m) => adjustments[l.code]?.[m] ?? null) })));
   return wb;
 }
@@ -189,18 +224,31 @@ export async function readBudgetFile(buf: Buffer): Promise<ReadFile> {
   const plan = parsed.data, months = monthsFrom(plan.startMonth);
 
   /** Rows are found by reference while the name still agrees, then by group and name, then by reference alone (a renamed row). */
-  const grid = (title: string, known: { key: string; group: string; name: string; closed?: boolean[] }[], max: (key: string) => number, min: number) => {
+  const rowOf = rowFinder(wb), plain = (f: string) => f.replace(/[\s']/g, "").toUpperCase(), shape = (f: string) => plain(f).replace(/\$\d+/g, "$#");
+  const isFormula = (c: ExcelJS.Cell) => c.type === ExcelJS.ValueType.Formula;
+  const grid = (title: string, known: { key: string; group: string; name: string; closed?: boolean[]; values?: number[] }[], max: (key: string) => number, min: number) => {
     const { ws, ok } = open(title, HEADS_BY_MONTH[title]), out: Monthly = {}, seen = new Map<string, number>();
     if (!ok) return out;
     for (const r of rowsOf(ws)) {
       if (!months.some((_, i) => raw(r.getCell(i + 4)) != null)) continue;
       const ref = text(r.getCell(1)), group = text(r.getCell(2)).toLowerCase(), label = text(r.getCell(3)), same = (k: { group: string; name: string }) => k.name.toLowerCase() === label.toLowerCase() && k.group.toLowerCase() === group;
       const hit = known.find((k) => k.key === ref && same(k)) ?? known.find(same) ?? known.find((k) => k.key === ref);
+      // The formulas left behind by a row that was removed carry nothing.
+      if (!hit && title === MONTHLY && ref && months.every((_, i) => { const c = r.getCell(i + 4); return c.value == null || isFormula(c); })) continue;
       if (!hit) { bad(`${title}, row ${r.number}`, `"${label || "this row"}" isn't in the budget. Check its group and name, or clear the row.`); continue; }
       if (seen.has(hit.key)) { bad(`${title}, row ${r.number}`, `"${hit.name}" is already on row ${seen.get(hit.key)}. Keep one of them.`); continue; }
       seen.set(hit.key, r.number);
       months.forEach((m, i) => {
-        const c = r.getCell(i + 4); if (raw(c) == null) return;
+        const c = r.getCell(i + 4);
+        // A month still on its own formula isn't a change: the app works it out from the starting figures.
+        if (hit.values && isFormula(c)) {
+          const own = monthFormula(hit.key, ws.getColumn(i + 4).letter, rowOf), v = raw(c);
+          if (own && plain(c.formula) === plain(own)) return;
+          if (typeof v === "number" && Math.abs(v - hit.values[i]) <= 1e-6 * Math.max(1, Math.abs(v))) return;
+          if (own && shape(c.formula) === shape(own)) { bad(at(c), `this formula points at a different row, not "${hit.name}". Correct it or type the figure.`); return; }
+          if (v !== null && typeof v === "object") { bad(at(c), "this formula shows an error. Correct it or clear the cell."); return; }
+        }
+        if (raw(c) == null) return;
         if (hit.closed?.[i]) { if (raw(c) === 0) return; bad(at(c), "the hotel isn't open yet in this month. Clear the cell."); return; }
         const v = number(c, max(hit.key), min); if (v !== null) (out[hit.key] ??= {})[m] = v;
       });
