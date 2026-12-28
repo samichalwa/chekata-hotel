@@ -24,7 +24,7 @@ import type { PosCustomer } from "@shared/schema";
 import { billDue, holdDeposit, settleDeposit } from "./guest-deposits";
 import { officeAlert } from "./director";
 import { firstName } from "@shared/names";
-import { oneAtATime } from "./guards";
+import { oneAtATime, outsideTaken } from "./guards";
 import { runWithEnvironment } from "./db-context";
 
 // ---------- helpers ----------
@@ -162,10 +162,10 @@ const overlaps = (b: AccommodationBooking, checkIn: string, checkOut: string) =>
 export const typeLabel = (t: string) => t.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 async function freeRooms(checkIn: string, checkOut: string): Promise<Room[]> {
-  const [rooms, bookings] = await Promise.all([storage.listRooms(), storage.listAccommodationBookings()]);
+  const [rooms, bookings, outside] = await Promise.all([storage.listRooms(), storage.listAccommodationBookings(), outsideTaken(checkIn, checkOut)]);
   // A room waiting for housekeeping can't be sold for today; later dates are fine.
   const today = nairobiNow().date;
-  return rooms.filter((r) => r.status !== "maintenance" && !(r.status === "to_clean" && checkIn <= today) && !bookings.some((b) => b.roomId === r.id && blocks(b) && overlaps(b, checkIn, checkOut)));
+  return rooms.filter((r) => r.status !== "maintenance" && !(r.status === "to_clean" && checkIn <= today) && !bookings.some((b) => b.roomId === r.id && blocks(b) && overlaps(b, checkIn, checkOut)) && !outside.some((o) => o.roomId === r.id));
 }
 
 // Guests choose a room category (type + price of the stay); the office sees the exact room assigned.

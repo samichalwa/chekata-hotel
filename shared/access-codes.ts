@@ -76,6 +76,7 @@ const REGISTER: Entry[] = [
   ["ACC018", "ACCOM", "Guests", "/guests", [["ACC019", "Add or change a guest"], ["ACC020", "Join two guest records"]]],
   ["ACC021", "ACCOM", "Cancellation rules", "/cancellation-rules", [["ACC022", "Change the cancellation rules"]]],
   ["ACC024", "ACCOM", "Company accounts", "/companies", [["ACC025", "Add or change a company and its credit limit"], ["ACC026", "Charge a booking or bill to a company"], ["ACC027", "Record a company payment"], ["ACC028", "Send company statements"]]],
+  ["ACC029", "ACCOM", "Booking sites", "/booking-sites", [["ACC030", "Connect rooms to booking sites"], ["ACC031", "Add guests booked on other sites"]]],
   ["QUO001", "QUOTE", "Quotations", "/quotations", [["QUO002", "Write and send quotations"], ["QUO003", "Accept a quotation and make the booking"]]],
   ["QUO004", "QUOTE", "Quotation setup", "/quotations/setup", [["QUO005", "Change quotation setup"]]],
   ["EVT001", "EVENT", "Conference & events", "/facilities", [["EVT002", "Create or change an event booking"], ["EVT003", "Record an event payment"], ["EVT004", "Cancel or delete an event booking"], ["EVT005", "Issue an event credit note"], ["EVT006", "Confirm an event without payment"], ["EVT007", "Add or change facilities"], ["EVT015", "Refund an event differently from the rule"]]],

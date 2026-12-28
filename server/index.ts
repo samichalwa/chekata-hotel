@@ -15,6 +15,7 @@ import { startIntegritySchedule } from "./integrity";
 import { startShopFileCleanup } from "./shop";
 import { startBookingHoldSchedule } from "./public-booking";
 import { startAutomationSchedule } from "./automations";
+import { startBookingSites } from "./booking-sites";
 import compression from "compression";
 import { oneAtATime, plainErrors, registerRecordNumbers } from "./safety";
 
@@ -163,6 +164,8 @@ app.use(oneAtATime());
   startShopFileCleanup(log);
   // Guest messages, stock reordering, planned maintenance and expiry reminders (each off until switched on).
   startAutomationSchedule(log);
+  // Dates taken on Booking.com, Airbnb and other sites.
+  startBookingSites(log);
 
   // ALWAYS serve the app on the port specified in the environment variable PORT
   // Other ports are firewalled. Default to 5000 if not specified.

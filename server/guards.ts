@@ -11,12 +11,21 @@ export function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Rooms taken on Booking.com, Airbnb and the like. Once the guest's details are added, the booking here holds the room instead. */
+export async function outsideTaken(checkIn: string, checkOut: string, exceptId = 0): Promise<{ roomId: number; room: string; site: string; start: string; end: string }[]> {
+  return await sql`SELECT o.room_id AS "roomId", r.name AS room, c.site, o.start_on AS start, o.end_on AS end FROM outside_dates o JOIN room_calendars c ON c.id = o.calendar_id JOIN rooms r ON r.id = o.room_id
+    WHERE o.ignored = 0 AND o.start_on < ${checkOut} AND o.end_on > ${checkIn} AND o.booking_id IS DISTINCT FROM ${exceptId}
+    AND NOT EXISTS (SELECT 1 FROM accommodation_bookings b WHERE b.id = o.booking_id AND b.status <> 'cancelled') ORDER BY o.start_on` as any[];
+}
+
 /** Why a room can't be booked for these nights, or null when it is free. */
 export async function roomClash(roomId: number, checkIn: string, checkOut: string, exceptId = 0): Promise<string | null> {
   if (!(checkOut > checkIn)) return "Check-out must be after check-in.";
   const [b] = await sql`SELECT b.guest_name, b.check_in, b.check_out, r.name AS room FROM accommodation_bookings b LEFT JOIN rooms r ON r.id = b.room_id
     WHERE b.room_id = ${roomId} AND b.id <> ${exceptId} AND b.status NOT IN ('cancelled', 'checked_out') AND b.check_in < ${checkOut} AND b.check_out > ${checkIn} ORDER BY b.check_in LIMIT 1` as any[];
-  return b ? `${b.room ?? "This room"} is already booked for ${b.guest_name}, ${b.check_in} to ${b.check_out}. Choose another room or other dates.` : null;
+  if (b) return `${b.room ?? "This room"} is already booked for ${b.guest_name}, ${b.check_in} to ${b.check_out}. Choose another room or other dates.`;
+  const [o] = (await outsideTaken(checkIn, checkOut, exceptId)).filter((x) => x.roomId === roomId);
+  return o ? `${o.room} is booked on ${o.site}, ${o.start} to ${o.end}. Choose another room or other dates.` : null;
 }
 
 const mins = (t: unknown): number | null => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t ?? "").trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -36,7 +45,7 @@ export async function facilityClash(b: { facilityId: number; eventDate: string; 
 // ---------- deleting ----------
 type Uses = { what: string; instead: string; checks: [table: string, where: string, label: string][] };
 const DELETES: Record<string, Uses> = {
-  room: { what: "This room", instead: "Set it to Maintenance instead.", checks: [["accommodation_bookings", "room_id = $1", "bookings"]] },
+  room: { what: "This room", instead: "Set it to Maintenance instead.", checks: [["accommodation_bookings", "room_id = $1", "bookings"], ["room_calendars", "room_id = $1", "a booking site connection"]] },
   facility: { what: "This facility", instead: "Keep it, so past bookings stay correct.", checks: [["facility_bookings", "facility_id = $1", "bookings"]] },
   "room booking": { what: "This booking", instead: "Cancel it instead.", checks: [["accommodation_bookings", "id = $1 AND (amount_paid > 0 OR pos_charges > 0 OR status IN ('checked_in', 'checked_out'))", "payments, charges or a stay"]] },
   "facility booking": { what: "This booking", instead: "Cancel it instead.", checks: [["facility_bookings", "id = $1 AND amount_paid > 0", "a payment"]] },

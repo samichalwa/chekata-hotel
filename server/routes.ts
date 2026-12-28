@@ -37,6 +37,7 @@ import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
 import { registerWasteRoutes } from "./waste";
+import { registerBookingSiteRoutes, registerSiteCalendar } from "./booking-sites";
 import { companyOf, companyRefusal, registerCompanyLink, registerCompanyRoutes } from "./companies";
 import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
 import { eventMoved, registerEventSheetRoutes } from "./event-sheets";
@@ -361,6 +362,7 @@ export async function registerRoutes(
   // reveal whether a given id exists. ----------
   registerQuotationLink(app);
   registerCompanyLink(app);
+  registerSiteCalendar(app);
   app.get("/api/public/documents/:id/pdf", async (req, res) => {
     try {
       const token = typeof req.query.token === "string" ? req.query.token : "";
@@ -3728,6 +3730,7 @@ export async function registerRoutes(
   registerEventSheetRoutes(app);
   registerCancellationRoutes(app);
   registerWasteRoutes(app);
+  registerBookingSiteRoutes(app);
   registerCompanyRoutes(app, { checkRecordPayment });
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);

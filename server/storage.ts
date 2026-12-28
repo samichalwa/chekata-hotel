@@ -1552,6 +1552,12 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS waste_records (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, store_id INTEGER NOT NULL, day TEXT NOT NULL, what TEXT NOT NULL, lines_json TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, value NUMERIC(14,2) NOT NULL,
     change_id INTEGER, done_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await ensureColumn("settings", "waste_account_id", "INTEGER");
+  await ensureColumn("settings", "site_check_minutes", "INTEGER");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_calendars (id SERIAL PRIMARY KEY, room_id INTEGER NOT NULL, site TEXT NOT NULL, url TEXT, token TEXT NOT NULL, last_ok BIGINT, last_try BIGINT, last_error TEXT, fails INTEGER NOT NULL DEFAULT 0,
+    served_json TEXT, read_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (room_id, site))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS outside_dates (id SERIAL PRIMARY KEY, calendar_id INTEGER NOT NULL, room_id INTEGER NOT NULL, start_on TEXT NOT NULL, end_on TEXT NOT NULL, booking_id INTEGER, told INTEGER NOT NULL DEFAULT 0,
+    clash_told INTEGER NOT NULL DEFAULT 0, ignored INTEGER NOT NULL DEFAULT 0, ignored_by TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_outside_dates_room ON outside_dates (room_id, end_on)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS companies (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT NOT NULL, phone TEXT, email TEXT, kra_pin TEXT, address TEXT,
     credit_limit NUMERIC(14,2) NOT NULL DEFAULT 0, days INTEGER NOT NULL, notes TEXT, active INTEGER NOT NULL DEFAULT 1, token TEXT NOT NULL, sent_month TEXT, sent_at BIGINT, sent_by TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_companies_name ON companies (lower(name))`);
@@ -2061,6 +2067,7 @@ CREATE TABLE IF NOT EXISTS notifications (
       },
       { key: "hall_layout", label: "Hall Layout", items: [["theatre", "Theatre (rows of chairs)"], ["classroom", "Classroom (tables and chairs)"], ["u_shape", "U-shape"], ["boardroom", "Boardroom"], ["banquet", "Banquet (round tables)"], ["cocktail", "Cocktail (standing)"]].map(([code, label]) => ({ code, label })) },
       { key: "event_equipment", label: "Event Equipment", items: [["projector", "Projector and screen"], ["microphone", "Microphone"], ["speakers", "Speakers"], ["flip_chart", "Flip chart and markers"], ["extension", "Extension cable"], ["podium", "Podium"], ["water", "Drinking water"], ["notepads", "Notepads and pens"]].map(([code, label]) => ({ code, label })) },
+      { key: "booking_site", label: "Booking Site", items: [["booking_com", "Booking.com"], ["airbnb", "Airbnb"]].map(([code, label]) => ({ code, label })) },
       { key: "waste_reason", label: "Waste Reason", items: [["spoiled", "Spoiled or expired"], ["spilled", "Spilled"], ["broken", "Broken"], ["burnt", "Burnt or overcooked"], ["wrong", "Wrong order"], ["returned", "Returned by guest"], ["other", "Other"]].map(([code, label]) => ({ code, label })) },
       { key: "event_team", label: "Event Team", items: [["everyone", "Everyone"], ["kitchen", "Kitchen"], ["waiters", "Waiters"], ["housekeeping", "Housekeeping"], ["front_office", "Front office"], ["maintenance", "Maintenance"]].map(([code, label]) => ({ code, label })) },
     ];

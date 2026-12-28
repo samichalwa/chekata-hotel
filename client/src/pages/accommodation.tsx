@@ -1,6 +1,7 @@
 import { CalendarX2 } from "lucide-react";
 
 import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
+import { OutsideDatesCard } from "@/components/outside-dates";
 import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
 import { RoomPricesCard, StayPrice, useRoomPrices } from "@/components/room-prices";
@@ -751,6 +752,7 @@ export default function Accommodation() {
           <WaitingChanges type="room_without_payment" className="mb-4" />
           <WaitingChanges type="checkin_without_id" className="mb-4" />
           <WaitingChanges type="checkout_with_balance" className="mb-4" />
+          <OutsideDatesCard className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>

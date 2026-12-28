@@ -4,7 +4,7 @@ import { ChartNoAxesCombined, Contact,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-  HandCoins, Scale, UsersRound, Trash2 } from "lucide-react";
+  HandCoins, Scale, UsersRound, Trash2, RefreshCw } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Accommodation", title: "Rooms & rates", url: "/accommodation/rooms", icon: DoorOpen },
     { sub: "Accommodation", title: "Group bookings", url: "/groups", icon: UsersRound },
     { sub: "Accommodation", title: "Guests", url: "/guests", icon: Contact },
+    { sub: "Accommodation", title: "Booking sites", url: "/booking-sites", icon: RefreshCw },
     { sub: "Accommodation", title: "Company accounts", url: "/companies", icon: Building2 },
     { sub: "Accommodation", title: "Cancellation rules", url: "/cancellation-rules", icon: CalendarX2 },
     { sub: "Quotations", title: "Quotations", url: "/quotations", icon: FileText },
