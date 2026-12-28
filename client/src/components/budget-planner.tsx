@@ -266,6 +266,8 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
   const { data, isLoading, error } = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${from}&to=${to}`], enabled: !!from && !!to, refetchOnMount: "always" });
   // The financial year, January to December, holding the last month chosen.
   const yearOf = (m: string) => `${m.slice(0, 4)}-01`, y0 = to ? yearOf(to) : "", y1 = y0 && addMonths(y0, 11);
+  // The first month of the calendar quarter. Like the year, it runs up to this month, so only budget already due is compared.
+  const quarterOf = (m: string) => addMonths(m, -((Number(m.slice(5)) - 1) % 3));
   const ytd = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${to}`], enabled: !!data && !!to, refetchOnMount: "always" }).data, whole = useQuery<BudgetActuals>({ queryKey: [`/api/budget-actuals?from=${y0}&to=${y1}`], enabled: !!data && !!to, refetchOnMount: "always" }).data;
   const sum = (g: string, k: "budget" | "actual", d = data) => d?.rows.filter((r) => r.group === g).reduce((s, r) => s + r[k], 0) ?? 0;
   const loose = (t: string, d = data) => d?.unlinked.filter((u) => u.type === t).reduce((s, u) => s + u.amount, 0) ?? 0;
@@ -280,6 +282,7 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
         <DatePair type="month" from={from} to={to} onFrom={setFrom} onTo={setTo} ids={["input-actual-from", "input-actual-to"]} />
         <div className="order-2 flex flex-wrap gap-2 sm:order-none">
           <Button variant="ghost" size="sm" onClick={() => { setFrom(month); setTo(month); }} data-testid="button-actual-month">This month</Button>
+          <Button variant="ghost" size="sm" onClick={() => { setFrom(quarterOf(month)); setTo(month); }} data-testid="button-actual-quarter">This quarter</Button>
           <Button variant="ghost" size="sm" onClick={() => { setFrom(yearOf(month)); setTo(month); }} data-testid="button-actual-year">Year to date</Button>
         </div>
         <Button className="order-3 sm:ml-auto" variant="outline" size="sm" onClick={() => setLinking(true)} data-testid="button-account-links"><Link2 className="mr-1 h-4 w-4" />Account links</Button>
