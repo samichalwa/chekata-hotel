@@ -354,7 +354,8 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
                   const paymentDetail = Number(amountPaidWatch) > 0 && (paymentMethodWatch || paymentReferenceWatch)
                     ? ` Payment: ${[paymentMethodWatch, paymentReferenceWatch].filter(Boolean).join(" / ")}.`
                     : "";
-                  let message = `Hi ${firstName(clientName)}, this confirms your booking for ${facility?.name || "the facility"} at The Chekata. Total: ${formatKES(total)}${status === "completed" ? " — Paid in full." : " — Balance may be due."}${paymentDetail} We look forward to hosting you.`;
+                  const left = Math.max(0, total - Number(amountPaidWatch || 0) - (booking?.creditedAmount ?? 0));
+                  let message = `Hi ${firstName(clientName)}, ${status === "completed" ? `thank you for holding your event in ${facility?.name || "our hall"} at The Chekata` : `this confirms your booking for ${facility?.name || "the facility"} at The Chekata`}. Total: ${formatKES(total)}. ${left > 0.5 ? `Balance: ${formatKES(left)}.` : "Paid in full."}${paymentDetail}${status === "completed" ? "" : " We look forward to hosting you."}`;
                   if (booking) {
                     const pdfUrl = await fetchLatestDocumentPdfUrl("facility", booking.id);
                     if (pdfUrl) message += `\n\nView/download your invoice/receipt: ${pdfUrl}`;

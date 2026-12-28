@@ -54,6 +54,11 @@ export const accommodationBookings = pgTable("accommodation_bookings", {
   idOverriddenBy: text("id_overridden_by"),
   idOverriddenAt: bigint("id_overridden_at", { mode: "number" }),
   idOverrideReason: text("id_override_reason"),
+  // ---- Check-out with money owed ----
+  // A guest is checked out once the bill is settled. The only exception is the Check out with balance action (ACC013), which waits for approval and fills these.
+  outOverriddenBy: text("out_overridden_by"),
+  outOverriddenAt: bigint("out_overridden_at", { mode: "number" }),
+  outOverrideReason: text("out_override_reason"),
   // ---- Public online booking (#/book) ----
   bookingRef: text("booking_ref"), // e.g. RMS-ABC123 — set for online bookings
   source: text("source"), // "online" for bookings made on the public page; null = staff
@@ -831,7 +836,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
 ];
 
 // Document types the Approval Matrix can route. Grows in later phases
-export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition", "payroll", "salary_advance", "stock_adjustment", "price_change", "supplier_payment_details", "room_without_payment", "event_without_payment", "checkin_without_id"] as const;
+export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition", "payroll", "salary_advance", "stock_adjustment", "price_change", "supplier_payment_details", "room_without_payment", "event_without_payment", "checkin_without_id", "checkout_with_balance"] as const;
 export type ApprovalDocumentType = typeof APPROVAL_DOCUMENT_TYPES[number];
 export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   payment_voucher: "Payment Voucher",
@@ -849,6 +854,7 @@ export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string>
   room_without_payment: "Room Without Payment",
   event_without_payment: "Event Without Payment",
   checkin_without_id: "Check In Without ID",
+  checkout_with_balance: "Check Out With Balance",
 };
 /** These carry no amount, so any active rule for them applies. */
 export const APPROVAL_NO_AMOUNT_TYPES: string[] = ["supplier_payment_details", "checkin_without_id"];

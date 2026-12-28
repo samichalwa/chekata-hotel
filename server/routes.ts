@@ -53,7 +53,7 @@ import { paymentReferenceGuard, normalizeRef, isRealRef, inFlight, duplicateRefM
 import { signInLimits, takeAttempt, clearAttempts, tooMany } from "./login-limit";
 import { registerPublicBookingRoutes, registerOnlineBookingStaffRoutes, hasPendingBillPayment } from "./public-booking";
 import type { Express, Request, Response } from "express";
-import { bookingException, type ExceptionType } from "./booking-exceptions";
+import { bookingException, due, owes, type ExceptionType } from "./booking-exceptions";
 import { deniedMessage } from "@shared/access-map";
 import { z } from "zod";
 import { createServer } from 'node:http';
@@ -602,7 +602,9 @@ export async function registerRoutes(
 
   // ---------- Accommodation Bookings ----------
   // The records of the two exceptions (no payment, no ID) are written only by their own actions, never by a plain save.
-  const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true });
+  const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true, outOverriddenBy: true, outOverriddenAt: true, outOverrideReason: true });
+  const owedRefusal = (user: any, b: { totalAmount: number; amountPaid?: number | null; creditedAmount?: number | null }) => !owes(b) ? null
+    : `${kesText(due(b))} is still owed on this booking. Record the payment, then check out.${may(user, "ACC013") ? " If the guest will pay later, use Check out with balance and give the reason. It is sent for approval." : ""}`;
   const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in" | "completed", code = "ACC008") =>
     (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
       : `No payment is recorded on this booking. Record a payment first, then ${{ confirmed: "confirm it", checked_in: "check in", completed: "mark it completed" }[to]}.${may(user, code) ? ` If the ${code === "ACC008" ? "guest" : "client"} will pay later, use Confirm without payment and give the reason. It is sent for approval.` : ""}`;
@@ -625,6 +627,10 @@ export async function registerRoutes(
       const data = bookingInput.parse(req.body);
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
+      }
+      if (data.status === "checked_out") {
+        const no = owedRefusal((req as any).user, data as any);
+        if (no) return res.status(409).json({ error: no });
       }
       if (data.status !== "cancelled" && data.status !== "checked_out" && data.checkIn <= hotelToday() && data.checkOut > hotelToday()) {
         const notReady = await roomNotReady(data.roomId);
@@ -690,6 +696,11 @@ export async function registerRoutes(
       if (data.status === "checked_in" && before.status !== "checked_in" && !before.idOverriddenBy && (await storage.listGuestIdentityDocuments(id)).length === 0) {
         return res.status(409).json({ error: `No guest ID is saved on this booking. Add it under Guest ID documents, then check in.${may((req as any).user, "ACC009") ? " If the guest has no ID, use Check in without ID and give the reason. It is sent for approval." : ""}` });
       }
+      // Check-out needs the bill settled, bar and restaurant charges to the room included. A payment in this same save counts.
+      if (data.status === "checked_out" && before.status !== "checked_out") {
+        const no = owedRefusal((req as any).user, { ...before, ...data } as any);
+        if (no) return res.status(409).json({ error: no });
+      }
       // A room waiting for housekeeping can't take a guest until it is marked Ready (undoing a check-out is fine).
       if (data.status === "checked_in" && before.status !== "checked_in" && before.status !== "checked_out") {
         const notReady = await roomNotReady(data.roomId ?? before.roomId);
@@ -751,6 +762,7 @@ export async function registerRoutes(
   // Exceptions: no payment yet, or no guest ID. Both need their own permission to ask, and wait for approval.
   app.post("/api/accommodation-bookings/:id/confirm-override", requireModule("accommodation"), askException("room_without_payment"));
   app.post("/api/accommodation-bookings/:id/checkin-override", requireModule("accommodation"), askException("checkin_without_id"));
+  app.post("/api/accommodation-bookings/:id/checkout-override", requireModule("accommodation"), askException("checkout_with_balance"));
   app.post("/api/accommodation-bookings/:id/credit-note", requireModule("accommodation"), async (req, res) => {
     try {
       const id = Number(req.params.id);

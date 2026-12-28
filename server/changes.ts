@@ -14,7 +14,7 @@ import { EXCEPTION_TARGET, applyException, closeSettledExceptions, type Exceptio
 export type ChangeType = "stock_adjustment" | "price_change" | "supplier_payment_details" | "salary_advance" | ExceptionType;
 type MatrixType = ChangeType | "payroll";
 export type ChangeLine = { label: string; from?: string; to: string };
-const MODULE: Record<ChangeType, Parameters<typeof officeAlert>[0]> = { stock_adjustment: "inventory", price_change: "settings", supplier_payment_details: "finance-daily", salary_advance: "payroll", room_without_payment: "accommodation", event_without_payment: "facilities", checkin_without_id: "accommodation" };
+const MODULE: Record<ChangeType, Parameters<typeof officeAlert>[0]> = { stock_adjustment: "inventory", price_change: "settings", supplier_payment_details: "finance-daily", salary_advance: "payroll", room_without_payment: "accommodation", event_without_payment: "facilities", checkin_without_id: "accommodation", checkout_with_balance: "accommodation" };
 const isException = (type: string): type is ExceptionType => type in EXCEPTION_TARGET;
 /** These carry no amount, so any active rule for them applies. */
 const NO_AMOUNT = new Set<string>(APPROVAL_NO_AMOUNT_TYPES);
@@ -134,11 +134,11 @@ const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> =
     await sql`INSERT INTO salary_advances (number, staff_id, amount, months, first_month, reason, status, change_id, created_by, created_at, approved_by, approved_at)
       VALUES (${c.number}, ${p.staffId}, ${p.amount}, ${p.months}, ${p.firstMonth}, ${p.reason}, 'approved', ${c.id}, ${c.requested_by}, ${Number(c.created_at)}, ${by}, ${Date.now()})`;
   },
-  room_without_payment: applyException, event_without_payment: applyException, checkin_without_id: applyException,
+  room_without_payment: applyException, event_without_payment: applyException, checkin_without_id: applyException, checkout_with_balance: applyException,
 };
 const WAITING = ["pending_review", "pending_approval"];
 const DONE: Record<ChangeType, string> = { stock_adjustment: "Stock and Finance are updated.", price_change: "The new price is now in use.", supplier_payment_details: "The new bank details are now in use.", salary_advance: "It can now be paid.",
-  room_without_payment: "The booking is confirmed.", event_without_payment: "The booking is confirmed.", checkin_without_id: "The guest is checked in." };
+  room_without_payment: "The booking is confirmed.", event_without_payment: "The booking is confirmed.", checkin_without_id: "The guest is checked in.", checkout_with_balance: "The guest is checked out. The balance stays on the list of money owed." };
 const seesBank = (req: Request) => mayRead(req, "finance-daily", "/api/finance/supplier-bills");
 
 async function view(req: Request, c: any) {

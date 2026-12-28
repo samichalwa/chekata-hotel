@@ -383,7 +383,10 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
                   const paymentDetail = Number(amountPaidWatch) > 0 && (paymentMethodWatch || paymentReferenceWatch)
                     ? ` Payment: ${[paymentMethodWatch, paymentReferenceWatch].filter(Boolean).join(" / ")}.`
                     : "";
-                  let message = `Hi ${firstName(guestName)}, this confirms your stay at The Chekata in ${selectedRoom?.name || "your room"}${nights ? ` for ${nights} night${nights === 1 ? "" : "s"}` : ""}. Total: ${formatKES(total)}${status === "checked_out" ? " — Paid in full." : " — Balance may be due."}${paymentDetail} We look forward to hosting you.`;
+                  // The room charge on this form, plus anything charged to the room, less what is paid or credited.
+                  const bill = total + (booking?.posCharges ?? 0), left = Math.max(0, bill - Number(amountPaidWatch || 0) - (booking?.creditedAmount ?? 0));
+                  const place = selectedRoom?.name || "your room", stay = nights ? ` for ${nights} night${nights === 1 ? "" : "s"}` : "";
+                  let message = `Hi ${firstName(guestName)}, ${status === "checked_out" ? `thank you for staying at The Chekata in ${place}${stay}` : `this confirms your stay at The Chekata in ${place}${stay}`}. Total: ${formatKES(bill)}. ${left > 0.5 ? `Balance: ${formatKES(left)}.` : "Paid in full."}${paymentDetail}${status === "checked_out" ? "" : " We look forward to hosting you."}`;
                   // Existing booking: a document may already exist (created on save) — embed its PDF link.
                   // New/unsaved booking has no document yet, so we skip the fetch and send text only.
                   if (booking) {
@@ -596,7 +599,7 @@ export default function Accommodation() {
       queryClient.invalidateQueries({ queryKey: ["/api/accommodation-bookings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/rooms"] });
     },
-    onError: (err: Error, v) => toast({ title: v.status === "checked_in" ? "Could not check in" : "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
+    onError: (err: Error, v) => toast({ title: v.status === "checked_in" ? "Could not check in" : v.status === "checked_out" ? "Could not check out" : "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
   const [cleaning, setCleaning] = useState<Room | null>(null);
@@ -604,7 +607,8 @@ export default function Accommodation() {
   const occupied = rooms.filter((r) => r.status === "occupied").length;
   const activeBookings = bookings.filter((b) => b.status === "confirmed" || b.status === "checked_in" || b.status === "pending_payment");
   const pendingOnline = usePendingOnlinePayments();
-  const payWaiting = useWaitingExceptions("room_without_payment"), idWaiting = useWaitingExceptions("checkin_without_id");
+  const payWaiting = useWaitingExceptions("room_without_payment"), idWaiting = useWaitingExceptions("checkin_without_id"), outWaiting = useWaitingExceptions("checkout_with_balance");
+  const owed = (b: AccommodationBooking) => Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0));
   const outstanding = bookings.reduce((s, b) => s + Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)), 0);
   const totalRevenue = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + b.totalAmount - (b.creditedAmount ?? 0), 0);
 
@@ -647,7 +651,19 @@ export default function Accommodation() {
       }
     />
   )}
-  {b.status === "checked_in" && (
+  {b.status === "checked_in" && owed(b) > 0.5 && !outWaiting.has(b.id) && (
+    <ConfirmOverrideDialog
+      endpoint={`/api/accommodation-bookings/${b.id}/checkout-override`}
+      recipientName={b.guestName}
+      kind="balance" due={owed(b)}
+      trigger={
+        <Button size="icon" variant="ghost" title="Check out" data-testid={`button-checkout-${b.id}`}>
+          <LogOut className="h-4 w-4" />
+        </Button>
+      }
+    />
+  )}
+  {b.status === "checked_in" && owed(b) <= 0.5 && (
     <Button size="icon" variant="ghost" title="Check out" onClick={() => setBookingStatus.mutate({ id: b.id, status: "checked_out", roomId: b.roomId })} data-testid={`button-checkout-${b.id}`}>
       <LogOut className="h-4 w-4" />
     </Button>
@@ -713,6 +729,7 @@ export default function Accommodation() {
         <TabsContent value="bookings" className="mt-4">
           <WaitingChanges type="room_without_payment" className="mb-4" />
           <WaitingChanges type="checkin_without_id" className="mb-4" />
+          <WaitingChanges type="checkout_with_balance" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
               <h2 className="text-lg font-semibold">Bookings</h2>
@@ -740,7 +757,7 @@ export default function Accommodation() {
                           <p className="truncate font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="ml-1 text-xs font-normal text-muted-foreground">({b.numberOfGuests} guests)</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</p>
                           <p className="text-xs text-muted-foreground">{room?.name ?? "—"} · {formatDate(b.checkIn)} → {formatDate(b.checkOut)}</p>
                         </div>
-                        <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id)} /></div>
+                        <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></div>
                       </div>
                       <div className="mt-2 flex items-baseline justify-between gap-3 text-sm">
                         <span className="text-muted-foreground">Total <span className="font-medium text-foreground tabular-nums">{formatKES(b.totalAmount)}</span>{(b.posCharges ?? 0) > 0 && <span className="block text-xs" data-testid={`text-pos-charges-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</span>
@@ -779,7 +796,7 @@ export default function Accommodation() {
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkOut)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}{(b.posCharges ?? 0) > 0 && <span className="block text-xs text-muted-foreground" data-testid={`text-pos-charges-row-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</TableCell>
                           <TableCell className="text-right tabular-nums">{balance > 0 ? formatKES(balance) : "Paid"}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id)} /></TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             {renderActions(b, "end")}
                           </TableCell>

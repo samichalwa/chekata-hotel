@@ -31,7 +31,7 @@ const WRITES: Record<string, string | Case[]> = {
   "POST accommodation/uploads": "ACC002", "POST accommodation-bookings": "ACC002", "POST accommodation-bookings/:bookingId/identity-documents": "ACC002",
   "PATCH accommodation-bookings/:id": by("status", "ACC002", { checked_in: "ACC004", checked_out: "ACC005", cancelled: "ACC006" }),
   "DELETE accommodation-bookings/:id": "ACC006", "POST accommodation-bookings/:id/record-payment": "ACC003", "POST accommodation-bookings/:id/credit-note": "ACC007",
-  "POST accommodation-bookings/:id/confirm-override": "ACC008", "POST accommodation-bookings/:id/checkin-override": "ACC009",
+  "POST accommodation-bookings/:id/confirm-override": "ACC008", "POST accommodation-bookings/:id/checkin-override": "ACC009", "POST accommodation-bookings/:id/checkout-override": "ACC013",
   "POST rooms": "ACC011", "PATCH rooms/:id": [{ when: { only: "status" }, codes: "ACC002|ACC011" }, { codes: "ACC011" }], "DELETE rooms/:id": "ACC012",
   // Conference, events and movie room
   "POST facilities": "EVT007", "PATCH facilities/:id": "EVT007", "DELETE facilities/:id": "EVT007",

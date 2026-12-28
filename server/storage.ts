@@ -1773,6 +1773,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   await ensureColumn("accommodation_bookings", "overridden_at", "BIGINT");
   await ensureColumn("accommodation_bookings", "override_reason", "TEXT");
   await ensureColumn("accommodation_bookings", "id_overridden_by", "TEXT");
+  await ensureColumn("accommodation_bookings", "out_overridden_by", "TEXT");
+  await ensureColumn("accommodation_bookings", "out_overridden_at", "BIGINT");
+  await ensureColumn("accommodation_bookings", "out_override_reason", "TEXT");
   await ensureColumn("accommodation_bookings", "id_overridden_at", "BIGINT");
   await ensureColumn("accommodation_bookings", "id_override_reason", "TEXT");
   await ensureColumn("facility_bookings", "overridden_by", "TEXT");

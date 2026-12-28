@@ -1,6 +1,7 @@
-// "Confirm without payment" and "Check in without ID", used on room and event booking rows. The reason goes to the
+// "Confirm without payment", "Check in without ID" and "Check out with balance", used on room and event booking rows. The reason goes to the
 // approver named in the Approval Matrix, and the booking stays as it is until they decide. Only people with the
 // permission can ask; anyone else sees the server's refusal.
+import { formatKES } from "@/lib/format";
 import { Req } from "@/components/required";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -31,7 +32,11 @@ interface ConfirmOverrideDialogProps {
   endpoint: string;
   recipientName: string;
   trigger: React.ReactNode;
-  kind?: "payment" | "id";
+  kind?: "payment" | "id" | "balance";
+  /** What is still owed, for a check-out. */
+  due?: number;
+  /** Shown beside Cancel, for example a Record payment button. */
+  other?: React.ReactNode;
 }
 
 /** What is waiting on these bookings, by booking id. */
@@ -41,11 +46,11 @@ export function useWaitingExceptions(type: string) {
 }
 export function WaitingBadge({ change }: { change?: Change }) {
   if (!change) return null;
-  return <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400" title={change.title} data-testid={`waiting-booking-${change.target.replace(":", "-")}`}>{change.type === "checkin_without_id" ? "No ID" : "No payment"}: {CHANGE_STATUS[change.status].toLowerCase()}</span>;
+  return <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400" title={change.title} data-testid={`waiting-booking-${change.target.replace(":", "-")}`}>{change.type === "checkin_without_id" ? "No ID" : change.type === "checkout_with_balance" ? "Check-out" : "No payment"}: {CHANGE_STATUS[change.status].toLowerCase()}</span>;
 }
 
-export function ConfirmOverrideDialog({ endpoint, recipientName, trigger, kind = "payment" }: ConfirmOverrideDialogProps) {
-  const noId = kind === "id";
+export function ConfirmOverrideDialog({ endpoint, recipientName, trigger, kind = "payment", due = 0, other }: ConfirmOverrideDialogProps) {
+  const noId = kind === "id", out = kind === "balance";
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const { toast } = useToast();
@@ -58,7 +63,7 @@ export function ConfirmOverrideDialog({ endpoint, recipientName, trigger, kind =
     onSuccess: (c: { number: string }) => {
       void refreshChanges();
       queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
-      toast({ title: `Sent for approval: ${c.number}`, description: noId ? "The guest is checked in once it is approved. You will be told." : "The booking is confirmed once it is approved. You will be told." });
+      toast({ title: `Sent for approval: ${c.number}`, description: out ? "The guest is checked out once it is approved. You will be told." : noId ? "The guest is checked in once it is approved. You will be told." : "The booking is confirmed once it is approved. You will be told." });
       setOpen(false);
       setReason("");
     },
@@ -70,9 +75,9 @@ export function ConfirmOverrideDialog({ endpoint, recipientName, trigger, kind =
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{noId ? "Check in without ID" : "Confirm without payment"}</DialogTitle>
+          <DialogTitle>{out ? "Check out with balance" : noId ? "Check in without ID" : "Confirm without payment"}</DialogTitle>
           <DialogDescription>
-            {noId ? `Asks for approval to check in ${recipientName} with no guest ID saved. ` : `Asks for approval to confirm ${recipientName}'s booking with no payment recorded. `}The booking stays as it is until then.
+            {out ? `${recipientName} still owes ${formatKES(due)}. Record the payment, then check out. If it will be paid later, give the reason and send it for approval. ` : noId ? `Asks for approval to check in ${recipientName} with no guest ID saved. ` : `Asks for approval to confirm ${recipientName}'s booking with no payment recorded. `}The booking stays as it is until then.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -82,11 +87,12 @@ export function ConfirmOverrideDialog({ endpoint, recipientName, trigger, kind =
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             maxLength={300}
-            placeholder={noId ? "e.g. Lost ID, police abstract seen" : "e.g. Company pays by invoice at the end of the month"}
+            placeholder={out ? "e.g. Company pays by invoice at the end of the month" : noId ? "e.g. Lost ID, police abstract seen" : "e.g. Company pays by invoice at the end of the month"}
             data-testid="input-override-reason"
           />
         </div>
         <DialogFooter>
+          {other}
           <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
           <Button
             onClick={() => mutation.mutate()}
