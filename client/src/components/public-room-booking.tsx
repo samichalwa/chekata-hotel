@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatKES } from "@/lib/format";
 import { type Info, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done } from "@/components/public-booking-parts";
 
-interface RoomOption { key: string; type: string; label: string; rate: number; total: number; available: number; stayTotal: number; payNow: number }
+interface RoomOption { key: string; type: string; label: string; priceText: string; total: number; available: number; stayTotal: number; payNow: number }
 interface Availability { checkIn: string; checkOut: string; nights: number; options: RoomOption[] }
 
 const plusDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -65,7 +65,7 @@ export function RoomTab({ info }: { info: Info }) {
         <Card className="p-4 space-y-1">
           <p className="font-semibold">{pick.label} room</p>
           <p className="text-sm text-muted-foreground tabular-nums">{niceDate(a.checkIn)} → {niceDate(a.checkOut)} · {a.nights} night{a.nights > 1 ? "s" : ""} · {guests} guest{guests === "2" ? "s" : ""}</p>
-          <p className="text-sm tabular-nums">{formatKES(pick.rate)} × {a.nights} = <span className="font-semibold">{formatKES(pick.stayTotal)}</span></p>
+          <p className="text-sm tabular-nums">{pick.priceText}. Total <span className="font-semibold">{formatKES(pick.stayTotal)}</span></p>
           {balance > 0 && <p className="text-sm text-muted-foreground tabular-nums">Pay {formatKES(pick.payNow)} now ({info.roomPayPercent}%) · balance {formatKES(balance)} at check-in</p>}
         </Card>
         <Card className="p-4 space-y-4">
@@ -115,7 +115,7 @@ export function RoomTab({ info }: { info: Info }) {
                   <BedDouble className="mt-0.5 h-5 w-5 text-primary" />
                   <div className="space-y-0.5">
                     <p className="font-semibold">{o.label} room</p>
-                    <p className="text-sm text-muted-foreground tabular-nums">{formatKES(o.rate)} / night · {formatKES(o.stayTotal)} total</p>
+                    <p className="text-sm text-muted-foreground tabular-nums">{o.priceText}. Total {formatKES(o.stayTotal)}</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-3 sm:justify-end">

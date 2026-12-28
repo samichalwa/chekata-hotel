@@ -32,6 +32,7 @@ import { registerHousekeepingRoutes } from "./housekeeping";
 import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange } from "./cleaning";
 import { registerBankMatchingRoutes } from "./bank-matching";
 import { registerCashShiftRoutes } from "./cash-shifts";
+import { quoteStay, registerRoomPriceRoutes, stayLines } from "./room-prices";
 import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
@@ -607,7 +608,7 @@ export async function registerRoutes(
 
   // ---------- Accommodation Bookings ----------
   // The records of the two exceptions (no payment, no ID) are written only by their own actions, never by a plain save.
-  const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true, outOverriddenBy: true, outOverriddenAt: true, outOverrideReason: true });
+  const bookingInput = insertAccommodationBookingSchema.omit({ nightly: true, overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true, outOverriddenBy: true, outOverriddenAt: true, outOverrideReason: true });
   const owedRefusal = (user: any, b: { totalAmount: number; amountPaid?: number | null; creditedAmount?: number | null }) => !owes(b) ? null
     : `${kesText(due(b))} is still owed on this booking. Record the payment, then check out.${may(user, "ACC013") ? " If the guest will pay later, use Check out with balance and give the reason. It is sent for approval." : ""}`;
   const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in" | "completed", code = "ACC008") =>
@@ -629,7 +630,9 @@ export async function registerRoutes(
   });
   app.post("/api/accommodation-bookings", requireModule("accommodation"), async (req, res) => {
     try {
-      const data = bookingInput.parse(req.body);
+      const data: z.infer<typeof bookingInput> & { nightly?: string | null } = bookingInput.parse(req.body);
+      // The set prices, night by night, worked out here and not taken from the screen. Otherwise staff typed a price for every night.
+      if (req.body?.setPrices === true) { const q = await quoteStay(data.roomId, data.checkIn, data.checkOut); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -653,7 +656,6 @@ export async function registerRoutes(
         return storage.createAccommodationBooking(data);
       });
       const room = await storage.getRoom(booking.roomId);
-      const nights = nightsBetween(booking.checkIn, booking.checkOut);
       const doc = await issueDocument(storage, {
         docType: "invoice",
         category: "accommodation",
@@ -661,11 +663,7 @@ export async function registerRoutes(
         recipientName: booking.guestName,
         recipientEmail: booking.guestEmail,
         issueDate: formatDate(),
-        lineItems: [{
-          label: `${room?.name ?? "Room"} \u2014 ${nights} night(s)`,
-          detail: `${booking.checkIn} to ${booking.checkOut} @ KES ${booking.rate.toLocaleString("en-KE")}/night`,
-          amount: booking.totalAmount,
-        }],
+        lineItems: stayLines(room?.name ?? "Room", booking),
         totalAmount: booking.totalAmount,
         amountPaid: booking.amountPaid,
         balance: booking.totalAmount - booking.amountPaid,
@@ -681,7 +679,9 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getAccommodationBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      const data = bookingInput.partial().parse(req.body);
+      const data: Partial<z.infer<typeof bookingInput>> & { nightly?: string | null } = bookingInput.partial().parse(req.body);
+      if (req.body?.setPrices === true) { const q = await quoteStay(data.roomId ?? before.roomId, data.checkIn ?? before.checkIn, data.checkOut ?? before.checkOut, before); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
+      else if (data.totalAmount !== undefined) data.nightly = null; // staff typed the price
       if (data.numberOfGuests !== undefined && data.numberOfGuests > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -3690,6 +3690,7 @@ export async function registerRoutes(
   registerHousekeepingRoutes(app);
   registerCleaningRoutes(app);
   registerCashShiftRoutes(app);
+  registerRoomPriceRoutes(app);
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });

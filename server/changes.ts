@@ -9,6 +9,7 @@ import { notifyUserByFullName, notifyUserIds, officeAlert } from "./director";
 import { sendTransactionalEmail } from "./email";
 import { mayRead } from "./item-card";
 import { decidersOf } from "./approvals";
+import { applyRoomPrice } from "./room-prices";
 import { EXCEPTION_TARGET, applyException, closeSettledExceptions, type ExceptionType } from "./booking-exceptions";
 
 export type ChangeType = "stock_adjustment" | "price_change" | "supplier_payment_details" | "salary_advance" | ExceptionType;
@@ -112,7 +113,8 @@ const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> =
   stock_adjustment: async (c, p) => {
     await storage.createStockAdjustment({ ...p, createdBy: c.requested_by, notes: [p.notes, c.number].filter(Boolean).join(", ") });
   },
-  price_change: async (_c, p) => {
+  price_change: async (c, p) => {
+    if (p.kind === "room_price") return applyRoomPrice(c, p);
     const d = PRICES[p.kind], cols = d.cols.filter(([k]) => k in p.to);
     await sql.begin(async (tx: any) => {
       const [cur] = await tx`SELECT * FROM ${tx(d.table)} WHERE id = ${p.id} FOR UPDATE`;

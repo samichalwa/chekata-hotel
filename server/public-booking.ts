@@ -1,6 +1,8 @@
 // Public online booking (no login): guests view scheduled shows, pick movie seats or request a
 // restaurant/bar table, pay by M-Pesa and paste the confirmation SMS. Nothing is held until a
 // readable, unused, sufficient M-Pesa message is submitted; the office then verifies or rejects.
+import { roomPrices, stayLines } from "./room-prices";
+import { nightsText, priceStay, stayTotal, type Night } from "@shared/room-prices";
 import { may } from "./access-store";
 import { deniedReply } from "@shared/access-map";
 import { confirmShopPayment, rejectShopPayment } from "./shop";
@@ -164,18 +166,19 @@ async function freeRooms(checkIn: string, checkOut: string): Promise<Room[]> {
   return rooms.filter((r) => r.status !== "maintenance" && !(r.status === "to_clean" && checkIn <= today) && !bookings.some((b) => b.roomId === r.id && blocks(b) && overlaps(b, checkIn, checkOut)));
 }
 
-// Guests choose a room category (type + nightly rate); the office sees the exact room assigned.
+// Guests choose a room category (type + price of the stay); the office sees the exact room assigned.
 async function roomOptions(checkIn: string, checkOut: string) {
-  const [all, free] = await Promise.all([storage.listRooms(), freeRooms(checkIn, checkOut)]);
-  const groups = new Map<string, { key: string; type: string; label: string; rate: number; total: number; available: number }>();
+  const [all, free, prices] = await Promise.all([storage.listRooms(), freeRooms(checkIn, checkOut), roomPrices()]);
+  const groups = new Map<string, { key: string; type: string; label: string; stayTotal: number; priceText: string; nights: Night[]; total: number; available: number }>();
   for (const r of all.filter((x) => x.status !== "maintenance")) {
-    const key = `${r.type}|${r.rate}`;
-    const g = groups.get(key) ?? { key, type: r.type, label: typeLabel(r.type), rate: r.rate, total: 0, available: 0 };
+    // The key carries the price of the stay, so a price that changes while the guest is typing is noticed when they submit.
+    const nights = priceStay(r, prices, checkIn, checkOut), stay = stayTotal(nights), key = `${r.type}|${stay}`;
+    const g = groups.get(key) ?? { key, type: r.type, label: typeLabel(r.type), stayTotal: stay, priceText: nightsText(nights), nights, total: 0, available: 0 };
     g.total += 1;
     if (free.some((f) => f.id === r.id)) g.available += 1;
     groups.set(key, g);
   }
-  return Array.from(groups.values()).sort((a, b) => a.rate - b.rate || a.label.localeCompare(b.label));
+  return Array.from(groups.values()).sort((a, b) => a.stayTotal - b.stayTotal || a.label.localeCompare(b.label));
 }
 
 function validateStay(s: any, checkIn: string, checkOut: string): string | null {
@@ -424,7 +427,7 @@ export function registerPublicBookingRoutes(app: Express) {
       const bad = validateStay(s, checkIn, checkOut);
       if (bad) return res.status(400).json({ error: bad });
       const nights = nightsOf(checkIn, checkOut);
-      res.json({ checkIn, checkOut, nights, options: (await roomOptions(checkIn, checkOut)).map((o) => ({ ...o, stayTotal: o.rate * nights, payNow: payNow(s, o.rate * nights) })) });
+      res.json({ checkIn, checkOut, nights, options: (await roomOptions(checkIn, checkOut)).map(({ nights: _n, ...o }) => ({ ...o, payNow: payNow(s, o.stayTotal) })) });
     } catch { res.status(500).json({ error: "Room availability is unavailable right now." }); }
   });
 
@@ -447,12 +450,13 @@ export function registerPublicBookingRoutes(app: Express) {
       if (guests < 1 || guests > 2) return res.status(400).json({ error: "A room takes up to 2 guests. Book another room for more guests." });
       const bad = validateStay(s, checkIn, checkOut);
       if (bad) return res.status(400).json({ error: bad });
-      const [type, rateStr] = str(b.roomOption, 120).split("|");
-      const rate = Number(rateStr);
-      const pick = () => freeRooms(checkIn, checkOut).then((rs) => rs.filter((r) => r.type === type && r.rate === rate).sort((a, z) => a.name.localeCompare(z.name))[0]);
+      const type = str(b.roomOption, 120).split("|")[0], option = (await roomOptions(checkIn, checkOut)).find((o) => o.key === str(b.roomOption, 120));
+      if (!option) return res.status(409).json({ error: "The price or the rooms for those dates have changed. Please choose the room again." });
+      const prices = await roomPrices();
+      const pick = () => freeRooms(checkIn, checkOut).then((rs) => rs.filter((r) => r.type === type && stayTotal(priceStay(r, prices, checkIn, checkOut)) === option.stayTotal).sort((a, z) => a.name.localeCompare(z.name))[0]);
       if (!(await pick())) return res.status(409).json({ error: "That room type is no longer available for those dates. Please choose another." });
       const nights = nightsOf(checkIn, checkOut);
-      const total = rate * nights;
+      const total = option.stayTotal, rate = Math.round((total / nights) * 100) / 100;
       const due = payNow(s, total);
       const capped = await unpaidLimitError(s, guestPhone);
       if (capped) return res.status(409).json({ error: capped });
@@ -470,7 +474,7 @@ export function registerPublicBookingRoutes(app: Express) {
         const room = await pick(); // re-check right before writing
         if (!room) throw Object.assign(new Error("That room type is no longer available for those dates. Please choose another."), { status: 409 });
         await storage.createAccommodationBooking({
-          roomId: room.id, guestName, guestPhone, guestEmail, checkIn, checkOut, rate, totalAmount: total, amountPaid: 0,
+          roomId: room.id, guestName, guestPhone, guestEmail, checkIn, checkOut, rate, nightly: JSON.stringify(option.nights), totalAmount: total, amountPaid: 0,
           paymentMethod: "mpesa", paymentReference: null, status: "pending_payment", numberOfGuests: guests,
           notes: `Online booking ${ref} — M-Pesa ${check.code} (${kes(check.amount)}) awaiting office verification${notes ? ` | Guest note: ${notes}` : ""}`,
           bookingRef: ref, source: "online", createdAt: Date.now(),
@@ -680,7 +684,7 @@ async function restoreHold(p: OnlinePayment): Promise<string | null> {
     if (bk.status !== "cancelled") return null;
     const rooms = await storage.listRooms();
     const own = rooms.find((r) => r.id === bk.roomId);
-    const free = (await freeRooms(bk.checkIn, bk.checkOut)).filter((r) => r.id === bk.roomId || (own && r.type === own.type && r.rate === bk.rate))
+    const free = (await freeRooms(bk.checkIn, bk.checkOut)).filter((r) => r.id === bk.roomId || (own && r.type === own.type && r.rate === own.rate))
       .sort((a, z) => Number(z.id === bk.roomId) - Number(a.id === bk.roomId) || a.name.localeCompare(z.name));
     for (const r of free) {
       const back = await sql`UPDATE accommodation_bookings SET status = 'pending_payment', room_id = ${r.id} WHERE id = ${bk.id} AND status = 'cancelled'
@@ -872,10 +876,9 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
             notes: (bk.notes ?? "").replace("awaiting office verification", `verified by ${who}`),
           } as any);
           const room = await storage.getRoom(bk.roomId);
-          const nights = nightsOf(bk.checkIn, bk.checkOut);
           const doc = await issueDocument(storage, {
             docType: "invoice", category: "accommodation", sourceId: bk.id, recipientName: bk.guestName, recipientEmail: bk.guestEmail, issueDate: todayLabel(),
-            lineItems: [{ label: `${room?.name ?? "Room"} \u2014 ${nights} night(s)`, detail: `${bk.checkIn} to ${bk.checkOut} @ ${kes(bk.rate)}/night`, amount: bk.totalAmount }],
+            lineItems: stayLines(room?.name ?? "Room", bk),
             totalAmount: bk.totalAmount, amountPaid: paid, balance: bk.totalAmount - paid, paymentMethod: "mpesa", paymentReference: p.mpesaCode,
           });
           docResult = { status: doc.status, id: doc.id, publicToken: doc.publicToken, bookingId: updated?.id };

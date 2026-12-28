@@ -1267,6 +1267,9 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("settings", "public_room_check_in_time", "TEXT NOT NULL DEFAULT '14:00'");
   await ensureColumn("settings", "public_room_check_out_time", "TEXT NOT NULL DEFAULT '10:00'");
   await ensureColumn("accommodation_bookings", "booking_ref", "TEXT");
+  await ensureColumn("accommodation_bookings", "nightly", "TEXT");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_prices (id SERIAL PRIMARY KEY, name TEXT NOT NULL, room_type TEXT NOT NULL, kind TEXT NOT NULL, start_date TEXT, end_date TEXT, weekdays TEXT, min_nights INTEGER,
+    rate NUMERIC(14,2) NOT NULL, created_by TEXT, created_at BIGINT NOT NULL)`);
   await ensureColumn("accommodation_bookings", "source", "TEXT");
   await sql.unsafe(`
 CREATE TABLE IF NOT EXISTS table_reservations (

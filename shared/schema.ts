@@ -63,6 +63,7 @@ export const accommodationBookings = pgTable("accommodation_bookings", {
   bookingRef: text("booking_ref"), // e.g. RMS-ABC123 — set for online bookings
   source: text("source"), // "online" for bookings made on the public page; null = staff
   posCharges: real("pos_charges").notNull().default(0), // bar/restaurant orders posted to this room (included in totalAmount)
+  nightly: text("nightly"), // each night with its price, when the set prices were used (shared/room-prices.ts). Blank when staff typed the price
 });
 
 export const insertAccommodationBookingSchema = createInsertSchema(accommodationBookings).omit({ id: true, posCharges: true });

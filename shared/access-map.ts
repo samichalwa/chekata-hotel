@@ -32,6 +32,7 @@ const WRITES: Record<string, string | Case[]> = {
   "PATCH accommodation-bookings/:id": by("status", "ACC002", { checked_in: "ACC004", checked_out: "ACC005", cancelled: "ACC006" }),
   "DELETE accommodation-bookings/:id": "ACC006", "POST accommodation-bookings/:id/record-payment": "ACC003", "POST accommodation-bookings/:id/credit-note": "ACC007",
   "POST accommodation-bookings/:id/confirm-override": "ACC008", "POST accommodation-bookings/:id/checkin-override": "ACC009", "POST accommodation-bookings/:id/checkout-override": "ACC013",
+  "POST room-prices": "ACC011", "PATCH room-prices/:id": "ACC011", "DELETE room-prices/:id": "ACC011",
   "POST rooms": "ACC011", "PATCH rooms/:id": [{ when: { only: "status" }, codes: "ACC002|ACC011" }, { codes: "ACC011" }], "DELETE rooms/:id": "ACC012",
   // Conference, events and movie room
   "POST facilities": "EVT007", "PATCH facilities/:id": "EVT007", "DELETE facilities/:id": "EVT007",
@@ -141,7 +142,7 @@ const WRITES: Record<string, string | Case[]> = {
 
 /** Reading: "address": the screens that show it. */
 const READS: Record<string, string> = {
-  "accommodation-bookings": "ACC001|RPT002|RPT001",
+  "accommodation-bookings": "ACC001|RPT002|RPT001", "room-prices": "ACC001|ACC010",
   "accommodation-bookings/:bookingId/identity-documents": "ACC001",
   "admin/approval-matrix": "SYS011",
   "access/register": "SYS004|SYS006|SYS008|SYS010|DEF001|DEF003|DEF005",

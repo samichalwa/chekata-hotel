@@ -1,3 +1,5 @@
+import { RoomPricesCard, StayPrice, useRoomPrices } from "@/components/room-prices";
+import { priceStay, readNights } from "@shared/room-prices";
 import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
@@ -174,9 +176,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const form = useForm<z.input<typeof bookingFormSchema>, any, z.output<typeof bookingFormSchema>>({
-    resolver: zodResolver(bookingFormSchema),
-    defaultValues: booking
+  const start = (): z.input<typeof bookingFormSchema> => booking
       ? {
           roomId: booking.roomId, guestName: booking.guestName, guestPhone: booking.guestPhone ?? "",
           guestEmail: booking.guestEmail ?? "", numberOfGuests: booking.numberOfGuests ?? 1,
@@ -187,8 +187,8 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
       : {
           roomId: rooms[0]?.id ?? 0, guestName: "", guestPhone: "", guestEmail: "", numberOfGuests: 1, checkIn: "", checkOut: "",
           rate: rooms[0]?.rate ?? 0, amountPaid: 0, paymentMethod: "", paymentReference: "", status: "pending_payment", notes: "",
-        },
-  });
+        };
+  const form = useForm<z.input<typeof bookingFormSchema>, any, z.output<typeof bookingFormSchema>>({ resolver: zodResolver(bookingFormSchema), defaultValues: start() });
 
   const selectedRoomId = form.watch("roomId");
   const checkIn = form.watch("checkIn");
@@ -202,11 +202,15 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
   const amountPaidWatch = form.watch("amountPaid");
   const paymentMethodWatch = form.watch("paymentMethod");
   const paymentReferenceWatch = form.watch("paymentReference");
-  const selectedRoom = rooms.find((r) => r.id === selectedRoomId);
+  const selectedRoom = rooms.find((r) => r.id === Number(selectedRoomId));
+  // The set prices, night by night, unless staff type a price. A booking made before that keeps its typed price.
+  const prices = useRoomPrices(), [typed, setTyped] = useState(!!booking && !booking.nightly);
+  const sameType = !!booking && rooms.find((r) => r.id === booking.roomId)?.type === selectedRoom?.type;
+  const byNight = selectedRoom && !typed ? priceStay(selectedRoom, prices, checkIn, checkOut, sameType ? readNights(booking!.nightly) : []) : [];
 
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof bookingFormSchema>) => {
-      const payload = { ...values, totalAmount: nightsBetween(values.checkIn, values.checkOut) * values.rate, createdAt: booking?.createdAt ?? nowTs() };
+      const payload = { ...values, totalAmount: nightsBetween(values.checkIn, values.checkOut) * values.rate, createdAt: booking?.createdAt ?? nowTs(), setPrices: !typed };
       const res = booking
         ? await apiRequest("PATCH", `/api/accommodation-bookings/${booking.id}`, payload)
         : await apiRequest("POST", "/api/accommodation-bookings", payload);
@@ -231,7 +235,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { if (o) { form.reset(start()); setTyped(!!booking && !booking.nightly); } setOpen(o); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -309,13 +313,13 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               )} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="rate" render={({ field }) => (
+              {typed && <FormField control={form.control} name="rate" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Rate per night (KES)<Req /></FormLabel>
                   <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-booking-rate" /></FormControl>
                   <FormMessage />
                 </FormItem>
-              )} />
+              )} />}
               <FormField control={form.control} name="amountPaid" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Amount paid (KES)</FormLabel>
@@ -348,9 +352,10 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
                 </FormItem>
               )} />
             </div>
-            <div className="rounded-md bg-muted p-3 text-sm flex items-center justify-between">
-              <span className="text-muted-foreground">{nights} night{nights === 1 ? "" : "s"}</span>
-              <span className="font-semibold tabular-nums">{formatKES(total)}</span>
+            <div className="space-y-2 rounded-md bg-muted p-3 text-sm">
+              {typed ? <div className="flex items-center justify-between"><span className="text-muted-foreground">{nights} night{nights === 1 ? "" : "s"}</span><span className="font-semibold tabular-nums">{formatKES(total)}</span></div>
+                : byNight.length ? <StayPrice nights={byNight} /> : <p className="text-muted-foreground">Choose the dates to see the price.</p>}
+              <button type="button" className="text-xs font-medium text-primary underline underline-offset-2" onClick={() => { if (!typed && byNight[0]) form.setValue("rate", byNight[0].rate); setTyped(!typed); }} data-testid="button-typed-price">{typed ? "Use the set prices" : "Type a different price"}</button>
             </div>
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
@@ -874,6 +879,7 @@ export default function Accommodation() {
               </div>
             )}
           </Card>
+          <div className="mt-4"><RoomPricesCard rooms={rooms} /></div>
         </TabsContent>
       </Tabs>
     </div>
