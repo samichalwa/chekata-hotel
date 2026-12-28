@@ -2,7 +2,7 @@ import { may } from "./access-store";
 import { registerAccessRoles, checkUserRoles, logChange, saveUserRoles } from "./access-roles";
 import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
 import { parseReceiptPosting } from "@shared/receipt-posting";
-import { registerAutomationRoutes, roomNotReady, afterCheckOut } from "./automations";
+import { registerAutomationRoutes } from "./automations";
 import { registerWaterBillingRoutes } from "./water-billing";
 import { registerCustomerInvoiceRoutes, paidInvoiceDocIds, PAID_RESEND } from "./customer-invoices";
 import { registerShopPublicRoutes } from "./shop-public";
@@ -29,6 +29,7 @@ import { daysTo, loanDate } from "@shared/loans";
 import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from "./store-access";
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
+import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange } from "./cleaning";
 import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
 import { holdDeposit, registerGuestDepositRoutes } from "./guest-deposits";
@@ -588,6 +589,8 @@ export async function registerRoutes(
   app.patch("/api/rooms/:id", requireModule("accommodation"), async (req, res) => {
     try {
       const data = insertRoomSchema.partial().parse(req.body);
+      // A room can't skip its clean by having its status changed.
+      if (data.status !== undefined) data.status = await roomStatusChange(Number(req.params.id), data.status, (req as any).user?.fullName ?? "staff");
       const send = await holdPrices(req, res, "room", Number(req.params.id), data);
       const updated = Object.keys(data).length ? await storage.updateRoom(Number(req.params.id), data) : await storage.getRoom(Number(req.params.id));
       if (!updated) return res.status(404).json({ error: "Room not found" });
@@ -3702,6 +3705,7 @@ export async function registerRoutes(
   registerAutomationRoutes(app);
   registerReviewStaffRoutes(app);
   registerHousekeepingRoutes(app);
+  registerCleaningRoutes(app);
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });

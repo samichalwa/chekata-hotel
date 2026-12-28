@@ -41,7 +41,8 @@ const WRITES: Record<string, string | Case[]> = {
   "POST movie-seat-bookings": "EVT009", "PATCH movie-seat-bookings/:id": "EVT010", "DELETE movie-seat-bookings/:id": "EVT010", "POST movie-seat-bookings/:id/record-payment": "EVT010", "POST movie-seat-bookings/:id/credit-note": "EVT011",
   "PUT guest-reviews/alerts": "REV004",
   // Housekeeping and inspections
-  "POST housekeeping/:roomId/ready": "HSK002",
+  "POST housekeeping/request": "ACC002|ACC004|HSK002", "POST housekeeping/jobs/:id/start": "HSK002", "POST housekeeping/jobs/:id/finish": "HSK002", "POST housekeeping/jobs/:id/declined": "HSK002",
+  "POST housekeeping/jobs/:id/assign": "HSK008", "POST housekeeping/jobs/:id/pass": "HSK008", "POST housekeeping/jobs/:id/return": "HSK008", "POST housekeeping/jobs/:id/cancel": "HSK008", "PUT housekeeping/setup": "HSK011",
   "POST housekeeping/laundry": "HSK005", "POST housekeeping/laundry/:id/return": "HSK005", "POST housekeeping/laundry/:id/remove": "HSK005",
   "POST housekeeping/lost": "HSK007", "POST housekeeping/lost/:id/close": "HSK007",
   "POST inspections/new": "INS002", "POST inspections/records/:id/remove": "INS004", "POST inspections/issues/:id/fixed": "INS006",
@@ -223,6 +224,8 @@ const READS: Record<string, string> = {
   "housekeeping/laundry": "HSK004",
   "housekeeping/laundry/options": "HSK004",
   "housekeeping/lost": "HSK006",
+  "housekeeping/report": "HSK009",
+  "housekeeping/setup": "HSK010",
   "inspections/issues": "INS005",
   "inspections/options": "INS001",
   "inspections/records": "INS003",

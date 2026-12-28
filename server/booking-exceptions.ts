@@ -2,7 +2,7 @@
 // The booking stays as it is until the approver named in the Approval Matrix decides (server/changes.ts).
 import { sql, storage } from "./storage";
 import { ShopError, kes, n, r2 } from "./shop";
-import { afterCheckOut, roomNotReady } from "./automations";
+import { afterCheckOut, roomNotReady } from "./cleaning";
 import type { NewChange } from "./changes";
 
 export type ExceptionType = "room_without_payment" | "event_without_payment" | "checkin_without_id" | "checkout_with_balance";

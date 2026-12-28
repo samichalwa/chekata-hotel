@@ -1500,6 +1500,17 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   // Who cleaned the room and when. ready_by stays the person who recorded it.
   await sql.unsafe(`ALTER TABLE room_cleanings ADD COLUMN IF NOT EXISTS cleaner_id INTEGER, ADD COLUMN IF NOT EXISTS cleaner TEXT, ADD COLUMN IF NOT EXISTS cleaner_role TEXT,
     ADD COLUMN IF NOT EXISTS started_at BIGINT, ADD COLUMN IF NOT EXISTS finished_at BIGINT, ADD COLUMN IF NOT EXISTS note TEXT`);
+  // The steps of a clean: to clean, cleaning, to check, passed. Older rows had only marked and ready.
+  await sql.unsafe(`ALTER TABLE room_cleanings ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'checkout', ADD COLUMN IF NOT EXISTS stage TEXT, ADD COLUMN IF NOT EXISTS day TEXT,
+    ADD COLUMN IF NOT EXISTS request TEXT, ADD COLUMN IF NOT EXISTS requested_by TEXT, ADD COLUMN IF NOT EXISTS assigned_id INTEGER, ADD COLUMN IF NOT EXISTS assigned TEXT,
+    ADD COLUMN IF NOT EXISTS linen_due INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS linen_changed INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS checklist TEXT,
+    ADD COLUMN IF NOT EXISTS submitted_by TEXT, ADD COLUMN IF NOT EXISTS submitted_by_id INTEGER, ADD COLUMN IF NOT EXISTS checked_by TEXT, ADD COLUMN IF NOT EXISTS checked_at BIGINT,
+    ADD COLUMN IF NOT EXISTS returned INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS return_reason TEXT, ADD COLUMN IF NOT EXISTS stock_note TEXT`);
+  await sql.unsafe(`UPDATE room_cleanings SET stage = CASE WHEN ready_at IS NULL THEN 'to_clean' ELSE 'passed' END WHERE stage IS NULL`);
+  await sql.unsafe(`UPDATE room_cleanings c SET stage = 'cancelled' WHERE stage IN ('to_clean', 'cleaning', 'to_check') AND EXISTS (SELECT 1 FROM room_cleanings d WHERE d.room_id = c.room_id AND d.id > c.id AND d.stage IN ('to_clean', 'cleaning', 'to_check'))`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_room_cleaning_open ON room_cleanings (room_id) WHERE stage IN ('to_clean', 'cleaning', 'to_check')`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS room_cleaning_returns (id SERIAL PRIMARY KEY, cleaning_id INTEGER NOT NULL, reason TEXT NOT NULL, returned_by TEXT NOT NULL, at BIGINT NOT NULL)`);
+  await sql.unsafe(`ALTER TABLE internal_requisitions ADD COLUMN IF NOT EXISTS cleaning_id INTEGER`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS laundry_batches (
     id SERIAL PRIMARY KEY, items TEXT NOT NULL, sent_qty INTEGER NOT NULL, sent_on TEXT NOT NULL, sent_to TEXT, returned_qty INTEGER, returned_on TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'out', created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);

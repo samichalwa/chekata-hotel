@@ -5,17 +5,18 @@ import type { Express, Request } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
 import { sql, storage } from "./storage";
-import { requireModule, requireAnyModule } from "./auth";
+import { requireModule } from "./auth";
 import { runWithEnvironment, getCurrentEnvironment } from "./db-context";
 import { hotelToday, kesText, notifyModuleUsers, officeAlert } from "./director";
 import { notifyApproversOfSubmission } from "./approvals";
 import { normalizeKenyanPhone, sendSms } from "./sms";
 import { guestReviewLink } from "./reviews";
+import { releaseRooms, runDailyCleans, withoutCleaningSetup } from "./cleaning";
 import { remindBills } from "./bills";
 import { remindDeliveries } from "./orders";
 import { remindLoans } from "./loans";
 import { firstName, tidyGreeting } from "@shared/names";
-import { MAINTENANCE_CATEGORIES, type AccommodationBooking } from "@shared/schema";
+import { MAINTENANCE_CATEGORIES } from "@shared/schema";
 import {
   automationSettingsSchema, fillMessage, nextPlanDate, EXPIRY_KINDS, GUEST_SMS_FROM, GUEST_SMS_TO, PLAN_UNITS,
   type AutomationSettings,
@@ -109,56 +110,6 @@ async function runGuestMessages(a: AutomationSettings, today: string, hhmm: stri
     }
   }
   return sent;
-}
-
-// ---------- housekeeping ----------
-const clock = (what: string) => z.string({ error: `Enter the ${what} time. If you don't see that box, refresh the page.` }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, `Enter the ${what} time`);
-const cleaningSchema = z.object({
-  cleanerId: z.number().int().positive().max(2 ** 31 - 1).nullish(), name: z.string().trim().max(80).nullish().transform((x) => x || null),
-  date: z.string({ error: "Refresh the page, then tap Ready again." }).regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date").refine((d) => !Number.isNaN(Date.parse(d)), "Choose the date"),
-  started: clock("start"), finished: clock("finish"), note: z.string().trim().max(300).nullish().transform((x) => x || null),
-});
-/** Why a room can't take a guest today, or null when it can. */
-export async function roomNotReady(roomId: number): Promise<string | null> {
-  const room = await storage.getRoom(roomId);
-  return room?.status === "to_clean" ? `${room.name} is waiting to be cleaned. Tap Ready in Housekeeping first.` : null;
-}
-
-/** Runs on every check-out. Returns the room's new status when housekeeping is on, otherwise null. Never fails the check-out. */
-export async function afterCheckOut(b: AccommodationBooking): Promise<string | null> {
-  try {
-    const a = await getAutomationSettings();
-    if (a.thanksOn) {
-      await sql`INSERT INTO automation_log (rule, ref, status, detail, created_at) VALUES ('checked_out', ${String(b.id)}, 'done', NULL, ${Date.now()})
-        ON CONFLICT (rule, ref) DO UPDATE SET created_at = EXCLUDED.created_at`;
-    }
-    if (!a.housekeepingOn) return null;
-    const room = await storage.getRoom(b.roomId);
-    if (!room) return null;
-    if (room.status === "maintenance") return room.status;
-    await markToClean(room.id, b.id);
-    void alertHousekeeping(a, room.id, room.name);
-    return "to_clean";
-  } catch (e: any) { console.error("[automations] after check-out:", e?.message ?? e); return null; }
-}
-
-async function markToClean(roomId: number, bookingId: number | null) {
-  await sql`UPDATE rooms SET status = 'to_clean' WHERE id = ${roomId}`;
-  await sql`INSERT INTO room_cleanings (room_id, booking_id, marked_at) SELECT ${roomId}, ${bookingId}, ${Date.now()}
-    WHERE NOT EXISTS (SELECT 1 FROM room_cleanings WHERE room_id = ${roomId} AND ready_at IS NULL)`;
-}
-
-async function alertHousekeeping(a: AutomationSettings, roomId: number, name: string) {
-  try {
-    const arriving = (await sql`SELECT 1 FROM accommodation_bookings WHERE room_id = ${roomId} AND check_in = ${hotelToday()} AND status IN ('confirmed','pending_payment') LIMIT 1` as any[]).length > 0;
-    const title = `${name} is ready to be cleaned`;
-    const body = arriving ? "A guest arrives in this room today." : "The guest has checked out.";
-    await notifyModuleUsers("housekeeping", { category: "housekeeping", title, body, linkPath: "/housekeeping" });
-    const settings = await storage.getSettings();
-    for (const to of a.housekeepingPhones.split(/[,;\s]+/).filter(Boolean)) {
-      await sendSms({ settings, to, message: `${title}. ${body}`, source: "Housekeeping" });
-    }
-  } catch (e: any) { console.error("[automations] housekeeping alert:", e?.message ?? e); }
 }
 
 // ---------- stock reordering ----------
@@ -303,6 +254,7 @@ export async function runAutomations(log: (m: string) => void = () => {}): Promi
   };
   await step("guest messages", a.arrivalOn || a.checkoutOn || a.thanksOn, () => runGuestMessages(a, today, hhmm));
   const daily = hhmm >= a.dailyTime;
+  await step("daily cleans", a.housekeepingOn && a.hkDailyOn && hhmm >= a.hkDailyTime, () => runDailyCleans(a, today, claim));
   await step("purchase requests", a.reorderOn && daily, () => runReorder(a, today));
   await step("job cards", a.maintenanceOn && daily, () => runMaintenance(today));
   await step("expiry alerts", a.expiryOn && daily, () => runExpiry(a, today));
@@ -374,15 +326,14 @@ export function registerAutomationRoutes(app: Express) {
   }));
   app.put("/api/automations", requireModule("automations"), h(async (req, res) => {
     const before = await getAutomationSettings();
-    const a = automationSettingsSchema.parse({ ...before, ...req.body });
+    const a = automationSettingsSchema.parse({ ...before, ...withoutCleaningSetup(req.body) });
     if (a.thanksOn && !/^https?:\/\/\S+\.\S+$/.test(a.reviewLink)) return res.status(400).json({ error: "Add the review link before switching on the thank-you message." });
     if (a.thanksOn && !a.thanksText.includes("{link}")) return res.status(400).json({ error: "Keep {link} in the thank-you message so guests get the review link." });
     await sql`INSERT INTO automation_settings (id, data, updated_by, updated_at) VALUES (1, ${JSON.stringify(a)}, ${who(req)}, ${Date.now()})
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
     // Switching housekeeping off releases any room it was holding.
     if (before.housekeepingOn && !a.housekeepingOn) {
-      await sql`UPDATE rooms SET status = 'available' WHERE status = 'to_clean'`;
-      await sql`UPDATE room_cleanings SET ready_at = ${Date.now()}, ready_by = 'Housekeeping switched off' WHERE ready_at IS NULL`;
+      await releaseRooms();
     }
     res.json(a);
   }));
@@ -392,45 +343,7 @@ export function registerAutomationRoutes(app: Express) {
     res.json({ arrival: await guestMessages("arrival", a, today), checkout: await guestMessages("checkout", a, today) });
   }));
   app.get("/api/automations/log", requireModule("automations"), h(async (_req, res) => {
-    res.json(await sql`SELECT id, rule, status, detail, created_at::float8 AS "createdAt" FROM automation_log WHERE rule NOT IN ('checked_out','reorder_check') ORDER BY id DESC LIMIT 50`);
-  }));
-
-  // --- Housekeeping: room names and cleaning status only, no guest or money details
-  const housekeeping = requireAnyModule(["housekeeping", "accommodation"]);
-  app.get("/api/housekeeping", housekeeping, h(async (_req, res) => {
-    const today = hotelToday();
-    const rooms = await sql`SELECT r.id, r.name, r.status, c.marked_at::float8 AS "markedAt", d.ready_at::float8 AS "readyAt", d.ready_by AS "readyBy", d.cleaner, d.started_at::float8 AS "startedAt", d.finished_at::float8 AS "finishedAt",
-        EXISTS (SELECT 1 FROM accommodation_bookings b WHERE b.room_id = r.id AND b.check_in = ${today} AND b.status IN ('confirmed','pending_payment')) AS "arrivalToday",
-        EXISTS (SELECT 1 FROM accommodation_bookings b WHERE b.room_id = r.id AND b.check_out = ${today} AND b.status = 'checked_in') AS "leavingToday"
-      FROM rooms r
-      LEFT JOIN LATERAL (SELECT marked_at FROM room_cleanings WHERE room_id = r.id AND ready_at IS NULL ORDER BY id DESC LIMIT 1) c ON true
-      LEFT JOIN LATERAL (SELECT ready_at, ready_by, cleaner, started_at, finished_at FROM room_cleanings WHERE room_id = r.id AND ready_at IS NOT NULL ORDER BY id DESC LIMIT 1) d ON true
-      ORDER BY r.name`;
-    // Names and job titles only; housekeeping staff first.
-    const cleaners = await sql`SELECT id, name, role FROM staff WHERE status = 'active' ORDER BY (department = 'housekeeping') DESC, name`;
-    res.json({ on: (await getAutomationSettings()).housekeepingOn, rooms, cleaners });
-  }));
-  app.post("/api/housekeeping/:roomId/ready", housekeeping, h(async (req, res) => {
-    const id = Number(req.params.roomId);
-    const v = cleaningSchema.parse(req.body);
-    const at = (time: string) => Date.parse(`${v.date}T${time}:00+03:00`);
-    const started = at(v.started), finished = at(v.finished);
-    if (finished <= started) return res.status(400).json({ error: "The finish time must be after the start time." });
-    if (finished > Date.now() + 60_000) return res.status(400).json({ error: "The finish time can't be in the future." });
-    const [person] = v.cleanerId ? await sql`SELECT id, name, role FROM staff WHERE id = ${v.cleanerId} AND status = 'active'` as any[] : [];
-    if (v.cleanerId && !person) return res.status(400).json({ error: "This cleaner is no longer on the staff list. Choose another." });
-    const cleaner = person?.name ?? v.name;
-    if (!cleaner) return res.status(400).json({ error: "Choose who cleaned the room. If you don't see that box, refresh the page." });
-    const done = await sql`UPDATE rooms SET status = 'available' WHERE id = ${id} AND status = 'to_clean' RETURNING name` as any[];
-    if (!done.length) return res.status(409).json({ error: "This room is not waiting to be cleaned." });
-    const now = Date.now();
-    const saved = await sql`UPDATE room_cleanings SET ready_at = ${now}, ready_by = ${who(req)}, cleaner_id = ${person?.id ?? null}, cleaner = ${cleaner}, cleaner_role = ${person?.role ?? null},
-      started_at = ${started}, finished_at = ${finished}, note = ${v.note} WHERE room_id = ${id} AND ready_at IS NULL RETURNING id` as any[];
-    // A room set to "To clean" by hand has no waiting record yet.
-    if (!saved.length) await sql`INSERT INTO room_cleanings (room_id, marked_at, ready_at, ready_by, cleaner_id, cleaner, cleaner_role, started_at, finished_at, note)
-      VALUES (${id}, ${Math.min(started, now)}, ${now}, ${who(req)}, ${person?.id ?? null}, ${cleaner}, ${person?.role ?? null}, ${started}, ${finished}, ${v.note})`;
-    void notifyModuleUsers("accommodation", { category: "housekeeping", title: `${done[0].name} is ready`, body: `Cleaned by ${cleaner}, ${v.started} to ${v.finished}`, linkPath: "/accommodation" }, (req as any).user?.id);
-    res.json({ ok: true });
+    res.json(await sql`SELECT id, rule, status, detail, created_at::float8 AS "createdAt" FROM automation_log WHERE rule NOT IN ('checked_out','reorder_check','daily_clean') ORDER BY id DESC LIMIT 50`);
   }));
 
   // --- Planned maintenance

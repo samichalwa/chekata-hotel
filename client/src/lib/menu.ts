@@ -33,6 +33,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Housekeeping", title: "Cleaning history", url: "/housekeeping/history", icon: History },
     { sub: "Housekeeping", title: "Laundry", url: "/housekeeping/laundry", icon: Shirt },
     { sub: "Housekeeping", title: "Lost & found", url: "/housekeeping/lost", icon: PackageSearch },
+    { sub: "Housekeeping", title: "Cleaning report", url: "/housekeeping/report", icon: FileBarChart },
+    { sub: "Housekeeping", title: "Housekeeping setup", url: "/housekeeping/setup", icon: SlidersHorizontal },
     { sub: "Inspections", title: "New inspection", url: "/inspections", icon: ClipboardPen, page: "Inspections" },
     { sub: "Inspections", title: "Inspection records", url: "/inspections/records", icon: ScrollText },
     { sub: "Inspections", title: "Issues to fix", url: "/inspections/issues", icon: TriangleAlert },

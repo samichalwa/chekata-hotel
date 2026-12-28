@@ -94,9 +94,9 @@ export default function AutomationsPage() {
       </div>
       <h2 className="text-lg font-semibold">Running the hotel</h2>
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        {section("housekeeping", "Housekeeping", "Check-out marks the room To clean and alerts housekeeping. It can't be sold for today until someone taps Ready.", "housekeepingOn", ["housekeepingPhones"], <>
+        {section("housekeeping", "Housekeeping", "Check-outs and daily cleans create cleaning requests and alert housekeeping. A vacant room can't be sold for today until its clean passes.", "housekeepingOn", ["housekeepingPhones"], <>
           <div className="space-y-1"><Label htmlFor="hk">Also send an SMS to (optional)</Label><Input id="hk" placeholder="07…, separate with commas" value={f.housekeepingPhones} onChange={(e) => set({ housekeepingPhones: e.target.value })} /></div>
-          <p className="text-xs text-muted-foreground">Staff with the Housekeeping right are alerted in the app. <Link href="/housekeeping" className={link}>Open Housekeeping</Link></p></>)}
+          <p className="text-xs text-muted-foreground">Staff with the Housekeeping right are alerted in the app. <Link href="/housekeeping" className={link}>Open Housekeeping</Link>. The checklist and times are in <Link href="/housekeeping/setup" className={link}>Housekeeping setup</Link>.</p></>)}
         {section("reviews", "Review alerts", "Alerts staff as soon as a guest sends a review.", "reviewAlertsOn", [],
           <p className="text-xs text-muted-foreground">{f.reviewAlertUsers.length ? `${f.reviewAlertUsers.length} chosen ${f.reviewAlertUsers.length === 1 ? "person is" : "people are"} alerted.` : "Everyone with the Guest Reviews right is alerted."} <Link href="/guest-reviews/alerts" className={link}>Choose who is alerted</Link></p>)}
         {section("reorder", "Stock reordering", "Drafts a purchase request for items at or below their reorder level, one per supplier.", "reorderOn", ["reorderFactor", "reorderSubmit"], <>

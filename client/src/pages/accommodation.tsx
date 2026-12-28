@@ -2,12 +2,12 @@ import { WaitingChanges } from "@/components/waiting-changes";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
-import { CleaningDialog } from "@/components/cleaning-dialog";
+import { RequestCleanDialog } from "@/components/room-cleaning";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, LogIn, LogOut, BedDouble, MessageCircle, IdCard, Upload, Undo2, ShieldCheck } from "lucide-react";
+import { Plus, Pencil, Trash2, LogIn, LogOut, BedDouble, MessageCircle, IdCard, Upload, Undo2, ShieldCheck, ConciergeBell } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +22,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { Link } from "wouter";
+import { may, mayOpen, useCurrentUser } from "@/hooks/use-auth";
 import { formatKES, formatDate, nightsBetween, nowTs, titleCase } from "@/lib/format";
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { RecordPaymentButton, usePendingOnlinePayments } from "@/components/record-payment-button";
@@ -570,6 +571,7 @@ const statusVariant: Record<string, "default" | "secondary" | "outline" | "destr
 };
 
 export default function Accommodation() {
+  const { data: currentUser } = useCurrentUser();
   const [pageTab, setPageTab] = usePageTab("/accommodation", "bookings");
   const { toast } = useToast();
   const { data: rooms = [], isLoading: roomsLoading } = useQuery<Room[]>({ queryKey: ["/api/rooms"] });
@@ -602,7 +604,6 @@ export default function Accommodation() {
     onError: (err: Error, v) => toast({ title: v.status === "checked_in" ? "Could not check in" : v.status === "checked_out" ? "Could not check out" : "Could not update booking status", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
-  const [cleaning, setCleaning] = useState<Room | null>(null);
 
   const occupied = rooms.filter((r) => r.status === "occupied").length;
   const activeBookings = bookings.filter((b) => b.status === "confirmed" || b.status === "checked_in" || b.status === "pending_payment");
@@ -651,6 +652,7 @@ export default function Accommodation() {
       }
     />
   )}
+  {b.status === "checked_in" && may(currentUser, "ACC002", "ACC004", "HSK002") && <RequestCleanDialog rooms={rooms} roomId={b.roomId} trigger={(show) => <Button size="icon" variant="ghost" title="Ask housekeeping" onClick={show} data-testid={`button-ask-hk-${b.id}`}><ConciergeBell className="h-4 w-4" /></Button>} />}
   {b.status === "checked_in" && owed(b) > 0.5 && !outWaiting.has(b.id) && (
     <ConfirmOverrideDialog
       endpoint={`/api/accommodation-bookings/${b.id}/checkout-override`}
@@ -844,7 +846,7 @@ export default function Accommodation() {
                         <TableCell><Badge variant={statusVariant[r.status]}>{titleCase(r.status)}</Badge></TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
-                            {r.status === "to_clean" && <Button size="sm" onClick={() => setCleaning(r)} data-testid={`button-room-ready-${r.id}`}>Ready</Button>}
+                            {r.status === "to_clean" && mayOpen(currentUser, "/housekeeping") && <Button size="sm" variant="outline" asChild><Link href="/housekeeping" data-testid={`link-room-clean-${r.id}`}>Housekeeping</Link></Button>}
                             <RoomFormDialog room={r} rooms={rooms} trigger={
                               <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-room-${r.id}`}><Pencil className="h-4 w-4" /></Button>
                             } />
@@ -874,7 +876,6 @@ export default function Accommodation() {
           </Card>
         </TabsContent>
       </Tabs>
-      {cleaning && <CleaningDialog room={cleaning} onClose={() => setCleaning(null)} />}
     </div>
   );
 }

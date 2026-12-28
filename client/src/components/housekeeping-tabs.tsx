@@ -11,7 +11,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatKES } from "@/lib/format";
+import { CleanLines } from "@/components/room-cleaning";
+import { CLEAN_KIND, CLEAN_STAGE, type CleanKind, type CleanResult, type CleanStage } from "@shared/automations";
 import { errText } from "@/lib/api-error";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
@@ -66,15 +68,19 @@ function FormDialog({ title, fields, start, url, onClose, actions, done }: { tit
   );
 }
 
+type Past = { id: number; room: string; kind: CleanKind; stage: CleanStage; markedAt: number; readyAt: number | null; readyBy: string | null; request: string | null; requestedBy: string | null; cleaner: string | null; cleanerRole: string | null; startedAt: number | null; finishedAt: number | null;
+  checkedBy: string | null; checkedAt: number | null; note: string | null; lines: CleanResult[]; returned: number; returnReason: string | null; stockNote: string | null; cost: number | null };
 export function CleaningHistory() {
-  const q = useQuery<{ id: number; room: string; markedAt: number; readyAt: number | null; readyBy: string | null; cleaner: string | null; cleanerRole: string | null; startedAt: number | null; finishedAt: number | null; note: string | null }[]>({ queryKey: ["/api/housekeeping/history"] });
-  const rows = q.data ?? [];
-  return <List q={q} empty={rows.length === 0 && "No rooms have been cleaned yet. Each check-out and each Ready is recorded here."}>
-    {rows.map((r) => <Row key={r.id} id={`row-cleaning-${r.id}`} title={r.cleaner ? `${r.room}: ${r.cleaner}${r.cleanerRole ? ` (${r.cleanerRole})` : ""}` : r.room}
-      sub={r.startedAt && r.finishedAt ? join(`Cleaned ${at(r.startedAt)} to ${hour(r.finishedAt)}`, `Waiting since ${at(r.markedAt)}`, r.readyBy && r.readyBy !== r.cleaner && `Recorded by ${r.readyBy}`, r.note)
-        : join(`To clean ${at(r.markedAt)}`, !!r.readyAt && `Ready ${at(r.readyAt)}`, r.readyBy)}
-      right={r.readyAt ? <span className="text-xs text-muted-foreground tabular-nums">{r.startedAt && r.finishedAt ? took(r.finishedAt - r.startedAt) : took(r.readyAt - r.markedAt)}</span> : <Badge>To clean</Badge>} />)}
-  </List>;
+  const q = useQuery<Past[]>({ queryKey: ["/api/housekeeping/history"] });
+  const rows = q.data ?? [], [show, setShow] = useState<Past | null>(null);
+  return <><List q={q} empty={rows.length === 0 && "No rooms have been cleaned yet. Every clean and guest request is recorded here."}>
+    {rows.map((r) => <Row key={r.id} id={`row-cleaning-${r.id}`} title={join(r.room, CLEAN_KIND[r.kind], r.cleaner)}
+      sub={join(r.request, !!r.startedAt && !!r.finishedAt ? `Cleaned ${at(r.startedAt)} to ${hour(r.finishedAt)} (${took(r.finishedAt - r.startedAt)})` : `Asked ${at(r.markedAt)}${r.requestedBy ? ` by ${r.requestedBy}` : ""}`, !!r.checkedAt && `Checked ${hour(r.checkedAt)} by ${r.checkedBy}`,
+        r.returned > 0 && `Sent back ${r.returned === 1 ? "once" : `${r.returned} times`}`, !!r.cost && `Items issued ${formatKES(r.cost)}`, r.note)}
+      right={<>{r.lines.length > 0 && <Button size="sm" variant="outline" onClick={() => setShow(r)} data-testid={`button-lines-${r.id}`}>Checklist</Button>}<Badge variant={r.stage === "missed" ? "destructive" : r.stage === "passed" ? "secondary" : "outline"}>{r.kind === "request" && r.stage === "passed" ? "Done" : CLEAN_STAGE[r.stage]}</Badge></>} />)}
+  </List>
+  {show && <Dialog open onOpenChange={(o) => !o && setShow(null)}><DialogContent className="max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>{show.room}, {at(show.finishedAt ?? show.markedAt)}</DialogTitle></DialogHeader>
+    {show.returnReason && <p className="text-sm">Sent back: {show.returnReason}</p>}<CleanLines lines={show.lines} />{show.stockNote && <p className="text-sm text-muted-foreground">{show.stockNote}</p>}</DialogContent></Dialog>}</>;
 }
 
 type Batch = { id: number; items: string; sentQty: number; sentOn: string; sentTo: string | null; sentBy: string | null; area: string | null; closedBy: string | null; returnedQty: number | null; returnedOn: string | null; note: string | null; status: string };

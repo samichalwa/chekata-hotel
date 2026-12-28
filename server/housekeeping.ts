@@ -1,4 +1,4 @@
-// Housekeeping: cleaning history, laundry and lost & found. Rooms to clean are in automations.ts.
+// Housekeeping: laundry and lost & found. Room cleaning is in cleaning.ts.
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { sql } from "./storage";
@@ -27,12 +27,6 @@ export function registerHousekeepingRoutes(app: Express) {
     }
   };
   const id = (req: Request) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0; };
-
-  app.get("/api/housekeeping/history", H, h(async (_req, res) => {
-    res.json(await sql`SELECT c.id, coalesce(r.name, 'Removed room') AS room, c.marked_at::float8 AS "markedAt", c.ready_at::float8 AS "readyAt", c.ready_by AS "readyBy",
-        c.cleaner, c.cleaner_role AS "cleanerRole", c.started_at::float8 AS "startedAt", c.finished_at::float8 AS "finishedAt", c.note
-      FROM room_cleanings c LEFT JOIN rooms r ON r.id = c.room_id ORDER BY c.id DESC LIMIT 300`);
-  }));
 
   app.get("/api/housekeeping/laundry", H, h(async (_req, res) => {
     res.json(await sql`SELECT id, items, sent_qty AS "sentQty", sent_on AS "sentOn", sent_to AS "sentTo", sent_by AS "sentBy", area, returned_qty AS "returnedQty", returned_on AS "returnedOn", note, status, created_by AS "createdBy", closed_by AS "closedBy"

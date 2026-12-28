@@ -7,7 +7,7 @@ import { may } from "./access-store";
  */
 const PAGES: Partial<Record<ModuleKey, Record<string, string>>> = {
   accommodation: { "/accommodation": "ACC001", "/accommodation/rooms": "ACC010" },
-  housekeeping: { "/housekeeping": "HSK001", "/housekeeping/history": "HSK003", "/housekeeping/laundry": "HSK004", "/housekeeping/lost": "HSK006" },
+  housekeeping: { "/housekeeping": "HSK001", "/housekeeping/history": "HSK003", "/housekeeping/laundry": "HSK004", "/housekeeping/lost": "HSK006", "/housekeeping/report": "HSK009", "/housekeeping/setup": "HSK010" },
   "bar-restaurant": { "/bar-restaurant": "FNB001", "/order-pad": "FNB007", "/online-bookings/reservations": "FNB011", "/bar-restaurant/menu": "FNB013" },
   lists: { "/lists": "DEF009", "/lists/menu-items": "DEF011" },
   "guest-reviews": { "/guest-reviews": "REV001", "/guest-reviews/download": "REV002", "/guest-reviews/alerts": "REV003" },
