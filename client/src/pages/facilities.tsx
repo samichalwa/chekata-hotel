@@ -1,5 +1,6 @@
 import { CalendarX2 } from "lucide-react";
 
+import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
 import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
 import { WaitingChanges } from "@/components/waiting-changes";
@@ -399,7 +400,7 @@ export default function Facilities() {
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<FacilityBooking[]>({ queryKey: ["/api/facility-bookings"] });
 
   const { data: user } = useCurrentUser();
-  const cancelled = useCancellations("facility");
+  const cancelled = useCancellations("facility"), hallLinks = useCompanyLinks("hall"), groupLinks = useCompanyLinks("group");
   const payWaiting = useWaitingExceptions("event_without_payment");
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -475,17 +476,18 @@ export default function Facilities() {
                           <TableCell>{b.startTime && b.endTime ? `${b.startTime}–${b.endTime}` : "—"}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}</TableCell>
                           <TableCell className="text-right tabular-nums" data-testid={`text-facility-balance-${b.id}`}>{(() => { const bal = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0); return b.status === "cancelled" ? "—" : bal > 0.5 ? formatKES(bal) : "Paid"; })()}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge>{b.status === "cancelled" && <CancelMark c={cancelled.get(b.id)} name={b.clientName} />}<WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge>{b.status !== "cancelled" && <OnAccount l={b.groupId ? groupLinks.get(b.groupId) : hallLinks.get(b.id)} />}{b.status === "cancelled" && <CancelMark c={cancelled.get(b.id)} name={b.clientName} />}<WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               {b.groupId && <GroupLink id={b.groupId} />}
+                              {!b.groupId && b.status !== "cancelled" && <CompanyCharge kind="hall" id={b.id} due={Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0))} what={b.clientName} link={hallLinks.get(b.id)} />}
                               {b.status !== "cancelled" && may(user, "EVT013") && <Button size="icon" variant="ghost" title="Work sheet" asChild><Link href={`/event-sheets?booking=${b.id}`} data-testid={`link-work-sheet-${b.id}`}><ClipboardList className="h-4 w-4" /></Link></Button>}
                               {b.status !== "cancelled" && !b.groupId && (
                                 <RecordPaymentButton endpoint={`/api/facility-bookings/${b.id}/record-payment`} due={b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
                                   guestName={b.clientName} summary={`${f?.name ?? "Facility"} · ${formatDate(b.eventDate)}${b.startTime && b.endTime ? ` · ${b.startTime}–${b.endTime}` : ""}`}
                                   testId={`facility-${b.id}`} invalidate={[["/api/facility-bookings"]]} compact />
                               )}
-                              {!payWaiting.has(b.id) && (b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
+                              {!payWaiting.has(b.id) && (b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && !(b.groupId ? groupLinks.get(b.groupId) : hallLinks.get(b.id)) && (
                                 <ConfirmOverrideDialog
                                   endpoint={`/api/facility-bookings/${b.id}/confirm-override`}
                                   recipientName={b.clientName}

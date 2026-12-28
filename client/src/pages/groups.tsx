@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Mail, MessageCircle, Pencil, Plus, Undo2, X } from "lucide-react";
 import { BookingLinesEditor, NOTHING, newDraft, toLines, type Draft } from "@/components/booking-lines";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
+import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
 import { RecordPaymentButton } from "@/components/record-payment-button";
 import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
@@ -94,19 +95,20 @@ function Row({ title, sub, total, due, off, children }: { title: React.ReactNode
 
 function Open({ g, onClose }: { g: Group; onClose: () => void }) {
   const { data: user } = useCurrentUser(), { toast } = useToast(), edit = may(user, "ACC015"), money = may(user, "ACC016"), undo = may(user, "ACC017");
-  const ended = useCancellations("group_extra");
+  const ended = useCancellations("group_extra"), onAccount = useCompanyLinks("group").get(g.id);
   const [dialog, setDialog] = useState<"edit" | "add" | null>(null), [guest, setGuest] = useState<GroupRoom | null>(null), [ask, setAsk] = useState<Ask | null>(null), send = useSend(() => setAsk(null));
   const whats = useMutation({ mutationFn: async () => (await apiRequest("POST", `${P}/${g.id}/invoice`, {})).json(), onSuccess: (d: any) => {
     const link = buildWhatsAppLink(g.phone, `Hi ${firstName(g.contact)}, here is the invoice for ${g.name} (${g.number}). ${g.due > 0.5 ? `Balance: ${formatKES(g.due)}.` : "It is paid in full."} ${buildDocumentPdfUrl(d.id, d.publicToken)}`, user?.environment); if (link) window.location.assign(link);
   }, onError: (e) => toast({ title: "Not sent", description: errText(e), variant: "destructive" }) });
   return <Dialog open onOpenChange={(o) => !o && onClose()}><DialogContent className={wide}>
     <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{g.name}{g.cancelled && <Badge variant="outline">Cancelled</Badge>}</DialogTitle><DialogDescription>{g.number}. {[g.contact, g.phone, g.email].filter(Boolean).join(", ")}. {PAYERS[g.payer]}.</DialogDescription></DialogHeader>
-    {g.notes && <p className="text-sm">{g.notes}</p>}
+    {g.notes && <p className="text-sm">{g.notes}</p>}<OnAccount l={onAccount} />
     <div className="grid grid-cols-3 gap-2 rounded-md bg-muted p-3 text-sm">{([["Total", g.total], ["Paid", g.paid], ["Balance", g.due]] as const).map(([k, x]) => <div key={k}><div className="text-xs text-muted-foreground">{k}</div><div className="font-semibold tabular-nums" data-testid={`text-group-${k.toLowerCase()}`}>{formatKES(x)}</div></div>)}</div>
     {g.guestsOwe > 0.5 && <p className="text-sm text-muted-foreground">Guests also owe {formatKES(g.guestsOwe)} for their own extras. That is paid on each room booking.</p>}
     {g.onCancelled > 0.5 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"><span className="flex-1 basis-56">{formatKES(g.onCancelled)} is due back on something now cancelled. Issue a credit note on it to refund the money or keep it as a deposit.</span>{money && g.due > 0.5 && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ url: `/${g.id}/use-cancelled`, ok: "Moved to the rest of the group" })} data-testid="button-use-cancelled">Use it for the rest of the group</Button>}</div>}
     <div className="flex flex-wrap gap-2">
       {money && !g.cancelled && <RecordPaymentButton endpoint={`${P}/${g.id}/record-payment`} due={g.due} guestName={g.name} summary={`${g.number}, ${g.contact}`} testId="group" invalidate={KEYS} />}
+      {!g.cancelled && <CompanyCharge kind="group" id={g.id} due={g.due} what={g.name} link={onAccount} wide />}
       {(edit || money) && !g.cancelled && g.email && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ url: `/${g.id}/invoice`, body: { email: true }, ok: "Invoice emailed" })} data-testid="button-email-invoice"><Mail className="mr-1 h-4 w-4" />Email invoice</Button>}
       {(edit || money) && !g.cancelled && g.phone && <Button size="sm" variant="outline" disabled={whats.isPending} onClick={() => whats.mutate()} data-testid="button-whatsapp-invoice"><MessageCircle className="mr-1 h-4 w-4" />WhatsApp invoice</Button>}
       {g.rooms.length > 0 && <Button size="sm" variant="outline" asChild><a href={`${P}/${g.id}/rooms/pdf`} target="_blank" rel="noreferrer" data-testid="link-room-list"><FileText className="mr-1 h-4 w-4" />Room list</a></Button>}

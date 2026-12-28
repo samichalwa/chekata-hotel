@@ -18,7 +18,7 @@ type Sheet = {
   sign: SignLine[]; stamp: Stamp | null; stampDate: string;
 };
 
-async function sheetPdf(s: Sheet): Promise<Buffer> {
+export async function sheetPdf(s: Sheet): Promise<Buffer> {
   const settings = await storage.getSettings();
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `${s.title} ${s.number}` } }), chunks: Buffer[] = [];

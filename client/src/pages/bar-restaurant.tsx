@@ -1,6 +1,7 @@
 // Bar & Restaurant — customer per visit (C-000001) with separate bar (B-…) and restaurant (R-…)
 // orders, one bill, payments against the customer number (oldest order first), automatic close on
 // full payment, manual close with a reason, and posting to an accommodation guest's room bill.
+import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useMemo, useState } from "react";
@@ -216,7 +217,7 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
   const [outlet, setOutlet] = useState<string>("");
   const [serverId, setServerId] = useState<string>("");
   const [details, setDetails] = useState<{ name: string; phone: string; email: string } | null>(null);
-  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false), billLinks = useCompanyLinks("bill");
   const [roomOpen, setRoomOpen] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const isOpen = c?.status === "open";
@@ -360,9 +361,10 @@ function CustomerDialog({ customerId, onClose }: { customerId: number; onClose: 
                 <Button size="sm" variant="outline" onClick={whatsappBill} disabled={!hasItems || !buildWhatsAppLink(c.phone, "x") || bill.isPending} title={c.phone ? "" : "Add a phone number first"} data-testid="button-whatsapp-bill"><MessageCircle className="h-4 w-4 mr-1" /> WhatsApp</Button>
                 {isOpen && c.balance > 0 && <Button size="sm" variant="outline" onClick={() => showQr.mutate()} disabled={showQr.isPending} data-testid="button-show-pay-qr"><QrIcon className="h-4 w-4 mr-1" /> Guest pays by QR</Button>}
                 {isOpen && c.balance > 0 && !pending && <Button size="sm" variant="outline" onClick={() => setRoomOpen(true)} data-testid="button-post-to-room"><BedDouble className="h-4 w-4 mr-1" /> Post to room</Button>}
+                {(isOpen || c.status === "closed_unpaid") && !pending && <CompanyCharge kind="bill" id={c.id} due={isOpen ? c.balance : c.unpaidClosed} what={`Bill ${c.customerNo}${c.name ? `, ${c.name}` : ""}`} link={billLinks.get(c.id)} wide />}
                 {isOpen && !pending && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setCloseOpen(true)} data-testid="button-close-bill">Close bill</Button>}
               </div>
-              {c.status === "closed_unpaid" && c.due > 0.5 && <p className="text-xs text-muted-foreground">This bill was closed unpaid. It can still be paid with Record payment.</p>}
+              <OnAccount l={billLinks.get(c.id)} />{c.status === "closed_unpaid" && !billLinks.has(c.id) && c.due > 0.5 && <p className="text-xs text-muted-foreground">This bill was closed unpaid. It can still be paid with Record payment.</p>}
               {isOpen && <p className="text-xs text-muted-foreground">Payments settle the oldest order first. Each order gets a receipt; the bill closes automatically when fully paid.</p>}
 
               {qrUrl && c && (

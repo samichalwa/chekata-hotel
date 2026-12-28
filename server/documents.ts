@@ -23,7 +23,7 @@ export const DOC_CATEGORY_TO_TAX_CATEGORY: Record<string, TaxCategory> = {
 
 export interface IssueDocumentInput {
   docType: "invoice" | "receipt" | "credit_note";
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill" | "company_bill";
   sourceId: number;
   customDocNumber?: string; // e.g. a module's own sequence number like RENT-000012
   recipientName: string;

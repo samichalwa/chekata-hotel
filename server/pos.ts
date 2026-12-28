@@ -91,7 +91,7 @@ const orderHeading = (o: Order) =>
  * Applies a payment to the customer's open orders, oldest first. Each order touched gets a receipt
  * for the part paid on it; empty orders are dropped and the visit closes once nothing is owed.
  */
-export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number; method: string; reference: string | null; by: string; note?: string }) {
+export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number; method: string; reference: string | null; by: string; note?: string; partOf?: string }) {
   const bill = await customerBill(c);
   const from = c.status === "closed_unpaid" ? "closed_unpaid" : "open"; // a bill closed unpaid can still be paid later
   let left = r2(Math.min(pay.amount, from === "open" ? bill.balance : bill.unpaidClosed));
@@ -120,14 +120,14 @@ export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number
       balance: r2(o.net - newPaid),
       paymentAmount: take,
       paymentMethod: pay.method,
-      paymentReference: pay.reference,
+      paymentReference: pay.reference, partOf: pay.partOf,
       notes: [`Customer ${c.customerNo}${c.tableName ? ` · ${c.tableName}` : ""}`, orderHeading(o), o.billedBy ? `Billed by ${o.billedBy}` : "", pay.note ?? ""].filter(Boolean).join("\n"),
     });
     receipts.push({ orderNo: o.orderNo, status: doc.status, id: doc.id, publicToken: doc.publicToken, amount: take });
   }
   const paid = r2(allocations.reduce((s, a) => s + a.amount, 0));
   await sql`INSERT INTO pos_payments (customer_id, amount, payment_method, payment_reference, allocations_json, created_by, created_at)
-    VALUES (${c.id}, ${paid}, ${pay.method}, ${pay.reference}, ${JSON.stringify(allocations)}, ${pay.by}, ${Date.now()})`;
+    VALUES (${c.id}, ${paid}, ${pay.method}, ${pay.partOf ? null : pay.reference}, ${JSON.stringify(allocations)}, ${pay.by}, ${Date.now()})`;
   const after = await customerBill(c);
   let settled = false;
   if (after.balance <= 0.004 && after.unpaidClosed <= 0.004 && after.orders.some((o) => o.status === "paid")) {
@@ -137,6 +137,20 @@ export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number
     settled = true;
   }
   return { paid, allocations, receipts, settled, balance: from === "open" ? after.balance : after.unpaidClosed };
+}
+
+/** Closes a bill as it stands. What is still owed stays on it, and can be paid later. */
+export async function closeBill(c: PosCustomer, reason: string, by: string) {
+  const bill = await customerBill(c);
+  await sql`UPDATE orders SET status = 'cancelled', notes = COALESCE(notes || ' | ', '') || 'Empty order dropped on close' WHERE customer_id = ${c.id} AND status = 'open' AND total_amount <= 0`;
+  for (const o of bill.orders) {
+    if (o.status !== "open" || !(o.net > 0)) continue;
+    const full = (o.amountPaid ?? 0) + 0.004 >= o.net;
+    await sql`UPDATE orders SET status = ${full ? "paid" : "closed_unpaid"},
+      notes = COALESCE(notes || ' | ', '') || ${full ? "Closed" : `Closed unpaid (${kes(o.owed)}) by ${by}: ${reason}`} WHERE id = ${o.id}`;
+  }
+  const status = bill.balance > 0.004 ? "closed_unpaid" : "settled";
+  await sql`UPDATE pos_customers SET status = ${status}, close_reason = ${reason}, closed_by = ${by}, closed_at = ${Date.now()} WHERE id = ${c.id}`;
 }
 
 export function registerPosRoutes(app: Express, deps: {
@@ -389,16 +403,7 @@ export function registerPosRoutes(app: Express, deps: {
       if (await hasPendingCustomerPayment(c)) return res.status(409).json({ error: "The guest has paid this bill by M-Pesa and it is waiting in Online bookings & payments. Verify or reject that payment first." });
       const by = who(req);
       if ((await settleDeposit(c, by))?.settled) return res.json(await billJson((await getCustomer(c.id))!));
-      const bill = await customerBill(c);
-      await sql`UPDATE orders SET status = 'cancelled', notes = COALESCE(notes || ' | ', '') || 'Empty order dropped on close' WHERE customer_id = ${c.id} AND status = 'open' AND total_amount <= 0`;
-      for (const o of bill.orders) {
-        if (o.status !== "open" || !(o.net > 0)) continue;
-        const full = (o.amountPaid ?? 0) + 0.004 >= o.net;
-        await sql`UPDATE orders SET status = ${full ? "paid" : "closed_unpaid"},
-          notes = COALESCE(notes || ' | ', '') || ${full ? "Closed" : `Closed unpaid (${kes(o.owed)}) by ${by}: ${reason}`} WHERE id = ${o.id}`;
-      }
-      const status = bill.balance > 0.004 ? "closed_unpaid" : "settled";
-      await sql`UPDATE pos_customers SET status = ${status}, close_reason = ${reason}, closed_by = ${by}, closed_at = ${Date.now()} WHERE id = ${c.id}`;
+      await closeBill(c, reason, by);
       res.json(await billJson((await getCustomer(c.id))!));
     } catch (err: any) { res.status(err?.status ?? 500).json({ error: err?.message ?? "Couldn't close the bill" }); }
   });

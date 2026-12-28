@@ -213,9 +213,11 @@ async function checkBookingBalances(): Promise<CheckResult> {
 
 async function checkOnlinePayments(): Promise<CheckResult> {
   const items: CheckItem[] = [];
-  const confirmedUnpaid = await sql`SELECT id, guest_name, status FROM accommodation_bookings WHERE status IN ('confirmed','checked_in') AND amount_paid <= 0 AND overridden_by IS NULL` as any[];
+  const confirmedUnpaid = await sql`SELECT id, guest_name, status FROM accommodation_bookings b WHERE status IN ('confirmed','checked_in') AND amount_paid <= 0 AND overridden_by IS NULL
+    AND NOT EXISTS (SELECT 1 FROM company_links l WHERE (l.kind = 'room' AND l.source_id = b.id) OR (l.kind = 'group' AND l.source_id = b.group_id))` as any[];
   for (const r of confirmedUnpaid) items.push({ label: `Room booking #${r.id} · ${r.guest_name}`, detail: `Status "${r.status}" with no payment and no recorded override.`, link: "/accommodation" });
-  const evUnpaid = await sql`SELECT id, client_name FROM facility_bookings WHERE status = 'confirmed' AND amount_paid <= 0 AND overridden_by IS NULL` as any[];
+  const evUnpaid = await sql`SELECT id, client_name FROM facility_bookings b WHERE status = 'confirmed' AND amount_paid <= 0 AND overridden_by IS NULL
+    AND NOT EXISTS (SELECT 1 FROM company_links l WHERE (l.kind = 'hall' AND l.source_id = b.id) OR (l.kind = 'group' AND l.source_id = b.group_id))` as any[];
   for (const r of evUnpaid) items.push({ label: `Event #${r.id} · ${r.client_name}`, detail: "Confirmed with no payment and no recorded override.", link: "/facilities" });
   const old = await sql`SELECT id, kind, target_ref, guest_name, amount, created_at FROM online_payments WHERE status = 'pending' AND created_at < ${Date.now() - 24 * 3600_000}` as any[];
   for (const r of old) items.push({ label: `Online payment ${r.target_ref} · ${r.guest_name}`, detail: `${kes(n(r.amount))} waiting for verification since ${nairobiDate(Number(r.created_at))} (over 24 h).`, link: "/online-bookings" });
@@ -344,7 +346,7 @@ export async function runTaxCheck(month: string, ranBy: string, only?: string): 
   const earlier = await sql`SELECT DISTINCT category, source_id FROM documents WHERE doc_type IN ('invoice','receipt') AND created_at < ${start}` as any[];
   const before = new Set(earlier.map((e) => `${e.category}:${e.source_id}`));
   for (const d of docs) {
-    if (d.doc_type === "credit_note" || d.category === "pos_bill" || d.category === "group_bill") continue; // statements of orders and bookings already counted
+    if (d.doc_type === "credit_note" || d.category === "pos_bill" || d.category === "group_bill" || d.category === "company_bill") continue; // statements of orders and bookings already counted
     const k = `${d.category}:${d.source_id}`;
     if (before.has(k)) continue;
     const cur = firstSale.get(k);

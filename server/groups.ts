@@ -136,6 +136,23 @@ const details = (b: any): NewGroup => {
 
 type Part = { kind: "room" | "hall" | "extra"; id: number; due: number };
 const parts = (g: Group): Part[] => [...g.rooms.map((x) => ({ kind: "room" as const, id: x.id, due: x.groupDue })), ...g.halls.map((x) => ({ kind: "hall" as const, id: x.id, due: x.due })), ...g.extras.map((x) => ({ kind: "extra" as const, id: x.id, due: x.due }))].filter((x) => x.due > 0);
+/** Puts money on one room, hall or extra and issues its silent receipt. With `keepRef` false the reference stays on the payment that was shared out. */
+export async function payPart(x: { kind: "room" | "hall" | "extra"; id: number }, take: number, how: { method: string; reference: string | null; moved?: boolean; keepRef?: boolean }, from: { title: string; contact: string; partOf: string }) {
+  const ref = how.keepRef === false ? null : how.reference;
+  const pay = { docType: "receipt" as const, issueDate: issued(), paymentAmount: take, paymentMethod: how.moved ? "deposit" : how.method, paymentReference: how.reference, partOf: from.partOf };
+  let doc: any;
+  if (x.kind === "room") {
+    const b = (await storage.getAccommodationBooking(x.id))!, u = (await storage.updateAccommodationBooking(x.id, { amountPaid: r2(b.amountPaid + take), paymentMethod: how.method, paymentReference: ref ?? b.paymentReference, ...(b.status === "pending_payment" ? { status: "confirmed" } : {}) }))!;
+    doc = await issueDocument(storage, { ...pay, category: "accommodation", sourceId: x.id, recipientName: u.guestName, lineItems: [{ label: `${from.title}, room payment`, amount: take }], totalAmount: u.totalAmount, amountPaid: u.amountPaid, balance: u.totalAmount - u.amountPaid, ...(u.guestExtras ? { covers: "room" as const } : {}) });
+  } else if (x.kind === "hall") {
+    const b = (await storage.getFacilityBooking(x.id))!, u = (await storage.updateFacilityBooking(x.id, { amountPaid: r2(b.amountPaid + take), paymentMethod: how.method, paymentReference: ref ?? b.paymentReference, ...(b.status === "pending_payment" ? { status: "confirmed" } : {}) }))!;
+    doc = await issueDocument(storage, { ...pay, category: "facility", sourceId: x.id, recipientName: u.clientName, lineItems: [{ label: `${from.title}, hall payment`, amount: take }], totalAmount: u.totalAmount, amountPaid: u.amountPaid, balance: u.totalAmount - u.amountPaid });
+  } else {
+    const [u] = await sql`UPDATE group_extras SET amount_paid = amount_paid + ${take}, payment_method = ${how.method}, payment_reference = COALESCE(${ref}, payment_reference) WHERE id = ${x.id} RETURNING *` as any[], total = n(u.total), paid = n(u.amount_paid);
+    doc = await issueDocument(storage, { ...pay, category: "group_extra", sourceId: x.id, recipientName: from.contact, lineItems: [{ label: `${from.title}, ${u.description}`, amount: take }], totalAmount: total, amountPaid: paid, balance: total - paid, taxSplit: { [u.extra]: total }, incomeSplit: { [u.extra]: take } });
+  }
+  return doc;
+}
 /** Shares money across everything the group owes, in proportion, so each room has a payment and can be checked in. Returns the income each part went to. */
 async function share(g: Group, amount: number, how: { method: string; reference: string | null; moved?: boolean }) {
   const list = parts(g), owed = r2(list.reduce((t, x) => t + x.due, 0)), income: Record<string, number> = {}; let left = amount;
@@ -143,18 +160,7 @@ async function share(g: Group, amount: number, how: { method: string; reference:
     const take = i === list.length - 1 ? Math.min(x.due, left) : Math.min(left, x.due, r2(amount * x.due / owed));
     if (!(take > 0)) continue;
     left = r2(left - take);
-    const pay = { docType: "receipt" as const, issueDate: issued(), paymentAmount: take, paymentMethod: how.moved ? "deposit" : how.method, paymentReference: how.reference, partOf: `group booking ${g.number}` };
-    let doc: any;
-    if (x.kind === "room") {
-      const b = (await storage.getAccommodationBooking(x.id))!, u = (await storage.updateAccommodationBooking(x.id, { amountPaid: r2(b.amountPaid + take), paymentMethod: how.method, paymentReference: how.reference ?? b.paymentReference, ...(b.status === "pending_payment" ? { status: "confirmed" } : {}) }))!;
-      doc = await issueDocument(storage, { ...pay, category: "accommodation", sourceId: x.id, recipientName: u.guestName, lineItems: [{ label: `${g.name}, room payment`, amount: take }], totalAmount: u.totalAmount, amountPaid: u.amountPaid, balance: u.totalAmount - u.amountPaid, ...(u.guestExtras ? { covers: "room" as const } : {}) });
-    } else if (x.kind === "hall") {
-      const b = (await storage.getFacilityBooking(x.id))!, u = (await storage.updateFacilityBooking(x.id, { amountPaid: r2(b.amountPaid + take), paymentMethod: how.method, paymentReference: how.reference ?? b.paymentReference, ...(b.status === "pending_payment" ? { status: "confirmed" } : {}) }))!;
-      doc = await issueDocument(storage, { ...pay, category: "facility", sourceId: x.id, recipientName: u.clientName, lineItems: [{ label: `${g.name}, hall payment`, amount: take }], totalAmount: u.totalAmount, amountPaid: u.amountPaid, balance: u.totalAmount - u.amountPaid });
-    } else {
-      const [u] = await sql`UPDATE group_extras SET amount_paid = amount_paid + ${take}, payment_method = ${how.method}, payment_reference = COALESCE(${how.reference}, payment_reference) WHERE id = ${x.id} RETURNING *` as any[], total = n(u.total), paid = n(u.amount_paid);
-      doc = await issueDocument(storage, { ...pay, category: "group_extra", sourceId: x.id, recipientName: g.contact, lineItems: [{ label: `${g.name}, ${u.description}`, amount: take }], totalAmount: total, amountPaid: paid, balance: total - paid, taxSplit: { [u.extra]: total }, incomeSplit: { [u.extra]: take } });
-    }
+    const doc = await payPart(x, take, how, { title: g.name, contact: g.contact, partOf: `group booking ${g.number}` });
     let split: Record<string, number> = { [x.kind === "hall" ? "facility" : "accommodation"]: take };
     try { split = JSON.parse(doc.payloadJson).incomeSplit ?? split; } catch { /* the whole share */ }
     for (const [k, v] of Object.entries(split)) income[k] = r2((income[k] ?? 0) + n(v));

@@ -52,7 +52,7 @@ export interface DocLineItem {
 export interface DocPayload {
   docType: "invoice" | "receipt" | "credit_note" | "quotation";
   docNumber: number;
-  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill";
+  category: "accommodation" | "facility" | "bar" | "restaurant" | "movie" | "tenancy" | "water" | "water_bill" | "water_deposit" | "pos_bill" | "wifi" | "shop" | "guest_deposit" | "group_extra" | "group_bill" | "company_bill";
   customDocNumber?: string; // overrides the auto "INV-00001"/"RCT-00001" label (e.g. a module's own sequence number like RENT-000012)
   recipientName: string;
   recipientEmail?: string | null;
@@ -97,6 +97,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   pos_bill: "Bar & Restaurant",
   group_extra: "Group booking",
   group_bill: "Group booking",
+  company_bill: "Company account",
 };
 
 // Company identifiers printed under the hotel contact lines on invoices, receipts and

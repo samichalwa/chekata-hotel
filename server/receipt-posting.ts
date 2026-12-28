@@ -17,8 +17,8 @@ export const ORIGINAL_DOC = (alias: string) => sql.unsafe(`(COALESCE(${alias}.pa
 // (see rent-cash.ts) in the Tenants module — never post those receipts a second time.
 // Water meter deposits post their own journal (Dr bank, Cr deposits held) and are never income.
 // A bill paid from a deposit held is not new money: guest-deposits.ts moves it from Deposits to income.
-// Bar & restaurant customer bills (pos_bill) and group bills (group_bill) are statements only — the receipts of each order, room, hall or extra carry the money.
-export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.category = 'water_deposit' OR ${alias}.category IN ('pos_bill', 'group_bill') OR COALESCE(${alias}.payload_json::jsonb ->> 'paymentMethod', '') = 'deposit' OR ${alias}.category = 'tenancy' AND ${alias}.doc_type = 'receipt' AND EXISTS (
+// Bar & restaurant customer bills (pos_bill) group bills (group_bill) and company payments (company_bill) are statements only — the receipts of each order, room, hall or extra carry the money.
+export const NOT_SELF_POSTED = (alias: string) => sql.unsafe(`NOT (${alias}.category = 'water_deposit' OR ${alias}.category IN ('pos_bill', 'group_bill', 'company_bill') OR COALESCE(${alias}.payload_json::jsonb ->> 'paymentMethod', '') = 'deposit' OR ${alias}.category = 'tenancy' AND ${alias}.doc_type = 'receipt' AND EXISTS (
   SELECT 1 FROM journal_entries j WHERE j.source_module = 'tenants' AND j.source_id = ${alias}.source_id AND j.status = 'posted' AND j.description LIKE 'Payment received%'))`);
 
 const nairobiDate = (ms: number) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10);

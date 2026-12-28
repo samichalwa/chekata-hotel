@@ -39,6 +39,7 @@ const categoryLabel: Record<string, string> = {
   tenancy: "Shop rent",
   pos_bill: "Bar & Restaurant bill",
   group_bill: "Group booking",
+  company_bill: "Company account",
   group_extra: "Group booking",
 };
 

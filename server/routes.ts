@@ -37,6 +37,7 @@ import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
 import { registerWasteRoutes } from "./waste";
+import { companyOf, companyRefusal, registerCompanyLink, registerCompanyRoutes } from "./companies";
 import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
 import { eventMoved, registerEventSheetRoutes } from "./event-sheets";
 import { registerQuotationLink, registerQuotationRoutes } from "./quotations";
@@ -359,6 +360,7 @@ export async function registerRoutes(
   // unguessable random string; a mismatch or missing document returns a generic 404 so we never
   // reveal whether a given id exists. ----------
   registerQuotationLink(app);
+  registerCompanyLink(app);
   app.get("/api/public/documents/:id/pdf", async (req, res) => {
     try {
       const token = typeof req.query.token === "string" ? req.query.token : "";
@@ -705,7 +707,7 @@ export async function registerRoutes(
       // Confirming or checking in needs a payment (this same save counts), or a recorded
       // confirm-without-payment. Nobody can skip that by setting the status directly.
       if ((data.status === "confirmed" || data.status === "checked_in") && data.status !== before.status) {
-        const no = unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status);
+        const no = (await companyOf("room", before)) ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status);
         if (no) return res.status(409).json({ error: no });
       }
       // Check in always needs a saved guest ID, whoever is signed in. The only way round it is
@@ -715,7 +717,7 @@ export async function registerRoutes(
       }
       // Check-out needs the bill settled, bar and restaurant charges to the room included. A payment in this same save counts.
       if (data.status === "checked_out" && before.status !== "checked_out") {
-        const no = owedRefusal((req as any).user, { ...before, ...data } as any);
+        const no = await companyRefusal("room", before) ?? ((await companyOf("room", before)) ? null : owedRefusal((req as any).user, { ...before, ...data } as any));
         if (no) return res.status(409).json({ error: no });
       }
       // A room waiting for housekeeping can't take a guest until it is marked Ready (undoing a check-out is fine).
@@ -882,7 +884,7 @@ export async function registerRoutes(
       const data = eventInput.partial().parse(req.body);
       // Same rule as rooms: confirming or completing needs a payment or a recorded reason.
       if ((data.status === "confirmed" || data.status === "completed") && data.status !== before.status) {
-        const no = unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status, "EVT006");
+        const no = (await companyOf("hall", before)) ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status, "EVT006");
         if (no) return res.status(409).json({ error: no });
       }
       const next = { facilityId: data.facilityId ?? before.facilityId, eventDate: data.eventDate ?? before.eventDate,
@@ -3726,6 +3728,7 @@ export async function registerRoutes(
   registerEventSheetRoutes(app);
   registerCancellationRoutes(app);
   registerWasteRoutes(app);
+  registerCompanyRoutes(app, { checkRecordPayment });
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);
   registerInspectionRoutes(app);

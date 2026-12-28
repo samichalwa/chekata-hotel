@@ -1542,7 +1542,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     id SERIAL PRIMARY KEY, group_id INTEGER NOT NULL, extra TEXT NOT NULL, description TEXT NOT NULL, day TEXT NOT NULL, quantity NUMERIC(12,2) NOT NULL, price NUMERIC(14,2) NOT NULL, total NUMERIC(14,2) NOT NULL,
     amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0, credited NUMERIC(14,2) NOT NULL DEFAULT 0, payment_method TEXT, payment_reference TEXT, status TEXT NOT NULL DEFAULT 'active', created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_group_extras ON group_extras (group_id)`);
-  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('booking_group', 'GRP', 1, 4), ('quotation', 'QUO', 1, 4), ('waste', 'WST', 1, 4) ON CONFLICT (sequence_key) DO NOTHING`;
+  await sql`INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('booking_group', 'GRP', 1, 4), ('quotation', 'QUO', 1, 4), ('waste', 'WST', 1, 4), ('company', 'CMP', 1, 4), ('company_payment', 'CPY', 1, 4) ON CONFLICT (sequence_key) DO NOTHING`;
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotations (
     id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, email TEXT, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '', notes TEXT, payer TEXT NOT NULL,
     lines_json TEXT NOT NULL, total NUMERIC(14,2) NOT NULL, status TEXT NOT NULL DEFAULT 'draft', token TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, sent_at BIGINT, decided_at BIGINT, decided_by TEXT, reason TEXT, booked_json TEXT)`);
@@ -1552,6 +1552,12 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS waste_records (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, store_id INTEGER NOT NULL, day TEXT NOT NULL, what TEXT NOT NULL, lines_json TEXT NOT NULL, reason TEXT NOT NULL, note TEXT, value NUMERIC(14,2) NOT NULL,
     change_id INTEGER, done_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await ensureColumn("settings", "waste_account_id", "INTEGER");
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS companies (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT NOT NULL, phone TEXT, email TEXT, kra_pin TEXT, address TEXT,
+    credit_limit NUMERIC(14,2) NOT NULL DEFAULT 0, days INTEGER NOT NULL, notes TEXT, active INTEGER NOT NULL DEFAULT 1, token TEXT NOT NULL, sent_month TEXT, sent_at BIGINT, sent_by TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_companies_name ON companies (lower(name))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS company_links (kind TEXT NOT NULL, source_id INTEGER NOT NULL, company_id INTEGER NOT NULL, linked_by TEXT NOT NULL, linked_at BIGINT NOT NULL, PRIMARY KEY (kind, source_id))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS company_payments (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, company_id INTEGER NOT NULL, amount NUMERIC(14,2) NOT NULL, extra NUMERIC(14,2) NOT NULL DEFAULT 0, payment_method TEXT NOT NULL, payment_reference TEXT,
+    parts_json TEXT NOT NULL, paid_on TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS supplier_quotes (id SERIAL PRIMARY KEY, requisition_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL, reference TEXT, quoted_on TEXT NOT NULL, valid_until TEXT, delivery_days INTEGER, note TEXT,
     prices_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (requisition_id, supplier_id))`);
   await ensureColumn("settings", "quote_min_count", "INTEGER NOT NULL DEFAULT 0");

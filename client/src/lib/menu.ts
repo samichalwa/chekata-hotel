@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Accommodation", title: "Rooms & rates", url: "/accommodation/rooms", icon: DoorOpen },
     { sub: "Accommodation", title: "Group bookings", url: "/groups", icon: UsersRound },
     { sub: "Accommodation", title: "Guests", url: "/guests", icon: Contact },
+    { sub: "Accommodation", title: "Company accounts", url: "/companies", icon: Building2 },
     { sub: "Accommodation", title: "Cancellation rules", url: "/cancellation-rules", icon: CalendarX2 },
     { sub: "Quotations", title: "Quotations", url: "/quotations", icon: FileText },
     { sub: "Quotations", title: "Quotation setup", url: "/quotations/setup", icon: SlidersHorizontal },
