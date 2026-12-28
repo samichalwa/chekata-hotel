@@ -106,7 +106,7 @@ export function matchIncomeLines(a: Assumptions, adjustments: Adjustments): { as
   }
   const blank = (s: Assumptions["streams"][number]) => s.price === null && s.volume === null && !Object.entries(a.monthly ?? {}).some(([k, by]) => k.startsWith(`streams.${s.id}.`) && Object.values(by).some(Boolean));
   const streams = a.streams.filter((s) => !(RETIRED.includes(s.id) && blank(s))).map((s) => ({ ...s, name: STREAM_ROWS.find((r) => r[0] === s.id)?.[1] ?? s.name }));
-  for (const [id, name, unit] of STREAM_ROWS) if (!streams.some((s) => s.id === id)) streams.push({ id, name, unit, price: null, volume: null, start: null, costPct: 0 });
+  for (const [id, name, unit] of STREAM_ROWS) if (!streams.some((s) => s.id === id)) streams.push({ id, name, unit, price: null, volume: null, start: a.openingMonth, costPct: 0 });
   return { assumptions: tidyMonthly({ ...a, streams }), adjustments: next };
 }
 
@@ -284,7 +284,7 @@ export function totalsOf(lines: { group: Group; amounts: number[] }[], n: number
 export function startingAssumptions(): Assumptions {
   const staff: [string, number, number][] = [["Operations Manager", 1, 60000], ["Front Office Associate (AM/PM flex)", 1, 20000], ["Accounts / eTIMS (part-time 3–4 days/wk)", 1, 12000], ["Chef (Head of Kitchen)", 1, 30000], ["Cook", 1, 22000],
     ["F&B Service / Waitstaff", 2, 15000], ["Bartender", 1, 18000], ["Housekeeping Attendant (incl. Laundry)", 2, 15000], ["Maintenance Technician", 1, 10000], ["Security", 1, 12000], ["Pool Attendant / grounds", 1, 15000], ["Conference/Events Coordinator", 0, 20000], ["Stores / Receiving", 0, 22000]];
-  const known: Record<string, [number | null, number | null, string | null]> = { electricity: [32, null, "2027-03"], water: [7738.75, 1, "2027-03"], wifi: [500, null, null], shop: [null, null, "2027-03"] };
+  const known: Record<string, [number | null, number | null, string | null]> = { electricity: [32, null, "2027-03"], water: [7738.75, 1, "2027-03"], wifi: [500, null, "2027-03"] };
   const cost = (...annual: [number, number, number]) => ({ annual, before: 0 });
   return {
     startMonth: "2027-01", openingMonth: "2027-03",
@@ -298,8 +298,8 @@ export function startingAssumptions(): Assumptions {
     conference: { delegates: 60, minimum: 30, events: 1, rate: 1200 },
     staff: staff.map(([position, count, salary], i) => ({ id: `p${i + 1}`, position, count, salary, start: null })),
     payroll: { raise: 8, benefits: 7.5, nita: 50 },
-    shops: ([["SH01", 5000, null], ["SH02", 5500, null], ["SH03", 6000, null], ["SH04", 7000, "2027-03"], ["SH05", 6000, null]] as [string, number, string | null][]).map(([name, rent, start]) => ({ id: name.toLowerCase(), name, rent, start })),
-    streams: STREAM_ROWS.map(([id, name, unit]) => { const [price, volume, start] = known[id] ?? [null, null, null]; return { id, name, unit, price, volume, start, costPct: 0 }; }),
+    shops: ([["SH01", 5000, "2027-03"], ["SH02", 5500, "2027-03"], ["SH03", 6000, "2027-03"], ["SH04", 7000, "2027-03"], ["SH05", 6000, "2027-03"]] as [string, number, string | null][]).map(([name, rent, start]) => ({ id: name.toLowerCase(), name, rent, start })),
+    streams: STREAM_ROWS.map(([id, name, unit]) => { const [price, volume, start] = known[id] ?? [null, null, "2027-03"]; return { id, name, unit, price, volume, start, costPct: 0 }; }),
     costs: { utilities: cost(600000, 650000, 700000), maintenance: cost(240000, 408000, 444000), marketing: cost(600000, 400000, 400000), insurance: cost(200000, 200000, 200000), admin: cost(900000, 700000, 700000) },
     commission: { rate: 12, share: 20 },
     assets: [{ id: "building", name: "Building and fit-out", cost: 35000000, years: 10 }, { id: "equipment", name: "Equipment and furniture", cost: 10000000, years: 7 }],
