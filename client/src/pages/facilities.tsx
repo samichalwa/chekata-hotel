@@ -8,7 +8,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, PartyPopper, CalendarCheck, MessageCircle, Undo2, ShieldCheck } from "lucide-react";
+import { Plus, Pencil, Trash2, PartyPopper, CalendarCheck, ClipboardList, MessageCircle, Undo2, ShieldCheck } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -23,7 +23,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { may, useCurrentUser } from "@/hooks/use-auth";
+import { Link } from "wouter";
 import { formatKES, formatDate, hoursBetween, nowTs, titleCase } from "@/lib/format";
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
@@ -394,6 +395,7 @@ export default function Facilities() {
   const { data: facilities = [], isLoading: facilitiesLoading } = useQuery<Facility[]>({ queryKey: ["/api/facilities"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<FacilityBooking[]>({ queryKey: ["/api/facility-bookings"] });
 
+  const { data: user } = useCurrentUser();
   const payWaiting = useWaitingExceptions("event_without_payment");
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -473,6 +475,7 @@ export default function Facilities() {
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               {b.groupId && <GroupLink id={b.groupId} />}
+                              {b.status !== "cancelled" && may(user, "EVT013") && <Button size="icon" variant="ghost" title="Work sheet" asChild><Link href={`/event-sheets?booking=${b.id}`} data-testid={`link-work-sheet-${b.id}`}><ClipboardList className="h-4 w-4" /></Link></Button>}
                               {b.status !== "cancelled" && !b.groupId && (
                                 <RecordPaymentButton endpoint={`/api/facility-bookings/${b.id}/record-payment`} due={b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)}
                                   guestName={b.clientName} summary={`${f?.name ?? "Facility"} · ${formatDate(b.eventDate)}${b.startTime && b.endTime ? ` · ${b.startTime}–${b.endTime}` : ""}`}

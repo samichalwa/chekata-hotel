@@ -27,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Quotations", title: "Quotations", url: "/quotations", icon: FileText },
     { sub: "Quotations", title: "Quotation setup", url: "/quotations/setup", icon: SlidersHorizontal },
     { sub: "Events", title: "Conference & events", url: "/facilities", icon: PartyPopper },
+    { sub: "Events", title: "Event work sheets", url: "/event-sheets", icon: ClipboardList },
     { sub: "Events", title: "Movie room seats", url: "/movie-room", icon: Clapperboard, page: "Movie room" },
     { sub: "Cashier shifts", title: "My shift", url: "/cashier-shift", icon: Banknote, page: "Cashier shift" },
     { sub: "Cashier shifts", title: "All shifts", url: "/cashier-shift/all", icon: ScrollText },

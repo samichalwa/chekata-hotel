@@ -1546,6 +1546,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotations (
     id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, email TEXT, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '', notes TEXT, payer TEXT NOT NULL,
     lines_json TEXT NOT NULL, total NUMERIC(14,2) NOT NULL, status TEXT NOT NULL DEFAULT 'draft', token TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, sent_at BIGINT, decided_at BIGINT, decided_by TEXT, reason TEXT, booked_json TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS event_sheets (booking_id INTEGER PRIMARY KEY, data_json TEXT NOT NULL, saved_by TEXT NOT NULL, saved_at BIGINT NOT NULL, sent_at BIGINT, sent_by TEXT, sent_key TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotation_setup (id INTEGER PRIMARY KEY, days INTEGER NOT NULL, terms TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`ALTER TABLE document_stamp ADD COLUMN IF NOT EXISTS known TEXT`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_tills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, float_amount NUMERIC(14,2) NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
@@ -2041,6 +2042,9 @@ CREATE TABLE IF NOT EXISTS notifications (
           { code: "maintenance", label: "Maintenance" },
         ],
       },
+      { key: "hall_layout", label: "Hall Layout", items: [["theatre", "Theatre (rows of chairs)"], ["classroom", "Classroom (tables and chairs)"], ["u_shape", "U-shape"], ["boardroom", "Boardroom"], ["banquet", "Banquet (round tables)"], ["cocktail", "Cocktail (standing)"]].map(([code, label]) => ({ code, label })) },
+      { key: "event_equipment", label: "Event Equipment", items: [["projector", "Projector and screen"], ["microphone", "Microphone"], ["speakers", "Speakers"], ["flip_chart", "Flip chart and markers"], ["extension", "Extension cable"], ["podium", "Podium"], ["water", "Drinking water"], ["notepads", "Notepads and pens"]].map(([code, label]) => ({ code, label })) },
+      { key: "event_team", label: "Event Team", items: [["everyone", "Everyone"], ["kitchen", "Kitchen"], ["waiters", "Waiters"], ["housekeeping", "Housekeeping"], ["front_office", "Front office"], ["maintenance", "Maintenance"]].map(([code, label]) => ({ code, label })) },
     ];
     for (const list of listDefs) {
       const existing = await sql`SELECT id FROM definition_lists WHERE list_key = ${list.key}`;

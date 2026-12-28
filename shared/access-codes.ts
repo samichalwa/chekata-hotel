@@ -77,6 +77,7 @@ const REGISTER: Entry[] = [
   ["QUO001", "QUOTE", "Quotations", "/quotations", [["QUO002", "Write and send quotations"], ["QUO003", "Accept a quotation and make the booking"]]],
   ["QUO004", "QUOTE", "Quotation setup", "/quotations/setup", [["QUO005", "Change quotation setup"]]],
   ["EVT001", "EVENT", "Conference & events", "/facilities", [["EVT002", "Create or change an event booking"], ["EVT003", "Record an event payment"], ["EVT004", "Cancel or delete an event booking"], ["EVT005", "Issue an event credit note"], ["EVT006", "Confirm an event without payment"], ["EVT007", "Add or change facilities"]]],
+  ["EVT013", "EVENT", "Event work sheets", "/event-sheets", [["EVT014", "Fill in and send event work sheets"]]],
   ["EVT008", "EVENT", "Movie room seats", "/movie-room", [["EVT009", "Sell a movie seat"], ["EVT010", "Change, cancel or take payment for a movie seat"], ["EVT011", "Issue a movie credit note"], ["EVT012", "Add or change movie shows"]]],
   ["REV001", "REVWS", "Read reviews", "/guest-reviews"],
   ["REV002", "REVWS", "Download reviews", "/guest-reviews/download"],

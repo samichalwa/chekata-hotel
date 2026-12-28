@@ -35,6 +35,7 @@ import { registerBookingLineRoutes } from "./booking-lines";
 import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
+import { eventMoved, registerEventSheetRoutes } from "./event-sheets";
 import { registerQuotationLink, registerQuotationRoutes } from "./quotations";
 import { registerCashShiftRoutes } from "./cash-shifts";
 import { quoteStay, registerRoomPriceRoutes, stayLines } from "./room-prices";
@@ -888,6 +889,7 @@ export async function registerRoutes(
         return storage.updateFacilityBooking(id, data);
       });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
+      if (moved || (updated.status === "cancelled" && before.status !== "cancelled")) void eventMoved(id, (req as any).user?.fullName ?? "Staff");
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
       if (before.status === "pending_payment" && paymentDelta > 0 && data.status === undefined) {
@@ -3712,6 +3714,7 @@ export async function registerRoutes(
   registerBookingLineRoutes(app);
   registerGroupRoutes(app, { checkRecordPayment });
   registerQuotationRoutes(app);
+  registerEventSheetRoutes(app);
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);
   registerInspectionRoutes(app);

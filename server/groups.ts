@@ -14,6 +14,7 @@ import { idOf, nextNumber } from "./payables";
 import { inFlight } from "./payment-refs";
 import { companyDisplayName, drawCompanyHeaderName, type DocLineItem } from "./pdf";
 import { stayLines } from "./room-prices";
+import { eventMoved } from "./event-sheets";
 import { creditAndSettle, moneyDate } from "./settlements";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
 import { sendSms } from "./sms";
@@ -242,6 +243,7 @@ export function registerGroupRoutes(app: Express, { checkRecordPayment }: { chec
     const inside = g.rooms.filter((r) => r.status === "checked_in" || r.status === "checked_out");
     if (inside.length) throw new ShopError(`${inside.map((r) => r.room).join(", ")} ${inside.length === 1 ? "has" : "have"} already been used. Cancel the other rooms one by one.`, 409);
     await sql.begin(async (tx: any) => { for (const t of ["accommodation_bookings", "facility_bookings", "group_extras"]) await tx`UPDATE ${tx(t)} SET status = 'cancelled' WHERE group_id = ${id} AND status <> 'cancelled'`; });
+    for (const h of g.halls) if (h.status !== "cancelled") void eventMoved(h.id, who(req));
     await refresh(id);
     void notifyModuleUsers("accommodation", { category: "booking", title: `Group cancelled: ${g.name}`, body: `${g.number}, by ${who(req)}.${g.paid ? ` ${kes(g.paid)} was paid. Refund it or keep it as a deposit.` : ""}`, linkPath: LINK }, (req as any).user?.id);
     res.json({ ok: true });

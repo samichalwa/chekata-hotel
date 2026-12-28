@@ -9,6 +9,7 @@
 // module they haven't been granted.
 import { storeAllowed } from "@shared/store-access";
 import { holdsMenu, holdsPage } from "./access-menus";
+import { may } from "./access-store";
 import type { Express, Request } from "express";
 import { sql, storage } from "./storage";
 import { parseReceiptPosting } from "@shared/receipt-posting";
@@ -537,6 +538,12 @@ export async function notifyModuleUsers(moduleKey: ModuleKey, input: NotifyInput
   } catch (err) {
     console.error("[notifications] failed to resolve recipients:", err);
   }
+}
+
+/** Everyone who may do this one thing, by its permission code. For a page several departments share. */
+export async function notifyHolders(code: string, input: NotifyInput, excludeUserId?: number): Promise<void> {
+  try { await notifyUserIds((await storage.listUsers()).filter((u: any) => u.active && u.id !== excludeUserId && may(u, code)).map((u: any) => u.id as number), input); }
+  catch (err) { console.error("[notifications] failed to resolve recipients:", err); }
 }
 
 // Notify the active user whose full name matches (requesters are stored by name).
