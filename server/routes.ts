@@ -30,6 +30,7 @@ import { canUseStore, inMyStores, readStoreAccess, registerStoreAccess } from ".
 import { registerWifiRadiusRoutes, registerWifiRoutes } from "./wifi";
 import { registerHousekeepingRoutes } from "./housekeeping";
 import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange } from "./cleaning";
+import { registerBankMatchingRoutes } from "./bank-matching";
 import { registerCashShiftRoutes } from "./cash-shifts";
 import { registerInspectionRoutes } from "./inspections";
 import { registerReviewAlertRoute, registerReviewStaffRoutes } from "./reviews";
@@ -75,7 +76,7 @@ import {
   insertTableSchema, insertMaintenanceIssueSchema, MAINTENANCE_CATEGORIES,
   insertChartOfAccountSchema, insertAccountingPeriodSchema,
   insertJournalEntrySchema, insertJournalEntryLineSchema,
-  insertBankAccountSchema, insertBankReconciliationSchema,
+  insertBankAccountSchema,
   insertApprovalMatrixRuleSchema, approvalMatrixRuleBaseSchema,
   insertDefinitionListSchema, insertDefinitionListItemSchema,
   insertInventoryItemSchema,
@@ -2101,26 +2102,7 @@ export async function registerRoutes(
     res.status(204).end();
   });
 
-  // ---------- Bank / Cash Reconciliations ----------
-  app.get("/api/finance/bank-reconciliations", requireModule("finance"), async (_req, res) => {
-    res.json(await storage.listBankReconciliations());
-  });
-  app.post("/api/finance/bank-reconciliations", requireModule("finance"), async (req, res) => {
-    try {
-      const data = insertBankReconciliationSchema.parse({ ...req.body, createdAt: Date.now() });
-      res.status(201).json(await storage.createBankReconciliation(data));
-    } catch (err) { handleZodError(res, err); }
-  });
-  app.patch("/api/finance/bank-reconciliations/:id", requireModule("finance"), async (req, res) => {
-    try {
-      const data = insertBankReconciliationSchema.partial().parse(req.body);
-      const user = (req as any).user;
-      if (data.status === "completed") { (data as any).completedAt = Date.now(); (data as any).completedBy = user?.username; }
-      const updated = await storage.updateBankReconciliation(Number(req.params.id), data);
-      if (!updated) return res.status(404).json({ error: "Reconciliation not found" });
-      res.json(updated);
-    } catch (err) { handleZodError(res, err); }
-  });
+  registerBankMatchingRoutes(app);
 
   // ---------- Payment Vouchers ----------
   app.get("/api/finance/payment-vouchers", requireModule("finance-daily"), async (_req, res) => {

@@ -1,3 +1,4 @@
+import { BankMatching } from "@/components/bank-matching";
 import { VOUCHER_PRINTABLE } from "@shared/stamp";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
@@ -539,6 +540,7 @@ function BankAccountFormDialog({ account, accounts, trigger }: { account?: BankA
 
 function BankAccountsTab() {
   const { toast } = useToast();
+  const [matching, setMatching] = useState<BankAccount | null>(null);
   const { data: bankAccounts = [], isLoading } = useQuery<BankAccount[]>({ queryKey: ["/api/finance/bank-accounts"] });
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const deleteBankAccount = useMutation({
@@ -546,6 +548,7 @@ function BankAccountsTab() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/finance/bank-accounts"] }); toast({ title: "Bank account deleted" }); },
     onError: (err: Error) => toast({ title: "Couldn't delete bank account", description: err.message, variant: "destructive" }),
   });
+  if (matching) return <BankMatching accountId={matching.id} name={matching.name} onBack={() => setMatching(null)} />;
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-border">
@@ -574,7 +577,8 @@ function BankAccountsTab() {
                   <TableCell className="text-right tabular-nums">{formatKES(b.openingBalance)}</TableCell>
                   <TableCell><Badge variant={b.active ? "secondary" : "outline"}>{b.active ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => setMatching(b)} data-testid={`button-match-${b.id}`}>Match statement</Button>
                       <BankAccountFormDialog account={b} accounts={accounts} trigger={<Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-bank-account-${b.id}`}><Pencil className="h-4 w-4" /></Button>} />
                       <AlertDialog>
                         <AlertDialogTrigger asChild><Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-bank-account-${b.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>

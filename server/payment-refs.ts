@@ -43,6 +43,7 @@ const SOURCES: { table: string; label: string }[] = [
   { table: "assets", label: "an asset sale" },
   { table: "salary_advances", label: "a salary advance" },
   { table: "salary_advance_recoveries", label: "a salary advance paid back" },
+  { table: "bank_line_entries", label: "a payment recorded from the bank statement" },
 ];
 
 /** Returns a human description of where the reference was already used, or null when it is free. */

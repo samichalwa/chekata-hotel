@@ -5,7 +5,7 @@ import {
   menuItems, orders, orderItems, staff, expenses, settings, documents,
   users, passwordResetTokens, taxes, tables, maintenanceIssues, MODULE_KEYS,
   chartOfAccounts, accountingPeriods, journalEntries, journalEntryLines,
-  bankAccounts, bankReconciliations, paymentVouchers, documentSequences,
+  bankAccounts, paymentVouchers, documentSequences,
   approvalMatrixRules, definitionLists, definitionListItems,
   stores, inventoryItems, stockLedger, suppliers,
   purchaseRequisitions, purchaseRequisitionLines, purchaseOrders, purchaseOrderLines,
@@ -52,7 +52,6 @@ import type {
   JournalEntry, InsertJournalEntry,
   JournalEntryLine, InsertJournalEntryLine,
   BankAccount, InsertBankAccount,
-  BankReconciliation, InsertBankReconciliation,
   PaymentVoucher, InsertPaymentVoucher,
   ApprovalMatrixRule, InsertApprovalMatrixRule,
   DefinitionList, InsertDefinitionList,
@@ -1516,6 +1515,15 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("documents", "taken_by", "TEXT");
   await ensureColumn("journal_entries", "taken_by_id", "INTEGER");
   await sql.unsafe(`CREATE INDEX IF NOT EXISTS ix_journal_entries_taken ON journal_entries (taken_by_id, created_at)`);
+  // Bank matching: statement lines, the ledger entries each one covers, and entries recorded from a line.
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_match_setup (bank_account_id INTEGER PRIMARY KEY, map_json TEXT, start_date TEXT NOT NULL, start_balance NUMERIC(16,2))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_statement_lines (
+    id SERIAL PRIMARY KEY, bank_account_id INTEGER NOT NULL, upload_id TEXT NOT NULL, file_name TEXT NOT NULL, uploaded_by TEXT NOT NULL, uploaded_at BIGINT NOT NULL,
+    day TEXT NOT NULL, reference TEXT, details TEXT NOT NULL DEFAULT '', amount NUMERIC(16,2) NOT NULL, balance NUMERIC(16,2), line_key TEXT NOT NULL,
+    how TEXT, matched_by TEXT, matched_at BIGINT, held INTEGER NOT NULL DEFAULT 0, UNIQUE (bank_account_id, line_key))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_matches (id SERIAL PRIMARY KEY, line_id INTEGER NOT NULL, journal_entry_id INTEGER NOT NULL, gl_account_id INTEGER NOT NULL, UNIQUE (journal_entry_id, gl_account_id))`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS bank_line_entries (id SERIAL PRIMARY KEY, line_id INTEGER NOT NULL, journal_entry_id INTEGER NOT NULL, payment_reference TEXT)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_reconciliation_month ON bank_reconciliations (bank_account_id, statement_date)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_tills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, float_amount NUMERIC(14,2) NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_till_name ON cash_tills (lower(name))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_shift_setup (id INTEGER PRIMARY KEY, allowed NUMERIC(14,2) NOT NULL DEFAULT 0, account_id INTEGER, updated_by TEXT, updated_at BIGINT)`);
@@ -2464,9 +2472,6 @@ export interface IStorage {
   deleteBankAccount(id: number): Promise<{ changes: number }>;
 
   // Finance: Bank Reconciliations
-  listBankReconciliations(): Promise<BankReconciliation[]>;
-  createBankReconciliation(data: InsertBankReconciliation): Promise<BankReconciliation>;
-  updateBankReconciliation(id: number, data: Partial<InsertBankReconciliation>): Promise<BankReconciliation | undefined>;
 
   // Finance: Payment Vouchers
   listPaymentVouchers(): Promise<PaymentVoucher[]>;
@@ -3494,15 +3499,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ---------------- Finance: Bank Reconciliations ----------------
-  async listBankReconciliations() {
-    return db.select().from(bankReconciliations);
-  }
-  async createBankReconciliation(data: InsertBankReconciliation) {
-    return (await db.insert(bankReconciliations).values(data).returning())[0];
-  }
-  async updateBankReconciliation(id: number, data: Partial<InsertBankReconciliation>) {
-    return (await db.update(bankReconciliations).set(data).where(eq(bankReconciliations.id, id)).returning())[0];
-  }
 
   // ---------------- Finance: Payment Vouchers ----------------
   async listPaymentVouchers() {
