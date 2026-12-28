@@ -67,6 +67,7 @@ export function RoomTab({ info }: { info: Info }) {
           <p className="text-sm text-muted-foreground tabular-nums">{niceDate(a.checkIn)} → {niceDate(a.checkOut)} · {a.nights} night{a.nights > 1 ? "s" : ""} · {guests} guest{guests === "2" ? "s" : ""}</p>
           <p className="text-sm tabular-nums">{pick.priceText}. Total <span className="font-semibold">{formatKES(pick.stayTotal)}</span></p>
           {balance > 0 && <p className="text-sm text-muted-foreground tabular-nums">Pay {formatKES(pick.payNow)} now ({info.roomPayPercent}%) · balance {formatKES(balance)} at check-in</p>}
+          {info.roomCancelRule && <p className="border-t pt-2 text-sm" data-testid="text-cancel-rule"><span className="font-medium">Cancelling: </span>{info.roomCancelRule}</p>}
         </Card>
         <Card className="p-4 space-y-4">
           <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />

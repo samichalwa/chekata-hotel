@@ -6,6 +6,7 @@ import { requireModule } from "./auth";
 import { bookHall, bookRoom, day, invoiceHall, invoiceRoom, priceLines, readContact, takenLines, type For } from "./booking-lines";
 import { runWithEnvironment } from "./db-context";
 import { hotelToday, notifyModuleUsers } from "./director";
+import { ruleNote } from "./cancel-rule";
 import { sendTransactionalEmail } from "./email";
 import { createGroup } from "./groups";
 import { oneAtATime } from "./guards";
@@ -37,8 +38,9 @@ async function read(b: any) {
   return { name, title, phone: c.phone, email: c.email, notes: c.notes, payer: c.payer, expires_on: expires as string, terms: str(b?.terms, 4000), lines_json: JSON.stringify(lines), total: linesTotal(lines) };
 }
 async function pdf(q: Quote) {
+  const rule = await ruleNote([...(q.lines.some((l) => l.kind === "room") ? ["rooms" as const] : []), ...(q.lines.some((l) => l.kind === "hall") ? ["halls" as const] : [])]);
   return buildDocumentPdf(await storage.getSettings(), { docType: "quotation", docNumber: q.id, customDocNumber: q.number, category: "group_bill", recipientName: q.name, recipientEmail: q.email, issueDate: day(q.issuedOn), validUntil: day(q.expiresOn), lineItems: q.lines.map((l) => ({ label: l.label, detail: l.detail, amount: l.amount })),
-    totalAmount: q.total, amountPaid: 0, balance: 0, notes: [`For: ${q.title}`, q.notes, q.terms && `Terms\n${q.terms}`].filter(Boolean).join("\n\n"), stamp: await stampFor("quotation") });
+    totalAmount: q.total, amountPaid: 0, balance: 0, notes: [`For: ${q.title}`, q.notes, q.terms && `Terms\n${q.terms}`, rule].filter(Boolean).join("\n\n"), stamp: await stampFor("quotation") });
 }
 const file = (res: any, q: Quote, b: Buffer) => { res.setHeader("Content-Type", "application/pdf"); res.setHeader("Content-Disposition", `inline; filename="quotation-${q.number}.pdf"`); res.send(b); };
 

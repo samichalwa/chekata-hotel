@@ -1,6 +1,8 @@
 // Public online booking (no login): guests view scheduled shows, pick movie seats or request a
 // restaurant/bar table, pay by M-Pesa and paste the confirmation SMS. Nothing is held until a
 // readable, unused, sufficient M-Pesa message is submitted; the office then verifies or rejects.
+import { ruleAt } from "./cancel-rule";
+import { ruleText } from "@shared/cancellation";
 import { roomPrices, stayLines } from "./room-prices";
 import { nightsText, priceStay, stayTotal, type Night } from "@shared/room-prices";
 import { may } from "./access-store";
@@ -397,8 +399,8 @@ export function registerPublicBookingRoutes(app: Express) {
 
   app.get("/api/public/booking-info", async (_req, res) => {
     try {
-      const s = await storage.getSettings();
-      res.json({
+      const s = await storage.getSettings(), rule = await ruleAt();
+      res.json({ roomCancelRule: rule ? ruleText(rule.rooms, "arrival") : null,
         hotelName: s.hotelName, hotelPhone: s.hotelPhone, hotelEmail: s.hotelEmail,
         movieEnabled: !!s.publicMovieBookingEnabled, tableEnabled: !!s.publicTableBookingEnabled, roomEnabled: !!s.publicRoomBookingEnabled,
         roomPayPercent: payPercent(s), roomMaxNights: s.publicRoomMaxNights || 30, roomAdvanceDays: s.publicRoomAdvanceDays || 365,

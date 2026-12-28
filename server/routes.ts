@@ -35,6 +35,7 @@ import { registerBookingLineRoutes } from "./booking-lines";
 import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
+import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
 import { eventMoved, registerEventSheetRoutes } from "./event-sheets";
 import { registerQuotationLink, registerQuotationRoutes } from "./quotations";
 import { registerCashShiftRoutes } from "./cash-shifts";
@@ -735,6 +736,8 @@ export async function registerRoutes(
         const who = (req as any).user?.fullName ?? "staff";
         await sql`UPDATE online_payments SET status = 'rejected', reviewed_by = ${who}, reviewed_at = ${Date.now()}, review_note = 'Booking cancelled in Accommodation' WHERE target_ref = ${before.bookingRef} AND status = 'pending'`;
       }
+      if (updated.status === "cancelled" && before.status !== "cancelled") await recordCancel(req, "accommodation", id);
+      else if (before.status === "cancelled" && updated.status !== "cancelled") await undoCancel("accommodation", id);
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
       // Auto-promote pending_payment → confirmed as soon as any payment lands,
@@ -890,6 +893,8 @@ export async function registerRoutes(
       });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
       if (moved || (updated.status === "cancelled" && before.status !== "cancelled")) void eventMoved(id, (req as any).user?.fullName ?? "Staff");
+      if (updated.status === "cancelled" && before.status !== "cancelled") await recordCancel(req, "facility", id);
+      else if (before.status === "cancelled" && updated.status !== "cancelled") await undoCancel("facility", id);
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
       if (before.status === "pending_payment" && paymentDelta > 0 && data.status === undefined) {
@@ -3715,6 +3720,7 @@ export async function registerRoutes(
   registerGroupRoutes(app, { checkRecordPayment });
   registerQuotationRoutes(app);
   registerEventSheetRoutes(app);
+  registerCancellationRoutes(app);
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);
   registerInspectionRoutes(app);

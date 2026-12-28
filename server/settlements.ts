@@ -10,6 +10,7 @@ import { duplicateRefMessage, findReferenceUse, isRealRef, normalizeRef } from "
 import { oneAtATime } from "./guards";
 import { openEntriesFor } from "./reversals";
 import { depositNo } from "./guest-deposits";
+import { noteRefund, refundLeft } from "./cancel-rule";
 
 const METHODS: Record<string, string> = { cash: "cash", mpesa: "M-Pesa", bank_transfer: "bank transfer" };
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
@@ -44,6 +45,12 @@ const post = (date: string, description: string, sourceModule: string, sourceId:
   storage.postJournalEntry({ entryDate: date, description, sourceModule, sourceId, createdBy: by, createdAt: Date.now() } as any, lines.filter((l) => l.debit > 0.004 || l.credit > 0.004) as any)
     .catch((e: any) => { throw new ShopError(e?.message ?? "Finance refused the entry.", 409); });
 
+/** A cancelled booking gives back no more than was agreed. */
+async function checkRefund(kind: string, id: number, due: number) {
+  const left = await refundLeft(kind, id);
+  if (left !== null && due > left + 0.5) throw new ShopError(left ? `Only ${kes(left)} is due back on this cancelled booking. Issue the credit note so that ${kes(left)} is refunded, or change the refund first.` : "Nothing is due back on this cancelled booking. Change the refund first if it was agreed.", 409);
+}
+
 // ---------- credit notes on a paid bill ----------
 type CreditOf = { category: string; income?: string; sourceId: number; due: number; name: string; phone?: string | null; email?: string | null; what: string; link: string; module: Parameters<typeof officeAlert>[0] };
 type Issued = { ok: true; document: { id: number } } | { ok: false; error: string };
@@ -51,6 +58,7 @@ type Issued = { ok: true; document: { id: number } } | { ok: false; error: strin
 export async function creditAndSettle<T extends Issued>(req: Request, c: CreditOf, issue: () => Promise<T>, lower: (amount: number) => Promise<unknown>): Promise<T> {
   const due = r2(c.due), by = who(req), r = req.body?.refund;
   if (!(due > 0.004)) return issue();
+  await checkRefund(c.category, c.sourceId, due);
   const kind = r?.kind;
   if (kind !== "refund" && kind !== "deposit") return { ok: false, error: `${kes(due)} was already paid. Choose whether to refund it or keep it as a deposit.` } as any;
   const settings = await storage.getSettings() as any, cfg = parseReceiptPosting(settings.receiptPosting);
@@ -75,7 +83,7 @@ export async function creditAndSettle<T extends Issued>(req: Request, c: CreditO
     }
     await sql`INSERT INTO credit_refunds (document_id, category, source_id, kind, amount, payment_method, payment_reference, bank_account_id, deposit_id, journal_entry_id, created_by, created_at)
       VALUES (${out.document.id}, ${c.category}, ${c.sourceId}, ${kind}, ${due}, ${route?.method ?? null}, ${route?.reference ?? null}, ${route?.bank.id ?? null}, ${depositId}, ${j?.id ?? null}, ${by}, ${Date.now()})`;
-    await lower(due);
+    await lower(due); await noteRefund(c.category, c.sourceId, due);
     void officeAlert(c.module, { category: "payment", title: route ? `Refund paid: ${kes(due)}` : `Credit kept as a deposit: ${kes(due)}`, body: route ? `${c.name}, ${c.what}, by ${route.how} from ${route.bank.name}${route.reference ? ` (${route.reference})` : ""}. By ${by}.` : `${c.name}, ${c.what}. Held as ${depositNo(depositId!)}. By ${by}.`, linkPath: c.link });
     return { ...out, settled: { kind, amount: due, deposit: depositId ? depositNo(depositId) : null } };
   });

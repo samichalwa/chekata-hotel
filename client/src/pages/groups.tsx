@@ -1,3 +1,4 @@
+import { CancelSum, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Mail, MessageCircle, Pencil, Plus, Undo2, X } from "lucide-react";
@@ -26,7 +27,7 @@ import { PAYERS, type Group, type GroupRoom, type Payer } from "@shared/booking-
 import { firstName } from "@shared/names";
 
 const P = "/api/booking-groups";
-const KEYS = [[P], ["/api/accommodation-bookings"], ["/api/facility-bookings"], ["/api/documents"], ["/api/customer-invoices"]];
+const KEYS = [["/api/cancellations"], [P], ["/api/accommodation-bookings"], ["/api/facility-bookings"], ["/api/documents"], ["/api/customer-invoices"]];
 const refresh = () => KEYS.forEach((k) => queryClient.invalidateQueries({ queryKey: k }));
 function useSend(done?: (r: any) => void) {
   const { toast } = useToast();
@@ -81,7 +82,7 @@ function GuestDialog({ g, r, onClose }: { g: Group; r: GroupRoom; onClose: () =>
     <DialogFooter className="gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={send.isPending || name.trim().length < 2} onClick={() => send.mutate({ method: "PATCH", url: `/${g.id}/rooms/${r.id}`, body: { guestName: name, guestPhone: phone, guests: Number(guests) }, ok: "Guest saved" })} data-testid="button-save-guest">Save</Button></DialogFooter></DialogContent></Dialog>;
 }
 
-type Ask = { title: string; text: string; url: string; ok: string; button: string };
+type Ask = { check?: string; title: string; text: string; url: string; ok: string; button: string };
 const State = ({ s }: { s: string }) => <Badge variant={s === "cancelled" ? "outline" : s === "pending_payment" ? "secondary" : "default"}>{titleCase(s)}</Badge>;
 function Row({ title, sub, total, due, off, children }: { title: React.ReactNode; sub: string; total: number; due: number; off: boolean; children?: React.ReactNode }) {
   return <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-2 text-sm ${off ? "text-muted-foreground" : ""}`}>
@@ -93,6 +94,7 @@ function Row({ title, sub, total, due, off, children }: { title: React.ReactNode
 
 function Open({ g, onClose }: { g: Group; onClose: () => void }) {
   const { data: user } = useCurrentUser(), { toast } = useToast(), edit = may(user, "ACC015"), money = may(user, "ACC016"), undo = may(user, "ACC017");
+  const ended = useCancellations("group_extra");
   const [dialog, setDialog] = useState<"edit" | "add" | null>(null), [guest, setGuest] = useState<GroupRoom | null>(null), [ask, setAsk] = useState<Ask | null>(null), send = useSend(() => setAsk(null));
   const whats = useMutation({ mutationFn: async () => (await apiRequest("POST", `${P}/${g.id}/invoice`, {})).json(), onSuccess: (d: any) => {
     const link = buildWhatsAppLink(g.phone, `Hi ${firstName(g.contact)}, here is the invoice for ${g.name} (${g.number}). ${g.due > 0.5 ? `Balance: ${formatKES(g.due)}.` : "It is paid in full."} ${buildDocumentPdfUrl(d.id, d.publicToken)}`, user?.environment); if (link) window.location.assign(link);
@@ -102,7 +104,7 @@ function Open({ g, onClose }: { g: Group; onClose: () => void }) {
     {g.notes && <p className="text-sm">{g.notes}</p>}
     <div className="grid grid-cols-3 gap-2 rounded-md bg-muted p-3 text-sm">{([["Total", g.total], ["Paid", g.paid], ["Balance", g.due]] as const).map(([k, x]) => <div key={k}><div className="text-xs text-muted-foreground">{k}</div><div className="font-semibold tabular-nums" data-testid={`text-group-${k.toLowerCase()}`}>{formatKES(x)}</div></div>)}</div>
     {g.guestsOwe > 0.5 && <p className="text-sm text-muted-foreground">Guests also owe {formatKES(g.guestsOwe)} for their own extras. That is paid on each room booking.</p>}
-    {g.onCancelled > 0.5 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"><span className="flex-1 basis-56">{formatKES(g.onCancelled)} was paid for something now cancelled. Issue a credit note on it to refund the money or keep it as a deposit.</span>{money && g.due > 0.5 && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ url: `/${g.id}/use-cancelled`, ok: "Moved to the rest of the group" })} data-testid="button-use-cancelled">Use it for the rest of the group</Button>}</div>}
+    {g.onCancelled > 0.5 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"><span className="flex-1 basis-56">{formatKES(g.onCancelled)} is due back on something now cancelled. Issue a credit note on it to refund the money or keep it as a deposit.</span>{money && g.due > 0.5 && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ url: `/${g.id}/use-cancelled`, ok: "Moved to the rest of the group" })} data-testid="button-use-cancelled">Use it for the rest of the group</Button>}</div>}
     <div className="flex flex-wrap gap-2">
       {money && !g.cancelled && <RecordPaymentButton endpoint={`${P}/${g.id}/record-payment`} due={g.due} guestName={g.name} summary={`${g.number}, ${g.contact}`} testId="group" invalidate={KEYS} />}
       {(edit || money) && !g.cancelled && g.email && <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ url: `/${g.id}/invoice`, body: { email: true }, ok: "Invoice emailed" })} data-testid="button-email-invoice"><Mail className="mr-1 h-4 w-4" />Email invoice</Button>}
@@ -110,19 +112,19 @@ function Open({ g, onClose }: { g: Group; onClose: () => void }) {
       {g.rooms.length > 0 && <Button size="sm" variant="outline" asChild><a href={`${P}/${g.id}/rooms/pdf`} target="_blank" rel="noreferrer" data-testid="link-room-list"><FileText className="mr-1 h-4 w-4" />Room list</a></Button>}
       {edit && !g.cancelled && <Button size="sm" variant="outline" onClick={() => setDialog("add")} data-testid="button-add-lines"><Plus className="mr-1 h-4 w-4" />Add</Button>}
       {edit && <Button size="sm" variant="outline" onClick={() => setDialog("edit")} data-testid="button-edit-group"><Pencil className="mr-1 h-4 w-4" />Edit</Button>}
-      {undo && !g.cancelled && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setAsk({ title: `Cancel ${g.name}?`, text: `Every room, hall and extra is cancelled and becomes free for others.${g.paid > 0.5 ? ` ${formatKES(g.paid)} was paid. Issue credit notes afterwards to refund it or keep it as a deposit.` : ""}`, url: `/${g.id}/cancel`, ok: "Group cancelled", button: "Cancel the group" })} data-testid="button-cancel-group">Cancel group</Button>}
+      {undo && !g.cancelled && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setAsk({ title: `Cancel ${g.name}?`, text: `Every room, hall and extra is cancelled and becomes free for others.`, check: `group=${g.id}`, url: `/${g.id}/cancel`, ok: "Group cancelled", button: "Cancel the group" })} data-testid="button-cancel-group">Cancel group</Button>}
     </div>
     <div>
       {g.rooms.map((r) => <Row key={`r${r.id}`} title={<span className="flex flex-wrap items-center gap-2">{r.room}<State s={r.status} /></span>} sub={`${r.guestName === g.name ? "No guest name yet" : r.guestName}, ${r.guests} guest${r.guests === 1 ? "" : "s"}. ${formatDate(r.checkIn)} to ${formatDate(r.checkOut)}${r.guestDue > 0.5 ? `. Guest owes ${formatKES(r.guestDue)}` : ""}`} total={r.total - r.credited} due={r.groupDue} off={r.status === "cancelled"}>
         {edit && !["cancelled", "checked_out"].includes(r.status) && <Button size="icon" variant="ghost" title="Guest name" onClick={() => setGuest(r)} data-testid={`button-guest-${r.id}`}><Pencil className="h-4 w-4" /></Button>}</Row>)}
       {g.halls.map((h) => <Row key={`h${h.id}`} title={<span className="flex flex-wrap items-center gap-2">{h.hall}<State s={h.status} /></span>} sub={`${formatDate(h.date)}${h.startTime ? `, ${h.startTime}${h.endTime ? ` to ${h.endTime}` : ""}` : ""}`} total={h.total - h.credited} due={h.due} off={h.status === "cancelled"} />)}
       {g.extras.map((x) => <Row key={`x${x.id}`} title={<span className="flex flex-wrap items-center gap-2">{x.description}{x.status === "cancelled" && <State s="cancelled" />}</span>} sub={`${formatDate(x.date)}, ${x.quantity} at ${formatKES(x.price)}`} total={x.total - x.credited} due={x.due} off={x.status === "cancelled"}>
-        {undo && x.total - x.credited > 0.004 && x.paid > 0 && <CreditNoteDialog endpoint={`${P}/${g.id}/extras/${x.id}/credit-note`} invalidateKeys={KEYS} maxAmount={x.total - x.credited} paid={x.paid} recipientName={g.contact} recipientPhone={g.phone} trigger={<Button size="icon" variant="ghost" title="Issue credit note" data-testid={`button-credit-extra-${x.id}`}><Undo2 className="h-4 w-4" /></Button>} />}
-        {undo && x.status !== "cancelled" && <Button size="icon" variant="ghost" title="Cancel this extra" onClick={() => setAsk({ title: `Cancel ${x.description}?`, text: `It comes off the group's bill.${x.paid > 0.5 ? ` ${formatKES(x.paid)} was already paid for it.` : ""}`, url: `/${g.id}/extras/${x.id}/cancel`, ok: "Extra cancelled", button: "Cancel this extra" })} data-testid={`button-cancel-extra-${x.id}`}><X className="h-4 w-4" /></Button>}</Row>)}
+        {undo && x.total - x.credited > 0.004 && x.paid > 0 && <CreditNoteDialog endpoint={`${P}/${g.id}/extras/${x.id}/credit-note`} invalidateKeys={KEYS} maxAmount={x.total - x.credited} paid={x.paid} suggest={x.status === "cancelled" ? cancelCredit(ended.get(x.id), { totalAmount: x.total, creditedAmount: x.credited, amountPaid: x.paid }) : undefined} recipientName={g.contact} recipientPhone={g.phone} trigger={<Button size="icon" variant="ghost" title="Issue credit note" data-testid={`button-credit-extra-${x.id}`}><Undo2 className="h-4 w-4" /></Button>} />}
+        {undo && x.status !== "cancelled" && <Button size="icon" variant="ghost" title="Cancel this extra" onClick={() => setAsk({ title: `Cancel ${x.description}?`, text: `It comes off the group's bill.`, check: `kind=group_extra&id=${x.id}`, url: `/${g.id}/extras/${x.id}/cancel`, ok: "Extra cancelled", button: "Cancel this extra" })} data-testid={`button-cancel-extra-${x.id}`}><X className="h-4 w-4" /></Button>}</Row>)}
     </div>
     <p className="text-xs text-muted-foreground">Check in, check out and cancel one room under Room bookings, and one hall under Conference & events.</p>
     {dialog === "edit" && <EditDialog g={g} onClose={() => setDialog(null)} />}{dialog === "add" && <AddDialog g={g} onClose={() => setDialog(null)} />}{guest && <GuestDialog g={g} r={guest} onClose={() => setGuest(null)} />}
-    {ask && <AlertDialog open onOpenChange={(o) => !o && setAsk(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{ask.title}</AlertDialogTitle><AlertDialogDescription>{ask.text}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Go back</AlertDialogCancel><AlertDialogAction disabled={send.isPending} onClick={(e) => { e.preventDefault(); send.mutate({ url: ask.url, ok: ask.ok }); }} data-testid="button-confirm-ask">{ask.button}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}
+    {ask && <AlertDialog open onOpenChange={(o) => !o && setAsk(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{ask.title}</AlertDialogTitle><AlertDialogDescription>{ask.text}{ask.check && <CancelSum query={ask.check} />}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Go back</AlertDialogCancel><AlertDialogAction disabled={send.isPending} onClick={(e) => { e.preventDefault(); send.mutate({ url: ask.url, ok: ask.ok }); }} data-testid="button-confirm-ask">{ask.button}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}
   </DialogContent></Dialog>;
 }
 

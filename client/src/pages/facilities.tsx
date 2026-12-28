@@ -1,3 +1,6 @@
+import { CalendarX2 } from "lucide-react";
+
+import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
 import { WaitingChanges } from "@/components/waiting-changes";
 import { GuestHint } from "@/components/guest-hint";
@@ -336,7 +339,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
                     <SelectItem value="pending_payment">Pending payment</SelectItem>
                     <SelectItem value="confirmed">Confirmed</SelectItem>
                     <SelectItem value="completed">Completed</SelectItem>
-                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                    {field.value === "cancelled" && <SelectItem value="cancelled">Cancelled</SelectItem>}
                   </SelectContent>
                 </Select>
                 <FormMessage />
@@ -396,6 +399,7 @@ export default function Facilities() {
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<FacilityBooking[]>({ queryKey: ["/api/facility-bookings"] });
 
   const { data: user } = useCurrentUser();
+  const cancelled = useCancellations("facility");
   const payWaiting = useWaitingExceptions("event_without_payment");
   const facilityById = useMemo(() => new Map(facilities.map((f) => [f.id, f])), [facilities]);
 
@@ -470,8 +474,8 @@ export default function Facilities() {
                           <TableCell>{formatDate(b.eventDate)}</TableCell>
                           <TableCell>{b.startTime && b.endTime ? `${b.startTime}–${b.endTime}` : "—"}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}</TableCell>
-                          <TableCell className="text-right tabular-nums" data-testid={`text-facility-balance-${b.id}`}>{(() => { const bal = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0); return bal > 0.5 ? formatKES(bal) : "Paid"; })()}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
+                          <TableCell className="text-right tabular-nums" data-testid={`text-facility-balance-${b.id}`}>{(() => { const bal = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0); return b.status === "cancelled" ? "—" : bal > 0.5 ? formatKES(bal) : "Paid"; })()}</TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge>{b.status === "cancelled" && <CancelMark c={cancelled.get(b.id)} name={b.clientName} />}<WaitingBadge change={payWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               {b.groupId && <GroupLink id={b.groupId} />}
@@ -492,14 +496,15 @@ export default function Facilities() {
                                   }
                                 />
                               )}
-                              <FacilityBookingFormDialog booking={b} facilities={facilities} trigger={
+                              {(b.status === "confirmed" || b.status === "pending_payment") && may(user, "EVT004") && <CancelBookingDialog kind="facility" id={b.id} name={b.clientName} trigger={<Button size="icon" variant="ghost" title="Cancel or no-show" data-testid={`button-cancel-booking-${b.id}`}><CalendarX2 className="h-4 w-4" /></Button>} />}
+<FacilityBookingFormDialog booking={b} facilities={facilities} trigger={
                                 <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-facility-booking-${b.id}`}><Pencil className="h-4 w-4" /></Button>
                               } />
                               {b.totalAmount - (b.creditedAmount ?? 0) > 0 && (
                                 <CreditNoteDialog
                                   endpoint={`/api/facility-bookings/${b.id}/credit-note`}
-                                  invalidateKeys={[["/api/facility-bookings"], ["/api/documents"]]}
-                                  maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid}
+                                  invalidateKeys={[["/api/facility-bookings"], ["/api/documents"], ["/api/cancellations"]]}
+                                  maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid} suggest={b.status === "cancelled" ? cancelCredit(cancelled.get(b.id), b) : undefined}
                                   recipientName={b.clientName}
                                   recipientPhone={b.clientPhone}
                                   trigger={

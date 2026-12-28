@@ -16,7 +16,7 @@ const title = (t: string) => t.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.
 const input = z.object({
   name: z.string().trim().min(2, "Enter a name").max(60, "Keep the name under 60 characters"), roomType: z.string().trim().min(1, "Choose the room type"), kind: z.enum(["dates", "weekdays", "stay"], { error: "Choose when it applies" }),
   startDate: z.string().nullish(), endDate: z.string().nullish(), weekdays: z.array(z.number().int().min(0).max(6)).default([]), minNights: z.number().int().nullish(),
-  rate: z.number({ error: "Enter the price per night" }).positive("Enter the price per night").max(1_000_000, "The price is too large").transform(r2),
+  rate: z.number({ error: "Enter the price per night" }).positive("Enter the price per night").max(1_000_000, "The price is too large").transform((v) => r2(v)),
 });
 function read(body: unknown): Row {
   const p = input.safeParse(body);

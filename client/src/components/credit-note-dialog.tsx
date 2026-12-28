@@ -53,10 +53,12 @@ interface CreditNoteDialogProps {
   paid: number;
   recipientName: string;
   recipientPhone?: string | null;
+  /** Filled in when it opens: on a cancelled booking, the credit that leaves only what the hotel keeps. */
+  suggest?: number;
   trigger: React.ReactNode;
 }
 
-export function CreditNoteDialog({ endpoint, invalidateKeys, maxAmount, paid, recipientName, recipientPhone, trigger }: CreditNoteDialogProps) {
+export function CreditNoteDialog({ endpoint, invalidateKeys, maxAmount, paid, recipientName, recipientPhone, suggest, trigger }: CreditNoteDialogProps) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState<string>("");
   const [reason, setReason] = useState("");
@@ -103,7 +105,7 @@ export function CreditNoteDialog({ endpoint, invalidateKeys, maxAmount, paid, re
     : null;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); else if (suggest) { setAmount(String(suggest)); setReason("Booking cancelled"); } }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         {issued ? (

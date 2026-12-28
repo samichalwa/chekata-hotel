@@ -17,7 +17,7 @@ export const issued = () => new Date().toLocaleDateString("en-GB", { day: "numer
 const nightsOf = (a: string, z: string) => Math.round((Date.parse(z) - Date.parse(a)) / 86400e3);
 
 const date = (what: string) => z.string().refine(isDate, `Enter ${what}`);
-const price = (what: string) => z.number({ error: `Enter ${what}` }).min(0, `Enter ${what}`).max(10_000_000, `${what} is too large`).transform(r2);
+const price = (what: string) => z.number({ error: `Enter ${what}` }).min(0, `Enter ${what}`).max(10_000_000, `${what} is too large`).transform((v) => r2(v));
 const time = z.string().regex(/^\d{1,2}:\d{2}$/, "Enter the time").nullish().or(z.literal("").transform(() => null));
 const input = z.array(z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("room"), roomId: z.number({ error: "Choose the room" }).int().positive("Choose the room"), checkIn: date("the check-in date"), checkOut: date("the check-out date"), guests: z.number().int().min(1).max(2, "A room takes no more than 2 guests"), guestName: z.string().trim().max(120).nullish(), rate: price("the price per night").nullish() }),

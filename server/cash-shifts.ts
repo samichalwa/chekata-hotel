@@ -20,7 +20,7 @@ const uid = (req: Request): number => (req as any).user.id;
 const WHAT = new Map<string, string>([...RECEIPT_CATEGORIES.map((c): [string, string] => [c.key, c.label]), ["group_extra", "Group booking extras"]]), HOW = new Map<string, string>(RECEIPT_METHODS.map((m) => [m.key, m.key === "mpesa" ? "M-Pesa" : m.label]));
 const bad = (e: unknown): never => { throw e instanceof z.ZodError ? new ShopError(e.issues[0]?.message ?? "Check the details") : e; };
 const parse = <T extends z.ZodTypeAny>(s: T, v: unknown): z.output<T> => { try { return s.parse(v); } catch (e) { return bad(e); } };
-const money = (what: string) => z.number({ error: `Enter ${what}` }).min(0, `Enter ${what}`).max(99_999_999, `${what} is too large`).transform(r2);
+const money = (what: string) => z.number({ error: `Enter ${what}` }).min(0, `Enter ${what}`).max(99_999_999, `${what} is too large`).transform((v) => r2(v));
 const bySomeone = "23505";
 
 /** The ledger account cash is received into (Settings, Receipts to Finance). */

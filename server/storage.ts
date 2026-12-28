@@ -1546,6 +1546,9 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotations (
     id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, email TEXT, issued_on TEXT NOT NULL, expires_on TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '', notes TEXT, payer TEXT NOT NULL,
     lines_json TEXT NOT NULL, total NUMERIC(14,2) NOT NULL, status TEXT NOT NULL DEFAULT 'draft', token TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, sent_at BIGINT, decided_at BIGINT, decided_by TEXT, reason TEXT, booked_json TEXT)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS cancellation_rules (id SERIAL PRIMARY KEY, data_json TEXT NOT NULL, set_by TEXT NOT NULL, from_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS booking_cancellations (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, booking_id INTEGER NOT NULL, no_show INTEGER NOT NULL DEFAULT 0, percent NUMERIC(5,2), paid NUMERIC(14,2) NOT NULL, refund NUMERIC(14,2) NOT NULL,
+    refunded NUMERIC(14,2) NOT NULL DEFAULT 0, reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (kind, booking_id))`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS event_sheets (booking_id INTEGER PRIMARY KEY, data_json TEXT NOT NULL, saved_by TEXT NOT NULL, saved_at BIGINT NOT NULL, sent_at BIGINT, sent_by TEXT, sent_key TEXT)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS quotation_setup (id INTEGER PRIMARY KEY, days INTEGER NOT NULL, terms TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
   await sql.unsafe(`ALTER TABLE document_stamp ADD COLUMN IF NOT EXISTS known TEXT`);

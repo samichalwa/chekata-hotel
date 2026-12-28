@@ -1,3 +1,4 @@
+import { invoiceRule } from "./cancel-rule";
 import { stampFor, stampForIssued } from "./stamp";
 import { postReceiptToFinance } from "./receipt-posting";
 import { randomBytes } from "node:crypto";
@@ -65,6 +66,7 @@ export async function issueDocument(storage: IStorage, input: IssueDocumentInput
   if (input.category === "accommodation" && (input.docType === "receipt" || input.docType === "invoice")) {
     try { input = await applyRoomPosCharges(input); } catch (e: any) { console.warn(`[pos→room] booking ${input.sourceId}: ${e?.message ?? e}`); }
   }
+  if (input.docType === "invoice" && !input.partOf) { const rule = await invoiceRule(input.category, input.sourceId).catch(() => ""); if (rule) input = { ...input, notes: [input.notes, rule].filter(Boolean).join("\n") }; }
   const doc = await issueDocumentCore(storage, input);
   // Receipts → Finance (Settings). Never blocks or fails the receipt itself.
   if (doc && (input.docType === "receipt" || input.docType === "invoice")) {

@@ -1,3 +1,6 @@
+import { CalendarX2 } from "lucide-react";
+
+import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
 import { RoomPricesCard, StayPrice, useRoomPrices } from "@/components/room-prices";
 import { priceStay, readNights } from "@shared/room-prices";
@@ -370,7 +373,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
                     <SelectItem value="confirmed">Confirmed</SelectItem>
                     <SelectItem value="checked_in">Checked in</SelectItem>
                     <SelectItem value="checked_out">Checked out</SelectItem>
-                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                    {field.value === "cancelled" && <SelectItem value="cancelled">Cancelled</SelectItem>}
                   </SelectContent>
                 </Select>
                 <FormMessage />
@@ -619,9 +622,10 @@ export default function Accommodation() {
   const occupied = rooms.filter((r) => r.status === "occupied").length;
   const activeBookings = bookings.filter((b) => b.status === "confirmed" || b.status === "checked_in" || b.status === "pending_payment");
   const pendingOnline = usePendingOnlinePayments();
+  const cancelled = useCancellations("accommodation");
   const payWaiting = useWaitingExceptions("room_without_payment"), idWaiting = useWaitingExceptions("checkin_without_id"), outWaiting = useWaitingExceptions("checkout_with_balance");
   const owed = (b: AccommodationBooking) => Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0));
-  const outstanding = bookings.reduce((s, b) => s + Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)), 0);
+  const outstanding = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + Math.max(0, b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0)), 0);
   const totalRevenue = bookings.filter((b) => b.status !== "cancelled").reduce((s, b) => s + b.totalAmount - (b.creditedAmount ?? 0), 0);
 
   const sortedBookings = [...bookings].sort((a, b) => b.createdAt - a.createdAt);
@@ -685,14 +689,15 @@ export default function Accommodation() {
   <IdentityDocumentsDialog booking={b} trigger={
     <Button size="icon" variant="ghost" title="Guest ID documents" data-testid={`button-manage-ids-${b.id}`}><IdCard className="h-4 w-4" /></Button>
   } />
+  {(b.status === "confirmed" || b.status === "pending_payment") && may(currentUser, "ACC006") && <CancelBookingDialog kind="accommodation" id={b.id} name={b.guestName} trigger={<Button size="icon" variant="ghost" title="Cancel or no-show" data-testid={`button-cancel-booking-${b.id}`}><CalendarX2 className="h-4 w-4" /></Button>} />}
   <BookingFormDialog booking={b} rooms={rooms} trigger={
     <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-booking-${b.id}`}><Pencil className="h-4 w-4" /></Button>
   } />
   {b.totalAmount - (b.creditedAmount ?? 0) > 0 && (
     <CreditNoteDialog
       endpoint={`/api/accommodation-bookings/${b.id}/credit-note`}
-      invalidateKeys={[["/api/accommodation-bookings"], ["/api/documents"]]}
-      maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid}
+      invalidateKeys={[["/api/accommodation-bookings"], ["/api/documents"], ["/api/cancellations"]]}
+      maxAmount={b.totalAmount - (b.creditedAmount ?? 0)} paid={b.amountPaid} suggest={b.status === "cancelled" ? cancelCredit(cancelled.get(b.id), b) : undefined}
       recipientName={b.guestName}
       recipientPhone={b.guestPhone}
       trigger={
@@ -763,7 +768,7 @@ export default function Accommodation() {
               <ul className="divide-y divide-border sm:hidden" data-testid="list-bookings-mobile">
                 {list.rows.map((b) => {
                   const room = roomById.get(b.roomId);
-                  const balance = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
+                  const balance = b.status === "cancelled" ? 0 : b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
                   return (
                     <li key={b.id} className="px-4 py-3" data-testid={`card-booking-${b.id}`}>
                       <div className="flex items-start justify-between gap-3">
@@ -771,13 +776,13 @@ export default function Accommodation() {
                           <p className="truncate font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="ml-1 text-xs font-normal text-muted-foreground">({b.numberOfGuests} guests)</span>}{b.groupName && b.groupName !== b.guestName && <span className="block text-xs font-normal text-muted-foreground">{b.groupName}</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</p>
                           <p className="text-xs text-muted-foreground">{room?.name ?? "—"} · {formatDate(b.checkIn)} → {formatDate(b.checkOut)}</p>
                         </div>
-                        <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></div>
+                        <div className="shrink-0 text-right"><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge>{b.status === "cancelled" && <CancelMark c={cancelled.get(b.id)} name={b.guestName} />}<WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></div>
                       </div>
                       <div className="mt-2 flex items-baseline justify-between gap-3 text-sm">
                         <span className="text-muted-foreground">Total <span className="font-medium text-foreground tabular-nums">{formatKES(b.totalAmount)}</span>{(b.posCharges ?? 0) > 0 && <span className="block text-xs" data-testid={`text-pos-charges-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</span>
                         {balance > 0
                           ? <span className="font-medium tabular-nums text-amber-600 dark:text-amber-400">{formatKES(balance)} due</span>
-                          : <span className="text-muted-foreground">Paid</span>}
+                          : <span className="text-muted-foreground">{b.status === "cancelled" ? "Nothing due" : "Paid"}</span>}
                       </div>
                       <div className="-ml-2 mt-1">{renderActions(b, "start")}</div>
                     </li>
@@ -801,7 +806,7 @@ export default function Accommodation() {
                   <TableBody>
                     {list.rows.map((b) => {
                       const room = roomById.get(b.roomId);
-                      const balance = b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
+                      const balance = b.status === "cancelled" ? 0 : b.totalAmount - b.amountPaid - (b.creditedAmount ?? 0);
                       return (
                         <TableRow key={b.id} data-testid={`row-booking-${b.id}`}>
                           <TableCell className="font-medium">{b.guestName}{b.numberOfGuests > 1 && <span className="text-xs text-muted-foreground ml-1">({b.numberOfGuests} guests)</span>}{b.groupName && b.groupName !== b.guestName && <span className="block text-xs font-normal text-muted-foreground">{b.groupName}</span>}{b.source === "online" && <span className="block text-xs font-normal text-muted-foreground" data-testid={`text-online-ref-${b.id}`}>Online · {b.bookingRef}</span>}</TableCell>
@@ -809,8 +814,8 @@ export default function Accommodation() {
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkIn)}</TableCell>
                           <TableCell className="whitespace-nowrap">{formatDate(b.checkOut)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.totalAmount)}{(b.posCharges ?? 0) > 0 && <span className="block text-xs text-muted-foreground" data-testid={`text-pos-charges-row-${b.id}`}>incl. bar/restaurant/shop {formatKES(b.posCharges)}</span>}</TableCell>
-                          <TableCell className="text-right tabular-nums">{balance > 0 ? formatKES(balance) : "Paid"}</TableCell>
-                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge><WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></TableCell>
+                          <TableCell className="text-right tabular-nums">{balance > 0 ? formatKES(balance) : b.status === "cancelled" ? "—" : "Paid"}</TableCell>
+                          <TableCell><Badge variant={statusVariant[b.status]}>{titleCase(b.status)}</Badge>{b.status === "cancelled" && <CancelMark c={cancelled.get(b.id)} name={b.guestName} />}<WaitingBadge change={payWaiting.get(b.id) ?? idWaiting.get(b.id) ?? outWaiting.get(b.id)} /></TableCell>
                           <TableCell className="text-right">
                             {renderActions(b, "end")}
                           </TableCell>

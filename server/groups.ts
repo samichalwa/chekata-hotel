@@ -14,6 +14,8 @@ import { idOf, nextNumber } from "./payables";
 import { inFlight } from "./payment-refs";
 import { companyDisplayName, drawCompanyHeaderName, type DocLineItem } from "./pdf";
 import { stayLines } from "./room-prices";
+import { noteRefund, refundLeft } from "./cancel-rule";
+import { recordCancel } from "./cancellations";
 import { eventMoved } from "./event-sheets";
 import { creditAndSettle, moneyDate } from "./settlements";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
@@ -35,12 +37,15 @@ export const roomDues = (b: { totalAmount: number; amountPaid: number; creditedA
 
 export async function loadGroups(only?: number): Promise<Group[]> {
   const w = only ? sql`WHERE id = ${only}` : sql``, m = only ? sql`b.group_id = ${only}` : sql`b.group_id IS NOT NULL`;
-  const [groups, rooms, halls, extras] = await Promise.all([
+  const [groups, rooms, halls, extras, ended] = await Promise.all([
     sql`SELECT * FROM booking_groups ${w} ORDER BY id DESC`,
     sql`SELECT b.*, r.name AS room, EXISTS (SELECT 1 FROM guest_identity_documents d WHERE d.booking_id = b.id) AS has_id FROM accommodation_bookings b LEFT JOIN rooms r ON r.id = b.room_id WHERE ${m} ORDER BY b.check_in, r.name, b.id`,
     sql`SELECT b.*, f.name AS hall FROM facility_bookings b LEFT JOIN facilities f ON f.id = b.facility_id WHERE ${m} ORDER BY b.event_date, b.start_time, b.id`,
     sql`SELECT * FROM group_extras b WHERE ${m} ORDER BY day, id`,
+    sql`SELECT kind, booking_id, refund - refunded AS left_ FROM booking_cancellations`,
   ]) as any[][];
+  // Of the money on something cancelled, only what the rule gives back can be refunded or used elsewhere. The rest is kept.
+  const left = new Map(ended.map((c) => [`${c.kind}:${c.booking_id}`, n(c.left_)])), free = (kind: string, x: { id: number; status: string; paid: number }) => (x.status === "cancelled" ? pos(Math.min(x.paid, left.get(`${kind}:${x.id}`) ?? x.paid)) : 0);
   return groups.map((g) => {
     const R = rooms.filter((b) => b.group_id === g.id).map((b) => {
       const off = b.status === "cancelled", d = roomDues({ totalAmount: b.total_amount, amountPaid: b.amount_paid, creditedAmount: b.credited_amount, posCharges: b.pos_charges, guestExtras: b.guest_extras, guestPaid: b.guest_paid }), extras = b.guest_extras ? n(b.pos_charges) : 0;
@@ -53,7 +58,7 @@ export async function loadGroups(only?: number): Promise<Group[]> {
     const days = [...R.filter((x) => x.status !== "cancelled").flatMap((x) => [x.checkIn, x.checkOut]), ...H.filter((x) => x.status !== "cancelled").map((x) => x.date), ...E.filter((x) => x.status !== "cancelled").map((x) => x.date)].sort();
     return { id: g.id, number: g.number, name: g.name, contact: g.contact, phone: g.phone, email: g.email, payer: g.payer as Payer, notes: g.notes, createdBy: g.created_by, createdAt: Number(g.created_at), rooms: R, halls: H, extras: E,
       total: r2(sum("total") - sum("credited")), paid: sum("paid"), due: r2(R.reduce((t, x) => t + x.groupDue, 0) + H.reduce((t, x) => t + x.due, 0) + E.reduce((t, x) => t + x.due, 0)), guestsOwe: r2(R.reduce((t, x) => t + x.guestDue, 0)),
-      onCancelled: r2([...R, ...H, ...E].filter((x) => x.status === "cancelled").reduce((t, x) => t + x.paid, 0)), first: days[0] ?? null, last: days[days.length - 1] ?? null, cancelled: !live.length };
+      onCancelled: r2(R.reduce((t, x) => t + free("accommodation", x), 0) + H.reduce((t, x) => t + free("facility", x), 0) + E.reduce((t, x) => t + free("group_extra", x), 0)), first: days[0] ?? null, last: days[days.length - 1] ?? null, cancelled: !live.length };
   });
 }
 const load = async (id: number): Promise<Group> => { const [g] = id ? await loadGroups(id) : []; if (!g) throw new ShopError("Group booking not found", 404); return g; };
@@ -223,6 +228,7 @@ export function registerGroupRoutes(app: Express, { checkRecordPayment }: { chec
   app.post(`${P}/:id/extras/:extraId/cancel`, A, wrap(async (req, res) => {
     const hit = await sql`UPDATE group_extras SET status = 'cancelled' WHERE id = ${Number(req.params.extraId) || 0} AND group_id = ${idOf(req)} AND status = 'active' RETURNING id`;
     if (!hit.length) throw new ShopError("That is already cancelled.", 409);
+    await recordCancel(req, "group_extra", Number(req.params.extraId));
     await refresh(idOf(req)); res.json({ ok: true });
   }));
   app.post(`${P}/:id/extras/:extraId/credit-note`, A, wrap(async (req, res) => {
@@ -243,9 +249,10 @@ export function registerGroupRoutes(app: Express, { checkRecordPayment }: { chec
     const inside = g.rooms.filter((r) => r.status === "checked_in" || r.status === "checked_out");
     if (inside.length) throw new ShopError(`${inside.map((r) => r.room).join(", ")} ${inside.length === 1 ? "has" : "have"} already been used. Cancel the other rooms one by one.`, 409);
     await sql.begin(async (tx: any) => { for (const t of ["accommodation_bookings", "facility_bookings", "group_extras"]) await tx`UPDATE ${tx(t)} SET status = 'cancelled' WHERE group_id = ${id} AND status <> 'cancelled'`; });
-    for (const h of g.halls) if (h.status !== "cancelled") void eventMoved(h.id, who(req));
+    let back = 0;
+    for (const [kind, list] of [["accommodation", g.rooms], ["facility", g.halls], ["group_extra", g.extras]] as const) for (const x of list) if (x.status !== "cancelled") { back = r2(back + await recordCancel(req, kind, x.id, { quiet: true, reason: str(req.body?.reason, 300) })); if (kind === "facility") void eventMoved(x.id, who(req)); }
     await refresh(id);
-    void notifyModuleUsers("accommodation", { category: "booking", title: `Group cancelled: ${g.name}`, body: `${g.number}, by ${who(req)}.${g.paid ? ` ${kes(g.paid)} was paid. Refund it or keep it as a deposit.` : ""}`, linkPath: LINK }, (req as any).user?.id);
+    void notifyModuleUsers("accommodation", { category: "booking", title: `Group cancelled: ${g.name}`, body: `${g.number}, by ${who(req)}.${g.paid ? ` ${kes(g.paid)} was paid and ${kes(back)} is due back.${back ? " Issue credit notes on the cancelled items to refund it or keep it as a deposit." : ""}` : ""}`, linkPath: LINK }, (req as any).user?.id);
     res.json({ ok: true });
   }));
 
@@ -258,7 +265,8 @@ export function registerGroupRoutes(app: Express, { checkRecordPayment }: { chec
       for (const k of ["accommodation", ...(g.halls.length ? ["facility"] : []), ...g.extras.map((x) => x.extra)]) put(k, 0);
       let left = amount, method = "cash", reference: string | null = null;
       for (const [t, k, list] of [["accommodation_bookings", "accommodation", g.rooms], ["facility_bookings", "facility", g.halls], ["group_extras", "", g.extras]] as const) for (const x of list) {
-        const take = x.status === "cancelled" ? r2(Math.min(x.paid, left)) : 0; if (!(take > 0)) continue;
+        const kind = k || "group_extra", take = x.status === "cancelled" ? r2(Math.min(x.paid, left, (await refundLeft(kind, x.id)) ?? x.paid)) : 0; if (!(take > 0)) continue;
+        await noteRefund(kind, x.id, take);
         const [u] = await sql`UPDATE ${sql(t)} SET amount_paid = amount_paid - ${take} WHERE id = ${x.id} RETURNING payment_method, payment_reference` as any[];
         method = u.payment_method ?? method; reference = u.payment_reference ?? reference; left = r2(left - take); put(k || (x as any).extra, take);
       }
