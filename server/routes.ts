@@ -601,9 +601,9 @@ export async function registerRoutes(
   // ---------- Accommodation Bookings ----------
   // The records of the two exceptions (no payment, no ID) are written only by their own actions, never by a plain save.
   const bookingInput = insertAccommodationBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true, idOverriddenBy: true, idOverriddenAt: true, idOverrideReason: true });
-  const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in") =>
+  const unpaidRefusal = (user: any, b: { amountPaid: number | null; overriddenBy: string | null }, to: "confirmed" | "checked_in" | "completed", code = "ACC008") =>
     (b.amountPaid ?? 0) > 0 || b.overriddenBy ? null
-      : `No payment is recorded on this booking. Record a payment first, then ${to === "confirmed" ? "confirm it" : "check in"}.${may(user, "ACC008") ? " If the guest will pay later, use Confirm without payment and give the reason." : ""}`;
+      : `No payment is recorded on this booking. Record a payment first, then ${{ confirmed: "confirm it", checked_in: "check in", completed: "mark it completed" }[to]}.${may(user, code) ? ` If the ${code === "ACC008" ? "guest" : "client"} will pay later, use Confirm without payment and give the reason.` : ""}`;
   app.get("/api/accommodation-bookings", requireModule("accommodation"), async (_req, res) => {
     res.json(await storage.listAccommodationBookings());
   });
@@ -837,12 +837,14 @@ export async function registerRoutes(
   });
 
   // ---------- Facility Bookings ----------
+  // As for rooms: the record of a confirm without payment is written only by that action.
+  const eventInput = insertFacilityBookingSchema.omit({ overriddenBy: true, overriddenAt: true, overrideReason: true });
   app.get("/api/facility-bookings", requireModule("facilities"), async (_req, res) => {
     res.json(await storage.listFacilityBookings());
   });
   app.post("/api/facility-bookings", requireModule("facilities"), async (req, res) => {
     try {
-      const data = insertFacilityBookingSchema.parse(req.body);
+      const data = eventInput.parse(req.body);
       // Payment-gated confirmation: same rule as accommodation bookings.
       data.status = (data.amountPaid ?? 0) > 0 ? "confirmed" : "pending_payment";
       const booking = await oneAtATime(async () => {
@@ -878,13 +880,11 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getFacilityBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      const data = insertFacilityBookingSchema.partial().parse(req.body);
-      if (data.status === "confirmed" && before.status === "pending_payment") {
-        const resultingAmountPaid = data.amountPaid !== undefined ? data.amountPaid : before.amountPaid;
-        const currentUser = (req as any).user;
-        if ((resultingAmountPaid ?? 0) <= 0 && !may(currentUser, "EVT006")) {
-          return res.status(403).json({ error: "This booking can only be confirmed once a payment is recorded, or with Confirm without payment and a reason." });
-        }
+      const data = eventInput.partial().parse(req.body);
+      // Same rule as rooms: confirming or completing needs a payment or a recorded reason.
+      if ((data.status === "confirmed" || data.status === "completed") && data.status !== before.status) {
+        const no = unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status, "EVT006");
+        if (no) return res.status(409).json({ error: no });
       }
       const next = { facilityId: data.facilityId ?? before.facilityId, eventDate: data.eventDate ?? before.eventDate,
         startTime: data.startTime === undefined ? before.startTime : data.startTime, endTime: data.endTime === undefined ? before.endTime : data.endTime };
@@ -931,10 +931,10 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const before = await storage.getFacilityBooking(id);
       if (!before) return res.status(404).json({ error: "Booking not found" });
-      if (before.status !== "pending_payment") {
+      if (before.status !== "pending_payment" && !(before.status === "confirmed" && unpaidRefusal(null, before, "confirmed"))) {
         return res.status(400).json({ error: "Only a booking awaiting payment can be confirmed by override." });
       }
-      const { reason } = z.object({ reason: z.string().min(1, "A reason is required for this override") }).parse(req.body);
+      const { reason } = z.object({ reason: z.string().trim().min(1, "A reason is required for this override") }).parse(req.body);
       const currentUser = (req as any).user;
       const updated = await storage.updateFacilityBooking(id, {
         status: "confirmed",

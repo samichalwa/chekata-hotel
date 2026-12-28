@@ -26,7 +26,7 @@ import { formatKES, formatDate, hoursBetween, nowTs, titleCase } from "@/lib/for
 import { buildWhatsAppLink, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
 import { RecordPaymentButton } from "@/components/record-payment-button";
-import { ConfirmOverrideDialog } from "@/components/confirm-override-dialog";
+import { ConfirmOverrideDialog, extractErrorMessage } from "@/components/confirm-override-dialog";
 import type { Facility, FacilityBooking } from "@shared/schema";
 import { firstName } from "@shared/names";
 import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
@@ -200,7 +200,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
       setOpen(false);
       form.reset();
     },
-    onError: (err: Error) => toast({ title: "Something went wrong", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Could not save booking", description: extractErrorMessage(err.message), variant: "destructive" }),
   });
 
   return (
@@ -471,7 +471,7 @@ export default function Facilities() {
                                   guestName={b.clientName} summary={`${f?.name ?? "Facility"} · ${formatDate(b.eventDate)}${b.startTime && b.endTime ? ` · ${b.startTime}–${b.endTime}` : ""}`}
                                   testId={`facility-${b.id}`} invalidate={[["/api/facility-bookings"]]} compact />
                               )}
-                              {b.status === "pending_payment" && (
+                              {(b.status === "pending_payment" || (b.status === "confirmed" && b.amountPaid <= 0 && !b.overriddenBy)) && (
                                 <ConfirmOverrideDialog
                                   endpoint={`/api/facility-bookings/${b.id}/confirm-override`}
                                   invalidateKeys={[["/api/facility-bookings"]]}
