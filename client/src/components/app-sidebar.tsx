@@ -19,6 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { EnvironmentSwitch } from "@/components/environment-switch";
 import chekataLogo from "@/assets/chekata-logo.jpg";
 import { useCurrentUser, useLogout, may } from "@/hooks/use-auth";
 import type { SafeUser, Settings } from "@shared/schema";
@@ -116,6 +117,7 @@ export function AppSidebar() {
             <span className="text-xs text-sidebar-foreground/60">Highway Hotel</span>
           </div>
         </div>
+        <EnvironmentSwitch />
         {groupedMenu.length > 0 && (
           <div className="relative group-data-[collapsible=icon]:hidden">
             <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-sidebar-foreground/60" />

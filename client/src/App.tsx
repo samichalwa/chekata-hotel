@@ -20,7 +20,7 @@ import { screenAt } from "@shared/access-codes";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-bell";
-import { EnvironmentSwitch, SwitchedElsewhere } from "@/components/environment-switch";
+import { SwitchedElsewhere } from "@/components/environment-switch";
 import ApprovalsPage from "@/pages/approvals";
 import DailyClosePage from "@/pages/daily-close";
 import AllBookingsPage from "@/pages/all-bookings";
@@ -304,7 +304,6 @@ function App() {
                           </Button>
                         </div>
                         <div className="flex items-center gap-1">
-                          <EnvironmentSwitch />
                           <NotificationBell />
                           <ThemeToggle />
                         </div>

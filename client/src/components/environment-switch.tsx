@@ -36,10 +36,10 @@ export function EnvironmentSwitch() {
   const { data: user } = useCurrentUser(), { data: setup } = useSetupStatus(), go = useSwitch((to) => reopen(to));
   if (!user || !setup?.testDbConfigured || !(user.isAdmin || (user.canAccessLive && user.canAccessTest))) return null;
   const now = user.environment;
-  return <div role="group" aria-label="Live or Test" className="mr-1 flex rounded-md border border-border p-0.5">
+  return <div role="group" aria-label="Live or Test" className="flex rounded-md border border-sidebar-border p-0.5 group-data-[collapsible=icon]:flex-col">
     {(["live", "test"] as const).map((e) => <button key={e} type="button" aria-pressed={e === now} disabled={go.isPending} title={e === now ? `You are in ${NAME[e]}` : `Go to ${NAME[e]}`}
       onClick={() => { if (e !== now) go.mutate(e); }} data-testid={`button-env-${e}`}
-      className={`h-8 min-w-12 rounded px-2.5 text-xs font-semibold ${e !== now ? "text-muted-foreground hover-elevate" : e === "test" ? "bg-amber-500 text-amber-950" : "bg-primary text-primary-foreground"}`}>{go.isPending && go.variables === e ? "Opening" : NAME[e]}</button>)}
+      className={`h-8 flex-1 rounded px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:h-6 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:text-[10px] ${e !== now ? "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground" : e === "test" ? "bg-amber-500 text-amber-950" : "bg-primary text-primary-foreground"}`}>{go.isPending && go.variables === e ? "…" : NAME[e]}</button>)}
   </div>;
 }
 
