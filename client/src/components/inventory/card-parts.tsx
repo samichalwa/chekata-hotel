@@ -87,10 +87,10 @@ export function Guarded<T>({ data, ...rest }: ListProps<T> & { data: CardRows<T>
   return data.rows ? <List rows={data.rows} {...rest} /> : <div className="py-12 text-center text-sm text-muted-foreground"><Lock className="mx-auto mb-3 h-5 w-5" />You can't see these records. {data.needs}</div>;
 }
 
-export const Fact = ({ label, children, sub, id }: { label: string; children: React.ReactNode; sub?: string; id?: string }) => (
+export const Fact = ({ label, children, sub, id, wrap }: { label: string; children: React.ReactNode; sub?: string; id?: string; wrap?: boolean }) => (
   <div className="min-w-0" data-testid={id ? `card-${id}` : undefined}>
     <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd className="truncate text-sm font-medium tabular-nums">{children}</dd>
+    <dd className={`${wrap ? "break-words" : "truncate"} text-sm font-medium tabular-nums`}>{children}</dd>
     {sub && <dd className="truncate text-xs text-muted-foreground">{sub}</dd>}
   </div>
 );

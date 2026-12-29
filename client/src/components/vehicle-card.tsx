@@ -37,7 +37,7 @@ function Accounts({ a, c }: { a: AssetBooks | null; c: VehicleCard }) {
         </dl>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
           <Fact label="Asset number" sub={a.category}>{a.number}</Fact><Fact label="Bought" sub={a.supplier ?? undefined}>{formatDate(a.bought)}</Fact><Fact label="Written off over">{a.months} months</Fact><Fact label="Value at the end">{money(a.salvage)}</Fact>
-          <Fact label="Cost account">{a.costAccount ?? "Not set"}</Fact><Fact label="Depreciation to date account">{a.accumAccount ?? "Not set"}</Fact><Fact label="Depreciation expense account">{a.expenseAccount ?? "Not set"}</Fact>
+          <Fact wrap label="Cost account">{a.costAccount ?? "Not set"}</Fact><Fact wrap label="Depreciation to date account">{a.accumAccount ?? "Not set"}</Fact><Fact wrap label="Depreciation expense account">{a.expenseAccount ?? "Not set"}</Fact>
           {a.gain !== null && <Fact label={a.gain < 0 ? "Loss when sold" : "Gain when sold"}>{money(Math.abs(a.gain))}</Fact>}
         </dl></>}
       {c.year.total !== null && <div><h3 className="mb-1 text-sm font-semibold">What it cost in {y}</h3>
