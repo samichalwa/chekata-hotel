@@ -1073,6 +1073,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("budget_lines", "version_id", "INTEGER"); // set when the amount comes from an approved budget
   await (await import("./budget-plans")).createBudgetPlanTables(sql);
   await (await import("./stamp")).createStampTable(sql);
+  await (await import("./signatures")).createSignatureTables(sql);
   await ensureColumn("users", "store_access", "TEXT");
   await ensureColumn("users", "favorites", "TEXT");
   for (const [c, t] of [["min_level", "REAL"], ["max_level", "REAL"], ["barcode", "TEXT"], ["selling_price", "REAL"], ["gl_expense_account_id", "INTEGER"], ["gl_cogs_account_id", "INTEGER"], ["internal_use", "INTEGER NOT NULL DEFAULT 0"], ["loanable", "INTEGER NOT NULL DEFAULT 0"]]) await ensureColumn("inventory_items", c, t);
@@ -4072,6 +4073,7 @@ export class DatabaseStorage implements IStorage {
         approvedBy,
         approvedAt: Date.now(),
       } as InsertPurchaseOrder).returning();
+      await this.signOrder(tx, po.id, actor.id);
       if (held) await tx.delete(purchaseOrderLines).where(eq(purchaseOrderLines.poId, held.id));
       for (const line of lines) {
         if (line.type === "direct") await tx.update(purchaseRequisitionLines).set({ accountId: line.accountId }).where(eq(purchaseRequisitionLines.id, line.id));
@@ -4213,6 +4215,11 @@ export class DatabaseStorage implements IStorage {
     await this.assertNotOwnRequest(actor, (await this.getPurchaseRequisition(current.requisitionId))?.requestedBy); // the order itself is made by the requisition's approver
     return (await db.update(purchaseOrders).set({ status: "pending_approval", reviewedBy, reviewedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
   }
+  /** The approver's signature goes on the order in the same save as the approval. */
+  private async signOrder(tx: any, id: number, userId: number) {
+    const { signFor } = await import("./stamp");
+    await signFor((s: TemplateStringsArray, ...v: any[]) => tx.execute(dsql(s, ...v)), "purchase_order", id, userId);
+  }
   async approvePurchaseOrder(id: number, actor: ApprovalActor, approvedBy: string) {
     const current = await this.getPurchaseOrder(id);
     if (!current) return undefined;
@@ -4225,7 +4232,11 @@ export class DatabaseStorage implements IStorage {
     await this.assertApprovalActor(rule, "approve", actor);
     await this.assertNotOwnRequest(actor, (await this.getPurchaseRequisition(current.requisitionId))?.requestedBy); // the order itself is made by the requisition's approver
     await this.mustSupply(current.supplierId, await this.getPurchaseOrderLines(id));
-    return (await db.update(purchaseOrders).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning())[0];
+    return db.transaction(async (tx) => {
+      const [po] = await tx.update(purchaseOrders).set({ status: "approved", approvedBy, approvedAt: Date.now() }).where(eq(purchaseOrders.id, id)).returning();
+      await this.signOrder(tx, id, actor.id);
+      return po;
+    });
   }
   async rejectPurchaseOrder(id: number, actor: ApprovalActor, reason: string) {
     const current = await this.getPurchaseOrder(id);
@@ -4472,6 +4483,7 @@ export class DatabaseStorage implements IStorage {
       const [r] = await tx`UPDATE internal_requisitions SET status = 'approved', approved_by = ${approvedBy}, approved_at = ${Date.now()} WHERE id = ${id} AND status = 'pending_approval' RETURNING store_id`;
       if (!r) throw new Error("This internal requisition has already been changed. Refresh the page.");
       await openSlip(tx, id, r.store_id);
+      await (await import("./stamp")).signFor(tx, "internal_requisition", id, actor.id);
     });
     });
     return this.getInternalRequisition(id);

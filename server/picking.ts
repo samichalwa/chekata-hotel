@@ -1,4 +1,5 @@
 // Picking slips: the only way stock leaves a store for an internal requisition. Posting issues it, reversing puts it back.
+import { signatureOn } from "./signatures";
 import { drawSignBlock, nextPage, stampDate, stampFor } from "./stamp";
 import { may } from "./access-store";
 import { deniedMessage } from "@shared/access-map";
@@ -126,7 +127,7 @@ async function reverseSlip(id: number, by: string, reason: string, again: boolea
 }
 
 export async function slipPdf(s: Slip): Promise<Buffer> {
-  const settings = await storage.getSettings() as any, stamp = ["waiting", "posted"].includes(s.status) ? await stampFor("picking_slip") : null;
+  const settings = await storage.getSettings() as any, live = ["waiting", "posted"].includes(s.status), stamp = live ? await stampFor("picking_slip") : null, signed = live ? await signatureOn("internal_requisition", s.requisitionId) : null;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
@@ -135,9 +136,13 @@ export async function slipPdf(s: Slip): Promise<Buffer> {
     doc.fillColor(dark).font("Helvetica-Bold").fontSize(17).text("PICKING SLIP", 345, 50, { width: 200, align: "right" });
     doc.font("Helvetica").fontSize(10).fillColor(muted).text(`${s.number}  ·  ${SLIP_LABEL[s.status]}`, 345, 74, { width: 200, align: "right" });
     let y = 112;
-    const fact = (label: string, value: string, x: number) => { doc.font("Helvetica").fontSize(8.5).fillColor(muted).text(label, x, y); doc.font("Helvetica-Bold").fontSize(10.5).fillColor(dark).text(value || "-", x, y + 11, { width: 235, height: 26, ellipsis: true }); };
-    const facts: [string, string][] = [["Store", s.store], ["Requisition", `${s.requisition}${s.type === "loan" ? " (loan)" : ""}`], ["Requested by", `${s.requestedBy}${s.department ? `, ${s.department}` : ""}`], ["Approved by", s.approvedBy ?? ""], ["Purpose", s.purpose], s.type === "loan" ? ["Return by", s.returnBy ? loanDate(s.returnBy) : "Not set"] : ["Slip date", day(s.createdAt)]];
-    facts.forEach(([l, v], i) => { fact(l, v, i % 2 ? 310 : 50); if (i % 2) y += 42; });
+    const fact = (label: string, value: string, x: number, width = 235) => { doc.font("Helvetica").fontSize(8.5).fillColor(muted).text(label, x, y); doc.font("Helvetica-Bold").fontSize(10.5).fillColor(dark).text(value || "-", x, y + 11, { width, height: 26, ellipsis: true }); };
+    const facts: [string, string][] = [["Store", s.store], ["Requisition", `${s.requisition}${s.type === "loan" ? " (loan)" : ""}`], ["Requested by", `${s.requestedBy}${s.department ? `, ${s.department}` : ""}`], ["Approved by", `${s.approvedBy ?? ""}${signed ? `, ${stampDate(signed.at)}` : ""}`], ["Purpose", s.purpose], s.type === "loan" ? ["Return by", s.returnBy ? loanDate(s.returnBy) : "Not set"] : ["Slip date", day(s.createdAt)]];
+    facts.forEach(([l, v], i) => {
+      const mine = signed && l === "Approved by";
+      if (mine) try { doc.image(signed.image, 430, y, { fit: [115, 34], align: "center", valign: "center" }); } catch { /* the name stands alone */ }
+      fact(l, v, i % 2 ? 310 : 50, mine ? 115 : 235); if (i % 2) y += 42;
+    });
     const cols: [string, number, number, "left" | "right"][] = [["Item", 50, 205, "left"], ["Shelf", 260, 55, "left"], ["Bin", 320, 50, "left"], ["Quantity", 375, 85, "right"], ["Picked", 475, 70, "right"]];
     const head = () => { doc.font("Helvetica-Bold").fontSize(9).fillColor(muted); for (const [t, x, w, align] of cols) doc.text(t, x, y, { width: w, align }); y += 15; doc.moveTo(50, y).lineTo(545, y).strokeColor(rule).stroke(); y += 8; };
     y += 6; head();

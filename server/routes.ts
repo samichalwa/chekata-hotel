@@ -13,6 +13,7 @@ import { registerSupplierRoutes } from "./supplier-card";
 import { chosenPrices, registerSupplierPriceRoutes } from "./supplier-prices";
 import { registerLoanRoutes } from "./loans";
 import { registerPickingRoutes, sendSlip } from "./picking";
+import { registerSignatureRoutes } from "./signatures";
 import { registerStampRoutes, stampForIssued } from "./stamp";
 import { registerOrderPdfRoutes } from "./order-pdfs";
 import { registerGlAccountRoutes } from "./gl-accounts";
@@ -2715,6 +2716,7 @@ export async function registerRoutes(
   app.post("/api/internal-requisitions/:id/issue", requireModule("internal-requisitions"), (_req, res) => void res.status(409).json({ error: "Stock is now issued by posting the picking slip. Refresh the page and open Picking slips." }));
   registerPickingRoutes(app);
   registerStampRoutes(app);
+  registerSignatureRoutes(app);
   registerStockTakeRoutes(app);
   app.post("/api/internal-requisition-lines/:lineId/return", requireModule("internal-requisitions"), async (req, res) => {
     try {

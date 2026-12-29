@@ -19,6 +19,8 @@ export const STAMP_DOCS = [
 ] as const;
 export type StampDoc = (typeof STAMP_DOCS)[number]["key"];
 export type StampSettings = { docs: StampDoc[]; custom: boolean; preview: string; updatedBy: string | null; updatedAt: number | null };
+export const SIGNATURE_MIN = { width: 60, height: 20 };
+export type SignatureSettings = { people: { id: number; name: string; username: string; image: string | null; by: string | null; at: number | null }[]; logo: { image: string; by: string; at: number } | null };
 /** Purchase orders that are approved and not on hold or cancelled. Only these can be printed. */
 export const PO_PRINTABLE = ["approved", "partially_received", "received", "completed"];
 export const VOUCHER_PRINTABLE = ["approved", "posted"];

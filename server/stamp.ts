@@ -8,7 +8,7 @@ import { STAMP_DATE, STAMP_INK, STAMP_LOGO, STAMP_RINGS, STAMP_TEXT } from "./st
 
 /** What to draw. `image` is empty for the hotel's own stamp, which is drawn as lines. */
 export type Stamp = { image: Buffer | null };
-export type SignLine = { label: string; name?: string | null };
+export type SignLine = { label: string; name?: string | null; signature?: Buffer | null };
 
 export const createStampTable = (db: any) => db.unsafe(`CREATE TABLE IF NOT EXISTS document_stamp (
   id INTEGER PRIMARY KEY CHECK (id = 1), docs TEXT NOT NULL, image TEXT, updated_by TEXT, updated_at BIGINT)`);
@@ -23,7 +23,19 @@ async function read() {
   if (r) try { const on = JSON.parse(r.docs) as string[], known = r.known ? JSON.parse(r.known) as string[] : FIRST; docs = KEYS.filter((k) => on.includes(k) || !known.includes(k)); } catch { /* keep them all */ }
   return { docs, image: (r?.image ?? null) as string | null, updatedBy: (r?.updated_by ?? null) as string | null, updatedAt: r?.updated_at ? Number(r.updated_at) : null };
 }
-const bytes = (url: string) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+export const bytes = (url: string) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+
+/** The logo put in by an administrator, or null for the one that came with the system. */
+export async function ownLogo(): Promise<Buffer | null> {
+  const [r] = await sql`SELECT image FROM hotel_images WHERE key = 'logo'` as any[];
+  return r ? bytes(r.image) : null;
+}
+
+/** Ties the approver's signature to the document, in the same save as the approval. Without one, the line stays blank. */
+export async function signFor(tx: any, kind: "purchase_order" | "payment_voucher" | "internal_requisition", id: number, userId: number) {
+  await tx`DELETE FROM document_signatures WHERE kind = ${kind} AND doc_id = ${id}`;
+  await tx`INSERT INTO document_signatures (kind, doc_id, signature_id, signed_at) SELECT ${kind}::text, ${id}::int, id, ${Date.now()}::bigint FROM staff_signatures WHERE user_id = ${userId} AND ended_at IS NULL`;
+}
 
 /** The stamp for this kind of document, or null when Settings leaves it off. */
 export async function stampFor(kind: StampDoc): Promise<Stamp | null> {
@@ -84,7 +96,9 @@ export function drawSignBlock(doc: PDFKit.PDFDocument, y: number, lines: SignLin
   const dark = "#2a2118", muted = "#6b6157";
   lines.forEach((l, i) => {
     const at = y + 34 + i * 48;
-    if (l.name) doc.font("Helvetica").fontSize(10).fillColor(dark).text(l.name, 50, at - 13, { width: 240, height: 12, ellipsis: true, lineBreak: false });
+    // The signature stands on the line, to the right of the name when there is one.
+    if (l.signature) try { doc.image(l.signature, l.name ? 170 : 50, at - 33, { fit: [l.name ? 120 : 170, 31], align: "center", valign: "bottom" }); } catch { /* the line stays blank */ }
+    if (l.name) doc.font("Helvetica").fontSize(10).fillColor(dark).text(l.name, 50, at - 13, { width: l.signature ? 116 : 240, height: 12, ellipsis: true, lineBreak: false });
     doc.moveTo(50, at).lineTo(290, at).lineWidth(0.7).strokeColor(dark).stroke();
     doc.font("Helvetica").fontSize(9).fillColor(muted).text(l.label, 50, at + 5, { width: 240, lineBreak: false });
   });
@@ -115,8 +129,8 @@ const svg = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-25 -25 50 5
   + `<path d="M${STAMP_DATE.from} ${STAMP_DATE.y}H${STAMP_DATE.to}" stroke="${STAMP_INK}" stroke-width=".35"/><g fill-rule="evenodd" transform="translate(${STAMP_LOGO.x} ${STAMP_LOGO.y}) scale(${STAMP_LOGO.scale})">${STAMP_LOGO.paths.map((p) => `<path d="${p}"/>`).join("")}</g></g></svg>`;
 
 /** Only a real PNG or JPG that a PDF can hold. */
-function readImage(v: unknown): string {
-  const bad = new ShopError("Choose a PNG or JPG picture of the stamp.");
+export function readImage(v: unknown, of = "the stamp", minWidth = 100, minHeight = 100): string {
+  const bad = new ShopError(`Choose a PNG or JPG picture of ${of}.`);
   if (typeof v !== "string" || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v)) throw bad;
   const b = bytes(v), png = b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   if (b.length > 2 * 1024 * 1024) throw new ShopError("The picture is larger than 2 MB. Choose a smaller one.");
@@ -124,17 +138,18 @@ function readImage(v: unknown): string {
   if (png && (b.length < 33 || b.readUInt32BE(16) > 3000 || b.readUInt32BE(20) > 3000)) throw new ShopError("The picture is too large. Use one no more than 3000 pixels wide or high.");
   try {
     const img = (new PDFDocument() as any).openImage(b);
-    if (!(img.width >= 100 && img.height >= 100)) throw new ShopError("The picture is too small. Use one at least 100 pixels wide and high.");
+    if (!(img.width >= minWidth && img.height >= minHeight)) throw new ShopError(`The picture is too small. Use one at least ${minWidth} pixels wide and ${minHeight} pixels high.`);
     if (img.width > 3000 || img.height > 3000) throw new ShopError("The picture is too large. Use one no more than 3000 pixels wide or high.");
   } catch (e) { throw e instanceof ShopError ? e : bad; }
   return v;
 }
 
 export function registerStampRoutes(app: Express) {
+  const admin = (req: any, res: any, next: any) => (req.user?.isAdmin ? next() : void res.status(403).json({ error: "Only an administrator can open stamps and signatures." }));
   const reply = async (): Promise<StampSettings> => { const s = await read(); return { docs: s.docs, custom: !!s.image, preview: s.image ?? `data:image/svg+xml;base64,${Buffer.from(svg()).toString("base64")}`, updatedBy: s.updatedBy, updatedAt: s.updatedAt }; };
-  app.get("/api/settings/document-stamp", wrap(async (_req, res) => { res.json(await reply()); }));
+  app.get("/api/settings/document-stamp", admin, wrap(async (_req, res) => { res.json(await reply()); }));
   /** `image`: a picture replaces the stamp, null goes back to the hotel's own, left out keeps what is there. */
-  app.put("/api/settings/document-stamp", wrap(async (req, res) => {
+  app.put("/api/settings/document-stamp", admin, wrap(async (req, res) => {
     const { docs, image } = req.body ?? {};
     if (!Array.isArray(docs) || docs.some((d) => !KEYS.includes(d))) throw new ShopError("Choose the documents that carry the stamp.");
     const next = image === undefined ? (await read()).image : image === null ? null : readImage(image);

@@ -1,4 +1,5 @@
 import { StampSettingsCard } from "@/components/stamp-settings";
+import { LogoCard, SignaturesCard } from "@/components/signature-settings";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
 import { useEffect, useState } from "react";
@@ -6,7 +7,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Save, Send, Mail, MessageSquare, Building2, Plus, Pencil, Trash2, Percent, ShieldCheck, KeyRound, FileBarChart, Globe, Landmark } from "lucide-react";
+import { Save, Send, Mail, MessageSquare, Building2, Plus, Pencil, Trash2, Percent, ShieldCheck, KeyRound, FileBarChart, Globe, Landmark, Signature } from "lucide-react";
 import { PageHeader } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -859,12 +860,13 @@ export default function SettingsPage() {
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="Settings" description="Hotel and company details, taxes, email, SMS log and user access." />
+      <PageHeader title="Settings" description="Hotel and company details, stamps and signatures, taxes, email, SMS log and user access." />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="hotel" data-testid="tab-hotel-email"><Building2 className="h-4 w-4 mr-1" /> Hotel &amp; Email</TabsTrigger>
           <TabsTrigger value="company" data-testid="tab-company-info"><Landmark className="h-4 w-4 mr-1" /> Company info</TabsTrigger>
+          {currentUser?.isAdmin && <TabsTrigger value="images" data-testid="tab-images"><Signature className="h-4 w-4 mr-1" /> Stamps &amp; signatures</TabsTrigger>}
           <TabsTrigger value="taxes" data-testid="tab-taxes"><Percent className="h-4 w-4 mr-1" /> Taxes</TabsTrigger>
           {currentUser?.isAdmin && <TabsTrigger value="daily-report" data-testid="tab-daily-report"><FileBarChart className="h-4 w-4 mr-1" /> Daily report</TabsTrigger>}
           {currentUser?.isAdmin && <TabsTrigger value="receipt-posting" data-testid="tab-receipt-posting"><Landmark className="h-4 w-4 mr-1" /> Receipts to Finance</TabsTrigger>}
@@ -881,8 +883,14 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="company" className="pt-4">
           <CompanyInfoSettingsTab onOpenOnlineBooking={currentUser?.isAdmin ? () => setTab("online-booking") : undefined} onOpenHotel={() => setTab("hotel")} />
-          {currentUser?.isAdmin && <StampSettingsCard />}
         </TabsContent>
+        {currentUser?.isAdmin && (
+          <TabsContent value="images" className="space-y-4 pt-4">
+            <StampSettingsCard />
+            <SignaturesCard />
+            <LogoCard />
+          </TabsContent>
+        )}
         {currentUser?.isAdmin && (
           <TabsContent value="daily-report" className="pt-4">
             <DailyReportSettingsTab />

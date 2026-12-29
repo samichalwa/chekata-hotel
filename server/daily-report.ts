@@ -14,7 +14,7 @@ import PDFDocument from "pdfkit";
 import type { Settings } from "@shared/schema";
 import { sql, storage } from "./storage";
 import { buildDirectorSummary, hotelToday, notifyUserIds } from "./director";
-import { companyDisplayName, drawCompanyHeaderName, LOGO_EXISTS, LOGO_PATH } from "./pdf";
+import { companyDisplayName, drawCompanyHeaderName, drawLogo, hotelLogo } from "./pdf";
 import { drawReportEnd, nextPage, stampFor } from "./stamp";
 import { sendTransactionalEmail } from "./email";
 import { sendSms } from "./sms";
@@ -85,7 +85,7 @@ export function dailyReportText(s: Summary, hotelName: string): string {
 }
 
 export async function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buffer> {
-  const stamp = await stampFor("daily_report");
+  const stamp = await stampFor("daily_report"), logo = await hotelLogo();
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
     const chunks: Buffer[] = [];
@@ -104,10 +104,8 @@ export async function buildDailyReportPdf(settings: Settings, s: Summary): Promi
 
     // ---- Header ----
     const logoSize = 46;
-    const textX = LOGO_EXISTS ? L + logoSize + 12 : L;
-    if (LOGO_EXISTS) {
-      try { doc.image(LOGO_PATH, L, 48, { width: logoSize, height: logoSize }); } catch { /* text-only header */ }
-    }
+    const textX = logo ? L + logoSize + 12 : L;
+    drawLogo(doc, logo, L, 48, logoSize);
     drawCompanyHeaderName(doc, companyDisplayName(settings), textX, 50, 330 - textX - 10, accent);
     doc.fillColor(muted).fontSize(9).font("Helvetica");
     let hy = 78;

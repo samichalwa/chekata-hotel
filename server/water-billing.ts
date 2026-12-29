@@ -18,7 +18,7 @@ import { sendTransactionalEmail } from "./email";
 import { runWithEnvironment } from "./db-context";
 import { normalizeRef, isRealRef, inFlight, findReferenceUse, duplicateRefMessage } from "./payment-refs";
 import { parseMpesaMessage, recipientMatches, MPESA_CODE_RE } from "@shared/mpesa";
-import { companyDisplayName, drawCompanyHeaderName, LOGO_EXISTS, LOGO_PATH } from "./pdf";
+import { companyDisplayName, drawCompanyHeaderName, drawLogo, hotelLogo } from "./pdf";
 import { saveBase64Upload, UploadValidationError } from "./uploads";
 import { readMeterPhoto, normSerial } from "./meter-vision";
 import { calcWaterCharge, calcWaterChargeStep, consumptionOf, validateTariff, normalizeBands, monthLabel, type WaterBand } from "@shared/water-billing";
@@ -358,15 +358,15 @@ async function statement(customerId: number) {
 }
 
 async function statementPdf(st: NonNullable<Awaited<ReturnType<typeof statement>>>): Promise<Buffer> {
-  const settings = await storage.getSettings();
+  const settings = await storage.getSettings(), logo = await hotelLogo();
   const doc = new PDFDocument({ size: "A4", margin: 48 });
   const chunks: Buffer[] = [];
   doc.on("data", (c) => chunks.push(c));
   const done = new Promise<Buffer>((res) => doc.on("end", () => res(Buffer.concat(chunks))));
   const dark = "#2A2118", muted = "#6B6157", brand = "#B5502F";
-  if (LOGO_EXISTS) { try { doc.image(LOGO_PATH, 48, 44, { width: 46 }); } catch { /* logo optional */ } }
-  drawCompanyHeaderName(doc, companyDisplayName(settings), LOGO_EXISTS ? 104 : 48, 50, LOGO_EXISTS ? 266 : 322, dark);
-  doc.font("Helvetica").fontSize(9).fillColor(muted).text([settings.hotelPhone, settings.hotelEmail].filter(Boolean).join(" · "), LOGO_EXISTS ? 104 : 48, 76, { width: 266 });
+  drawLogo(doc, logo, 48, 44);
+  drawCompanyHeaderName(doc, companyDisplayName(settings), logo ? 104 : 48, 50, logo ? 266 : 322, dark);
+  doc.font("Helvetica").fontSize(9).fillColor(muted).text([settings.hotelPhone, settings.hotelEmail].filter(Boolean).join(" · "), logo ? 104 : 48, 76, { width: 266 });
   doc.font("Helvetica-Bold").fontSize(14).fillColor(brand).text("WATER STATEMENT", 380, 52, { width: 167, align: "right" });
   doc.font("Helvetica").fontSize(9).fillColor(muted).text(`Issued ${prettyDate(today())}`, 380, 72, { width: 167, align: "right" });
   const c = st.customer;

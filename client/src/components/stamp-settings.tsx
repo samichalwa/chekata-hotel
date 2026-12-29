@@ -1,4 +1,4 @@
-// Settings → Company info: the stamp printed on documents, and which documents carry it.
+// Settings → Stamps & signatures: the stamp printed on documents, and which documents carry it.
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RotateCcw, Save, Stamp, Upload } from "lucide-react";
@@ -33,7 +33,7 @@ export function StampSettingsCard() {
   };
   const dirty = image !== undefined || docs.length !== data.docs.length || docs.some((d) => !data.docs.includes(d));
   return (
-    <Card className="mt-4 space-y-4 p-4" data-testid="card-document-stamp">
+    <Card className="space-y-4 p-4" data-testid="card-document-stamp">
       <div>
         <h3 className="flex items-center gap-2 font-semibold"><Stamp className="h-4 w-4" />Document stamp</h3>
         <p className="text-sm text-muted-foreground">Printed with signature lines at the end of the documents ticked here. Drafts, rejected and cancelled documents, receipts and payslips never carry it.</p>

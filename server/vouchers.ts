@@ -1,4 +1,5 @@
 // Payment vouchers: draft, Submit for approval, review and approve, Post. Vouchers that pay supplier bills are made from the bills.
+import { signFor } from "./stamp";
 import { postingProblem } from "@shared/gl-account";
 import type { Express } from "express";
 import { sql } from "./storage";
@@ -102,7 +103,11 @@ export function registerVoucherRoutes(app: Express) {
     if (step === "reject" && !reason) throw new ShopError("Enter the reason.");
     await mustDecide(cur.approval_rule_id, cur.status, actor(req), `${step} this voucher`, step === "reject" ? null : cur.requested_by);
     const now = Date.now(), set: any = step === "review" ? { status: "pending_approval", reviewed_by: who(req), reviewed_at: now } : step === "approve" ? { status: "approved", approved_by: who(req), approved_at: now } : { status: "rejected", cancel_reason: reason };
-    const [v] = await sql`UPDATE payment_vouchers SET ${sql(set)} WHERE id = ${cur.id} AND status = ${cur.status} RETURNING *` as any[];
+    const v = await sql.begin(async (tx: any) => {
+      const [x] = await tx`UPDATE payment_vouchers SET ${tx(set)} WHERE id = ${cur.id} AND status = ${cur.status} RETURNING *`;
+      if (x && step === "approve") await signFor(tx, "payment_voucher", x.id, actor(req).id);
+      return x;
+    }) as any;
     if (!v) throw new ShopError("Someone else has just dealt with this voucher. Refresh the page.", 409);
     res.json(camel(v));
     if (step === "review") return void askApprovers(buildOriginFromRequest(req), "voucher", v.voucher_number, v.requested_by, what(v), { approvalRuleId: v.approval_rule_id, status: v.status });

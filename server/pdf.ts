@@ -1,4 +1,4 @@
-import { SIGN_H, drawReportEnd, drawSignBeside, drawSignBlock, nextPage, stampFor, type Stamp } from "./stamp";
+import { SIGN_H, drawReportEnd, drawSignBeside, drawSignBlock, nextPage, ownLogo, stampFor, type Stamp } from "./stamp";
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
@@ -40,8 +40,12 @@ export function drawCompanyHeaderName(doc: PDFKit.PDFDocument, text: string, x: 
 // as the build step copies assets/ alongside dist/index.cjs (see
 // script/build.ts).
 const moduleDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
-export const LOGO_PATH = path.join(moduleDir, "assets", "chekata-logo.jpg");
-export const LOGO_EXISTS = fs.existsSync(LOGO_PATH);
+const LOGO_PATH = path.join(moduleDir, "assets", "chekata-logo.jpg");
+const LOGO_EXISTS = fs.existsSync(LOGO_PATH);
+/** The logo to print: the one in Settings → Stamps & signatures, or the one that came with the system. */
+export const hotelLogo = async (): Promise<Buffer | string | null> => (await ownLogo()) ?? (LOGO_EXISTS ? LOGO_PATH : null);
+/** Drawn whole inside a square, whatever its shape. */
+export const drawLogo = (doc: PDFKit.PDFDocument, logo: Buffer | string | null, x: number, y: number, size = 46) => { if (logo) try { doc.image(logo, x, y, { fit: [size, size], align: "center", valign: "center" }); } catch { /* the name stands alone */ } };
 
 export interface DocLineItem {
   label: string;
@@ -151,7 +155,8 @@ export function invoicePaymentLines(settings: Settings, docLabel: string): PayLi
   return out;
 }
 
-export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promise<Buffer> {
+export async function buildDocumentPdf(settings: Settings, payload: DocPayload): Promise<Buffer> {
+  const logo = await hotelLogo();
   // Shop prices can carry cents, so its receipts show them.
   const money = (n: number) => (payload.category === "shop" && Math.abs(n - Math.round(n)) >= 0.005
     ? `KES ${n.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : fmtKES(n));
@@ -168,14 +173,8 @@ export function buildDocumentPdf(settings: Settings, payload: DocPayload): Promi
 
     // ---- Header: hotel identity ----
     const logoSize = 46;
-    const textX = LOGO_EXISTS ? 50 + logoSize + 12 : 50;
-    if (LOGO_EXISTS) {
-      try {
-        doc.image(LOGO_PATH, 50, 48, { width: logoSize, height: logoSize });
-      } catch {
-        // If the image can't be embedded for any reason, fall back to text-only header.
-      }
-    }
+    const textX = logo ? 50 + logoSize + 12 : 50;
+    drawLogo(doc, logo, 50, 48, logoSize);
     drawCompanyHeaderName(doc, companyDisplayName(settings), textX, 50, 350 - textX - 10, accent);
     doc.fillColor(muted).fontSize(9).font("Helvetica");
     let y = 78;
@@ -447,7 +446,8 @@ export interface PayslipPdfPayload {
 // Payslips are deliberately NOT built on DocPayload/issueDocument — payroll data is
 // sensitive and bypasses the generic documents/public-token system entirely. This PDF is
 // generated on demand and emailed as a direct attachment (see server/payroll-pdf-email.ts).
-export function buildPayslipPdf(settings: Settings, p: PayslipPdfPayload): Promise<Buffer> {
+export async function buildPayslipPdf(settings: Settings, p: PayslipPdfPayload): Promise<Buffer> {
+  const logo = await hotelLogo();
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     const chunks: Buffer[] = [];
@@ -460,14 +460,8 @@ export function buildPayslipPdf(settings: Settings, p: PayslipPdfPayload): Promi
     const muted = "#6b6157";
 
     const logoSize = 46;
-    const textX = LOGO_EXISTS ? 50 + logoSize + 12 : 50;
-    if (LOGO_EXISTS) {
-      try {
-        doc.image(LOGO_PATH, 50, 48, { width: logoSize, height: logoSize });
-      } catch {
-        // fall back to text-only header
-      }
-    }
+    const textX = logo ? 50 + logoSize + 12 : 50;
+    drawLogo(doc, logo, 50, 48, logoSize);
     drawCompanyHeaderName(doc, companyDisplayName(settings), textX, 50, 320 - textX - 10, accent);
     doc.fillColor(muted).fontSize(9).font("Helvetica");
     let y = 78;
@@ -574,7 +568,7 @@ const MAINT_STATUS_LABEL: Record<string, string> = {
 // Lightweight, non-billing report for a maintenance issue (deliberately kept separate from
 // buildDocumentPdf/DocPayload, which is billing-specific — an issue has no amount/tax concept).
 export async function buildMaintenanceReportPdf(settings: Settings, issue: MaintenanceIssue): Promise<Buffer> {
-  const stamp = await stampFor("maintenance_report");
+  const stamp = await stampFor("maintenance_report"), logo = await hotelLogo();
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     const chunks: Buffer[] = [];
@@ -587,14 +581,8 @@ export async function buildMaintenanceReportPdf(settings: Settings, issue: Maint
     const muted = "#6b6157";
 
     const logoSize = 46;
-    const textX = LOGO_EXISTS ? 50 + logoSize + 12 : 50;
-    if (LOGO_EXISTS) {
-      try {
-        doc.image(LOGO_PATH, 50, 48, { width: logoSize, height: logoSize });
-      } catch {
-        // fall back to text-only header
-      }
-    }
+    const textX = logo ? 50 + logoSize + 12 : 50;
+    drawLogo(doc, logo, 50, 48, logoSize);
     drawCompanyHeaderName(doc, companyDisplayName(settings), textX, 50, 320 - textX - 10, accent);
     doc.fillColor(muted).fontSize(9).font("Helvetica");
     let y = 78;

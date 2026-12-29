@@ -5,8 +5,9 @@ import { sql, storage } from "./storage";
 import { requireModule } from "./auth";
 import { ShopError, n, wrap } from "./shop";
 import { idOf } from "./payables";
-import { LOGO_EXISTS, LOGO_PATH, companyDisplayName, companyIdLines, drawCompanyHeaderName } from "./pdf";
+import { companyDisplayName, companyIdLines, drawCompanyHeaderName, drawLogo, hotelLogo } from "./pdf";
 import { SIGN_H, drawSignBlock, nextPage, stampDate, stampFor, type SignLine, type Stamp } from "./stamp";
+import { signatureOn } from "./signatures";
 import { PO_PRINTABLE, VOUCHER_PRINTABLE } from "@shared/stamp";
 
 const accent = "#b5502f", dark = "#2a2118", muted = "#6b6157", rule = "#d9d0c4";
@@ -19,12 +20,12 @@ type Sheet = {
 };
 
 export async function sheetPdf(s: Sheet): Promise<Buffer> {
-  const settings = await storage.getSettings();
+  const settings = await storage.getSettings(), logo = await hotelLogo();
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `${s.title} ${s.number}` } }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
-    const x = LOGO_EXISTS ? 108 : 50;
-    if (LOGO_EXISTS) try { doc.image(LOGO_PATH, 50, 48, { width: 46, height: 46 }); } catch { /* name only */ }
+    const x = logo ? 108 : 50;
+    drawLogo(doc, logo, 50, 48);
     drawCompanyHeaderName(doc, companyDisplayName(settings), x, 50, 330 - x, accent);
     let y = 78;
     doc.font("Helvetica").fontSize(9).fillColor(muted);
@@ -78,7 +79,7 @@ async function orderPdf(id: number) {
   if (!p) throw new ShopError("Purchase order not found.", 404);
   if (!PO_PRINTABLE.includes(p.status)) throw new ShopError(["cancelled", "rejected"].includes(p.status) ? `${p.po_number} was ${p.status}, so it can't be printed.` : `${p.po_number} can be printed once it is approved.`, 409);
   const lines = await sql`SELECT * FROM purchase_order_lines WHERE po_id = ${id} ORDER BY id` as any[];
-  const by = p.approved_by ?? p.pr_by, at = Number(p.approved_at ?? p.pr_at ?? p.created_at);
+  const by = p.approved_by ?? p.pr_by, at = Number(p.approved_at ?? p.pr_at ?? p.created_at), signed = await signatureOn("purchase_order", id);
   const pdf = await sheetPdf({
     title: "PURCHASE ORDER", number: p.po_number, date: stampDate(at),
     facts: [["Supplier", p.name], ["Contact", [p.contact_person, p.phone, p.email].filter(Boolean).join("\n")], ["Supplier address", p.address], ["Supplier KRA PIN", p.kra_pin], ["Deliver by", p.expected_date ? stampDate(p.expected_date) : "Not set"], ["Payment terms", p.payment_terms], ["Requisition", p.pr_number], ["Approved by", by ? `${by}, ${stampDate(at)}` : ""]].filter(([l, v]) => v || l === "Supplier") as [string, string][],
@@ -86,7 +87,7 @@ async function orderPdf(id: number) {
     rows: lines.map((l) => [l.description, `${+n(l.quantity).toFixed(3)} ${l.unit_of_measure ?? ""}`.trim(), money(n(l.unit_cost)).slice(4), money(n(l.line_total) || n(l.quantity) * n(l.unit_cost)).slice(4)]),
     total: ["Total", n(p.total_amount)],
     notes: [...(p.cancelled_at ? [`The part not yet delivered was cancelled on ${stampDate(Number(p.cancelled_at))}.`] : []), `Quote ${p.po_number} on your delivery note and invoice. Goods that are not on this order will not be accepted.`],
-    sign: [{ label: "Approved by", name: by }, { label: "Signature" }], stamp: await stampFor("purchase_order"), stampDate: stampDate(at),
+    sign: [{ label: "Approved by", name: by }, { label: signed ? `Signature, ${stampDate(signed.at)}` : "Signature", signature: signed?.image }], stamp: await stampFor("purchase_order"), stampDate: stampDate(at),
   });
   return { pdf, name: p.po_number };
 }
@@ -98,14 +99,14 @@ async function voucherPdf(id: number) {
   if (v.journal === "cancelled") throw new ShopError(`The payment on ${v.voucher_number} was cancelled, so it can't be printed.`, 409);
   if (!VOUCHER_PRINTABLE.includes(v.status)) throw new ShopError(["cancelled", "rejected"].includes(v.status) ? `${v.voucher_number} was ${v.status}, so it can't be printed.` : `${v.voucher_number} can be printed once it is approved.`, 409);
   const bills = await sql`SELECT b.bill_number, b.invoice_number, a.amount FROM supplier_bill_payments a JOIN supplier_bills b ON b.id = a.bill_id WHERE a.voucher_id = ${id} ORDER BY a.id` as any[];
-  const at = Number(v.approved_at ?? v.created_at);
+  const at = Number(v.approved_at ?? v.created_at), signed = await signatureOn("payment_voucher", id);
   const pdf = await sheetPdf({
     title: "PAYMENT VOUCHER", number: v.voucher_number, date: stampDate(v.voucher_date),
     facts: [["Pay to", v.payee_name], ["Status", v.status === "posted" ? "Paid" : "Approved, not yet paid"], ["Paid from", v.bank ?? ""], ["Method", `${METHOD[v.payment_method] ?? v.payment_method}${v.payment_reference ? `, ${v.payment_reference}` : ""}`], ["Requested by", v.requested_by], ["Approved by", v.approved_by ? `${v.approved_by}, ${stampDate(at)}` : ""], ...(v.reviewed_by ? [["Reviewed by", v.reviewed_by] as [string, string]] : [])],
     cols: [{ title: "Details", x: 58, w: 235, align: "left" }, { title: "Account", x: 300, w: 145, align: "left" }, { title: "Amount", x: 452, w: 85, align: "right" }],
     rows: bills.length ? bills.map((b) => [`${b.bill_number}${b.invoice_number ? `, supplier invoice ${b.invoice_number}` : ""}`, `${v.code} ${v.account}`, money(n(b.amount)).slice(4)]) : [[v.description, `${v.code} ${v.account}`, money(n(v.amount)).slice(4)]],
     total: ["Total", n(v.amount)], notes: bills.length && v.description ? [v.description] : [],
-    sign: [{ label: "Approved by: signature", name: v.approved_by }, { label: "Received by: name, signature, date" }], stamp: await stampFor("payment_voucher"), stampDate: stampDate(at),
+    sign: [{ label: signed ? `Approved by: signature, ${stampDate(signed.at)}` : "Approved by: signature", name: v.approved_by, signature: signed?.image }, { label: "Received by: name, signature, date" }], stamp: await stampFor("payment_voucher"), stampDate: stampDate(at),
   });
   return { pdf, name: v.voucher_number };
 }
