@@ -483,10 +483,10 @@ function PenaltiesTab() {
                 {rows.map((b) => (
                   <TableRow key={b.id} data-testid={`row-penalty-${b.id}`}>
                     <TableCell className="whitespace-nowrap">{prettyDate(lastOn(b))}</TableCell>
-                    <TableCell><div className="font-medium">{b.customerName}</div><div className="text-xs text-muted-foreground">{b.accountNo}</div></TableCell>
+                    <TableCell><div><div className="font-medium">{b.customerName}</div><div className="text-xs text-muted-foreground">{b.accountNo}</div></div></TableCell>
                     <TableCell className="whitespace-nowrap">{b.billNumber}</TableCell>
-                    <TableCell className="whitespace-nowrap">{b.charge?.forBillNumber ?? "—"}{b.charge?.forDueDate && <div className="text-xs text-muted-foreground">due {prettyDate(b.charge.forDueDate)}</div>}</TableCell>
-                    <TableCell className="text-xs min-w-[13rem]"><div>{penaltyGroups(daysOn(b)).map((g) => <div key={g.from}>{groupText(g, formatKES, shortDate)}</div>)}{b.status === "cancelled" && b.cancelReason && <div className="text-muted-foreground">Waived: {b.cancelReason}</div>}</div></TableCell>
+                    <TableCell className="whitespace-nowrap"><div>{b.charge?.forBillNumber ?? "—"}{b.charge?.forDueDate && <div className="text-xs text-muted-foreground">due {prettyDate(b.charge.forDueDate)}</div>}</div></TableCell>
+                    <TableCell className="text-xs min-w-[13rem]"><div className="space-y-0.5">{penaltyGroups(daysOn(b)).map((g) => <div key={g.from}>{groupText(g, formatKES, shortDate)}</div>)}{b.status === "cancelled" && b.cancelReason && <div className="text-muted-foreground">Waived: {b.cancelReason}</div>}</div></TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(b.currentCharges)}</TableCell>
                     <TableCell className="text-right tabular-nums">{b.status === "cancelled" ? "—" : formatKES(b.amountPaid)}</TableCell>
                     <TableCell>{badge(b)}</TableCell>
