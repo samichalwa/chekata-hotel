@@ -279,7 +279,7 @@ function ReportBody({ data }: { data: ReportData }) {
       </div></>}
 
       <p className="mt-8 border-t border-border pt-3 text-center text-[11px] text-muted-foreground">
-        Daily close report · {s.date} · {s.past ? "Approvals waiting, money owed and alerts are kept only as they stand now, so they are on today's report only." : "Balances and approvals are as at the time generated."}
+        Daily close report · {s.date} · {s.past ? "Approvals, money owed and alerts are on today's report only." : "Balances and approvals are as at the time generated."}
       </p>
     </Card>
   );

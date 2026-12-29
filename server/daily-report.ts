@@ -256,7 +256,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       // Writing below the bottom margin would make pdfkit start a new page.
       doc.page.margins.bottom = 0;
       doc.fillColor(muted).font("Helvetica").fontSize(7.5).text(
-        `CHAIMS · Daily close report · ${s.date} · Page ${i - range.start + 1} of ${range.count} · ${s.past ? "Approvals waiting, money owed and alerts are kept only as they stand now, so they are on today's report only." : "Balances and approvals are as at the time generated."}`,
+        `CHAIMS · Daily close report · ${s.date} · Page ${i - range.start + 1} of ${range.count} · ${s.past ? "Approvals, money owed and alerts are on today's report only." : "Balances and approvals are as at the time generated."}`,
         L, 812, { width: W, align: "center", lineBreak: false },
       );
     }
