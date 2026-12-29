@@ -1,4 +1,5 @@
 import { invoiceRule } from "./cancel-rule";
+import { sql } from "./storage";
 import { stampFor, stampForIssued } from "./stamp";
 import { postReceiptToFinance } from "./receipt-posting";
 import { randomBytes } from "node:crypto";
@@ -76,6 +77,16 @@ export async function issueDocument(storage: IStorage, input: IssueDocumentInput
     } catch (e: any) { console.warn(`[receipt-posting] document ${doc.id}: ${e?.message ?? e}`); }
   }
   return doc;
+}
+
+/** Brings an invoice that grows up to date, on every copy already sent, so old links show the current amounts. No email. Returns the latest copy, or null if there is none. */
+export async function refreshInvoice(storage: IStorage, input: IssueDocumentInput): Promise<DocumentRecord | null> {
+  const rule = await invoiceRule(input.category, input.sourceId).catch(() => "");
+  const taxBreakdown = computeInclusiveTaxBreakdown(input.totalAmount, await storage.listTaxes(), DOC_CATEGORY_TO_TAX_CATEGORY[input.category]);
+  const { recipientEmail: _kept, ...now } = { ...input, notes: [input.notes, rule].filter(Boolean).join("\n"), taxBreakdown };
+  const rows = await sql`SELECT id, payload_json FROM documents WHERE doc_type = ${input.docType} AND category = ${input.category} AND source_id = ${input.sourceId} ORDER BY id` as any[];
+  for (const r of rows) await sql`UPDATE documents SET payload_json = ${JSON.stringify({ ...JSON.parse(r.payload_json), ...now })}, amount = ${input.totalAmount} WHERE id = ${r.id}`;
+  return rows.length ? (await storage.getDocument(Number(rows[rows.length - 1].id))) ?? null : null;
 }
 
 async function issueDocumentCore(storage: IStorage, input: IssueDocumentInput): Promise<DocumentRecord> {

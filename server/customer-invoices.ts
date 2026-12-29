@@ -5,6 +5,7 @@ import { sql, storage } from "./storage";
 import { loadGroups } from "./groups";
 import type { Group } from "@shared/booking-lines";
 import { requireModule } from "./auth";
+import { penaltyDays } from "@shared/water-penalty";
 import { filterInvoices, invoiceTotals, INVOICE_STATUSES, INVOICE_TYPES, type CustomerInvoice, type InvoiceFilter, type InvoiceStatus, type InvoiceType } from "@shared/customer-invoices";
 
 const n = (v: unknown) => Number(v) || 0;
@@ -14,6 +15,9 @@ const dayOf = (ms: unknown) => new Date(Number(ms) + TZ).toISOString().slice(0, 
 const today = () => dayOf(Date.now());
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const pretty = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+const penaltyDetails = (b: any) => { let c: any = {}; try { c = JSON.parse(b.charge_json); } catch { /* old row */ } const k = penaltyDays(c, { billDate: b.bill_date, amount: n(b.current_charges) }).length;
+  return `${b.account_no} · ${c.forBillNumber ? `on ${c.forBillNumber}` : monthName(b.period_month)} · ${k} day${k === 1 ? "" : "s"}`; };
 
 type Doc = { id: number; category: string; number: string; created: number; name: string | null; email: string | null; amount: number; label: string };
 type Raw = { type: InvoiceType; id: number; number: string; customer: string | null; phone?: string | null; email?: string | null; details: string; date: string; dueDate?: string | null;
@@ -58,7 +62,7 @@ export async function listCustomerInvoices(): Promise<CustomerInvoice[]> {
   const out: CustomerInvoice[] = [];
 
   for (const b of water) out.push(row({ type: b.kind === "penalty" ? "penalty" : "water", id: Number(b.id), number: b.bill_number, customer: b.name, phone: b.phone, email: b.email,
-    details: `${b.account_no} · ${b.kind === "penalty" ? "Late payment penalty, " : ""}${monthName(b.period_month)}`, date: b.bill_date, dueDate: b.due_date,
+    details: b.kind === "penalty" ? penaltyDetails(b) : `${b.account_no} · ${monthName(b.period_month)}`, date: b.bill_date, dueDate: b.due_date,
     total: n(b.current_charges), paid: n(b.amount_paid), cancelled: b.status === "cancelled", doc: doc("water_bill", b.id) }));
 
   for (const i of rent) out.push(row({ type: i.invoice_kind === "electricity" ? "electricity" : "rent", id: Number(i.id), number: i.invoice_number, customer: i.name, phone: i.phone, email: i.email,

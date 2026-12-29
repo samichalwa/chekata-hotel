@@ -11,7 +11,7 @@ import PDFDocument from "pdfkit";
 import crypto from "node:crypto";
 import { sql, storage } from "./storage";
 import { requireModule } from "./auth";
-import { issueDocument, issueCreditNote } from "./documents";
+import { issueDocument, refreshInvoice, issueCreditNote } from "./documents";
 import { sendSms } from "./sms";
 import { sendTransactionalEmail } from "./email";
 import { runWithEnvironment } from "./db-context";
@@ -28,6 +28,7 @@ import { ShopError } from "./shop";
 import { officeAlert } from "./director";
 import { recordWaterDeposit, depositShortfall } from "./water-deposits";
 import { notifyModuleUsers } from "./director";
+import { groupText, penaltyDays, penaltyGroups, spanText, type PenaltyDay } from "@shared/water-penalty";
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -94,17 +95,22 @@ function chargeLines(charge: any, bill: any) {
   return items;
 }
 
+const daysOf = (bill: any): PenaltyDay[] => penaltyDays(JSON.parse(bill.charge_json || "{}"), { billDate: bill.bill_date, amount: n(bill.current_charges), createdAt: Number(bill.created_at) });
+/** The penalty invoice as it stands today: the first charge, then the daily increases in as few lines as possible. */
+function penaltyDocument(bill: any, customer: any) {
+  const charge = JSON.parse(bill.charge_json), days = daysOf(bill);
+  return {
+    docType: "invoice" as const, category: "water_bill" as const, sourceId: Number(bill.id), customDocNumber: bill.bill_number,
+    recipientName: customer.name, recipientEmail: customer.email || null, issueDate: prettyDate(bill.bill_date),
+    lineItems: penaltyGroups(days).map((g) => ({ label: g.daily ? "Daily late payment penalty" : "Late payment penalty", detail: groupText(g, kesExact, prettyDate), amount: g.amount })),
+    totalAmount: n(bill.current_charges), amountPaid: 0, balance: Math.max(0, n(bill.total_due)), broughtForward: n(bill.balance_brought_forward),
+    notes: `Late payment penalty on water bill ${charge.forBillNumber}, due ${prettyDate(charge.forDueDate)}${days.length > 1 ? `, up to ${prettyDate(days.map((d) => d.day).sort()[days.length - 1])}` : ""} · Account ${customer.account_no}${customer.meter_number ? ` · Meter ${customer.meter_number}` : ""}. Please pay ${kesExact(Math.max(0, n(bill.total_due)))} now to clear your water account.`,
+  };
+}
+
 async function issueBillDocument(bill: any, customer: any) {
   const charge = JSON.parse(bill.charge_json);
-  if (bill.kind === "penalty") {
-    return issueDocument(storage, {
-      docType: "invoice", category: "water_bill", sourceId: bill.id, customDocNumber: bill.bill_number,
-      recipientName: customer.name, recipientEmail: customer.email || null, issueDate: prettyDate(bill.bill_date),
-      lineItems: [{ label: charge.daily ? "Daily late payment penalty" : "Late payment penalty", detail: penaltyDetail(charge), amount: n(bill.current_charges) }],
-      totalAmount: n(bill.current_charges), amountPaid: 0, balance: Math.max(0, n(bill.total_due)), broughtForward: n(bill.balance_brought_forward),
-      notes: `Late payment penalty on water bill ${charge.forBillNumber} · Account ${customer.account_no}${customer.meter_number ? ` · Meter ${customer.meter_number}` : ""}. Please pay ${kesExact(Math.max(0, n(bill.total_due)))} now to clear your water account.`,
-    });
-  }
+  if (bill.kind === "penalty") return issueDocument(storage, penaltyDocument(bill, customer));
   const [photo] = await sql`SELECT photo_url, photo_meter_verified, reading_date FROM water_readings WHERE id = ${bill.reading_id}` as any[];
   const bf = n(bill.balance_brought_forward);
   return issueDocument(storage, {
@@ -127,8 +133,10 @@ const payText = (settings: any, customer: any) => settings.mpesaNumber
 function billSms(settings: any, bill: any, customer: any, pdfUrl: string | null) {
   const pay = payText(settings, customer);
   if (bill.kind === "penalty") {
-    const ch = JSON.parse(bill.charge_json);
-    return `Dear ${firstName(customer.name)}, a late payment penalty of ${kesExact(n(bill.current_charges))} (${penaltyDetail(ch)}) has been added to your ${settings.hotelName || "The Chekata"} water account ${customer.account_no}. Total due ${kesExact(Math.max(0, n(bill.total_due)))}.${pay}${pdfUrl ? ` Invoice: ${pdfUrl}` : ""}`;
+    const ch = JSON.parse(bill.charge_json), days = daysOf(bill), last = days[days.length - 1];
+    const due = `Total due ${kesExact(Math.max(0, n(bill.total_due)))}.${pay}${pdfUrl ? ` Invoice: ${pdfUrl}` : ""}`, account = `${settings.hotelName || "The Chekata"} water account ${customer.account_no}`;
+    return days.length > 1 ? `Dear ${firstName(customer.name)}, the late payment penalty on bill ${ch.forBillNumber}, ${account}, is now ${kesExact(n(bill.current_charges))} (${kesExact(last.amount)} added for ${prettyDate(last.day)}). ${due}`
+      : `Dear ${firstName(customer.name)}, a late payment penalty of ${kesExact(n(bill.current_charges))} (${penaltyDetail({ ...ch, ...last, forDay: last.day })}) has been added to your ${account}. ${due}`;
   }
   const bf = n(bill.balance_brought_forward);
   return `Dear ${firstName(customer.name)}, your ${settings.hotelName || "The Chekata"} water bill ${bill.bill_number} for ${monthLabel(bill.period_month)}${bill.reading_date ? ` (meter read ${prettyDate(bill.reading_date)})` : ""}: ${fmtM3(n(bill.consumption))}, ${kesExact(n(bill.current_charges))}.${Math.abs(bf) > 0.5 ? ` ${bf > 0 ? "Arrears" : "Credit"} ${kesExact(Math.abs(bf))}.` : ""} Total due ${kesExact(Math.max(0, n(bill.total_due)))} by ${prettyDate(bill.due_date)}.${pay}${pdfUrl ? ` Bill: ${pdfUrl}` : ""}`;
@@ -325,14 +333,25 @@ async function statement(customerId: number) {
   const pays = await sql`SELECT * FROM water_bill_payments WHERE customer_id = ${customerId} ORDER BY paid_at, id` as any[];
   const rows: { date: string; ref: string; description: string; charges: number; payments: number; balance: number; paymentId?: number; reversed?: boolean }[] = [];
   const dayOf = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10);
-  const events: { t: number; date: string; ref: string; description: string; charges: number; payments: number; paymentId?: number; reversed?: boolean }[] = [
-    ...bills.map((b) => ({ t: Number(b.created_at), date: b.bill_date, ref: b.bill_number, description: b.kind === "penalty" ? `Late payment penalty · ${penaltyDetail(JSON.parse(b.charge_json))}` : `Water bill ${monthLabel(b.period_month)}${b.reading_date ? ` (read ${prettyDate(b.reading_date)})` : ""} · ${fmtM3(n(b.consumption))}`, charges: n(b.current_charges), payments: 0 })),
+  const events: { t: number; date: string; ref: string; description: string; charges: number; payments: number; paymentId?: number; reversed?: boolean; penalty?: { days: PenaltyDay[]; on: string } }[] = [
+    ...bills.filter((b) => b.kind === "penalty").flatMap((b) => { const ch = JSON.parse(b.charge_json); return daysOf(b).map((d) => ({ t: d.at || Number(b.created_at), date: d.on, ref: b.bill_number, description: `Late payment penalty · ${penaltyDetail({ ...ch, ...d, forDay: d.day })}`, charges: n(d.amount), payments: 0, penalty: { days: [d], on: String(ch.forBillNumber) } })); }),
+    ...bills.filter((b) => b.kind !== "penalty").map((b) => ({ t: Number(b.created_at), date: b.bill_date, ref: b.bill_number, description: `Water bill ${monthLabel(b.period_month)}${b.reading_date ? ` (read ${prettyDate(b.reading_date)})` : ""} · ${fmtM3(n(b.consumption))}`, charges: n(b.current_charges), payments: 0 })),
     ...pays.map((p) => ({ t: Number(p.paid_at), date: dayOf(Number(p.paid_at)), ref: p.payment_reference || p.void_reference || `${c.account_no}-P${p.id}`, description: `${p.payment_method === "deposit" ? "Deposit applied" : `${n(p.amount) < 0 ? "Advance refunded" : "Payment"} · ${String(p.payment_method).replace("_", " ")}`}${p.status === "reversed" ? " (reversed)" : ""}`, charges: Math.max(0, -n(p.amount)), payments: Math.max(0, n(p.amount)), paymentId: Number(p.id), reversed: p.status === "reversed" })),
     // A reversed payment shows twice: the original payment, then the reversal adding the amount back.
     ...pays.filter((p) => p.status === "reversed").map((p) => ({ t: Number(p.reversed_at), date: dayOf(Number(p.reversed_at)), ref: `${c.account_no}-P${p.id}`, description: `Payment reversed${p.reverse_reason ? ` · ${p.reverse_reason}` : ""}`, charges: Math.max(0, n(p.amount)), payments: Math.max(0, -n(p.amount)) })),
   ].sort((a, b) => a.t - b.t);
+  // Days added to the same penalty with nothing else in between show as one line, dated the last day added.
+  const lines: typeof events = [];
+  for (const e of events) {
+    let i = lines.length - 1;
+    if (e.penalty) while (i >= 0 && lines[i].penalty && lines[i].ref !== e.ref) i--;
+    const x = e.penalty && i >= 0 && lines[i].penalty ? lines[i] : null;
+    if (!x) { lines.push({ ...e }); continue; }
+    const days = [...x.penalty!.days, ...e.penalty!.days];
+    Object.assign(x, { date: e.date, charges: r2(x.charges + e.charges), penalty: { ...x.penalty!, days }, description: `Late payment penalty on bill ${x.penalty!.on} · ${spanText(days, prettyDate)}` });
+  }
   let bal = 0;
-  for (const e of events) { bal = r2(bal + e.charges - e.payments); rows.push({ date: e.date, ref: e.ref, description: e.description, charges: e.charges, payments: e.payments, balance: bal, paymentId: e.paymentId, reversed: e.reversed }); }
+  for (const e of lines) { bal = r2(bal + e.charges - e.payments); rows.push({ date: e.date, ref: e.ref, description: e.description, charges: e.charges, payments: e.payments, balance: bal, paymentId: e.paymentId, reversed: e.reversed }); }
   const kept = pays.filter((p) => p.status !== "reversed");
   return { customer: c, rows, balance: bal, totalBilled: r2(bills.reduce((t, b) => t + n(b.current_charges), 0)), totalPaid: r2(kept.reduce((t, p) => t + n(p.amount), 0)) };
 }
@@ -420,7 +439,7 @@ async function excelReport(fromMonth: string, toMonth: string, hotelName: string
     ws.addRow({ month: b.period_month, bill: b.bill_number, type: pen ? `Penalty (${ch.forBillNumber})` : "Water", read: b.reading_date ?? "", acc: b.account_no, name: b.name, meter: b.meter_number, loc: b.location, tariff: b.tariff_name,
       prev: n(b.previous_reading), cur: n(b.current_reading), used: n(b.consumption), water: n(ch.consumptionAmount), service: n(ch.serviceCharge), min: n(ch.minimumTopUp),
       charges: n(b.current_charges), bf: n(b.balance_brought_forward), due: n(b.total_due), paid: n(b.amount_paid), bal: cancelled ? 0 : r2(n(b.current_charges) - n(b.amount_paid)),
-      src: pen ? `${n(ch.percent)}% of ${n(ch.base)} unpaid` : !b.photo_url ? "Typed" : `Photo${b.photo_meter_verified === 0 ? ", meter no. not verified" : ""}${b.photo_reading !== null && Math.abs(n(b.photo_reading) - n(b.current_reading)) > 0.0005 ? `, edited (photo ${n(b.photo_reading)})` : ""}`,
+      src: pen ? `Added ${spanText(daysOf(b), prettyDate)}` : !b.photo_url ? "Typed" : `Photo${b.photo_meter_verified === 0 ? ", meter no. not verified" : ""}${b.photo_reading !== null && Math.abs(n(b.photo_reading) - n(b.current_reading)) > 0.0005 ? `, edited (photo ${n(b.photo_reading)})` : ""}`,
       date: b.bill_date, duedate: b.due_date, status: cancelled ? `cancelled: ${b.cancel_reason ?? ""}` : String(b.status).replace("_", " ") });
   }
   const live = bills.filter((b) => b.status !== "cancelled");
@@ -694,7 +713,7 @@ const pdfLink = (base: string, doc: any) => doc?.id && doc?.publicToken ? `${bas
 
 /** Late payment penalties on water bills (all on what is still unpaid on the bill):
  *  - the first, at the penalty %, once a bill is more than the grace days past its due date;
- *  - then the daily increase % every further day the bill stays unpaid (one penalty per bill per day).
+ *  - then the daily increase % every further day the bill stays unpaid, added to the same penalty invoice.
  *  While a pasted payment awaits the office, the customer is paused. If the office rejects it (or later reverses it),
  *  the days skipped while it was waiting are charged on the next run; if it is confirmed, skipped days are not charged.
  *  Only bills due on/after the "apply from" date; penalties never attract penalties; waiving any penalty on a bill stops further ones. */
@@ -712,13 +731,16 @@ export async function applyWaterPenalties(base: string) {
   const dayOf = (ms: number) => new Date(Number(ms) + TZ).toISOString().slice(0, 10);
   for (const w of over) {
     const firstDay = addDays(w.due_date, grace);
-    const done = new Set((await sql`SELECT penalty_day FROM water_bills WHERE penalty_for_bill_id = ${w.id}` as any[]).map((r) => String(r.penalty_day)));
+    const made = await sql`SELECT * FROM water_bills WHERE penalty_for_bill_id = ${w.id} ORDER BY id` as any[];
+    const done = new Set<string>(made.flatMap((r) => [String(r.penalty_day), ...daysOf(r).map((d) => d.day)]));
+    let invoice = made[made.length - 1] ?? null; // the one penalty invoice for this bill
     // Days skipped while a since-rejected payment was waiting for the office.
     const rejected = await sql`SELECT submitted_at, reviewed_at FROM water_payment_claims WHERE customer_id = ${w.customer_id} AND status = 'rejected' AND reviewed_at IS NOT NULL` as any[];
     const days = new Set<string>([date]);
     for (const r of rejected) for (let d = dayOf(r.submitted_at), end = dayOf(r.reviewed_at), k = 0; d <= end && k < 400; d = addDays(d, 1), k++) days.add(d);
     const due = Array.from(days).filter((d) => d >= firstDay && d <= date && !done.has(d)).sort();
-    let charged = done.size;
+    let charged = done.size, last: any = null;
+    const added: PenaltyDay[] = [];
     for (const day of due) {
       const isDaily = charged > 0;
       const rate = isDaily ? daily : pct;
@@ -728,22 +750,34 @@ export async function applyWaterPenalties(base: string) {
       const outstanding = r2(n(fresh.current_charges) - n(fresh.amount_paid));
       const amount = r2(outstanding * rate / 100);
       if (amount < 1) break;
-      const bf = await balanceOf(Number(w.customer_id));
-      const number = await nextBillNumber();
       const daysLate = Math.round((Date.parse(day) - Date.parse(w.due_date)) / 86400000);
-      const catchUp = day !== date;
-      const charge = { kind: "penalty", daily: isDaily, percent: rate, base: outstanding, forBillNumber: w.bill_number, forDueDate: w.due_date, graceDays: grace, daysLate, forDay: day, catchUp, total: amount, lines: [] };
-      const [bill] = await sql`INSERT INTO water_bills (bill_number, customer_id, period_month, reading_id, previous_reading, current_reading, consumption, tariff_name, charge_json, current_charges, balance_brought_forward, total_due, bill_date, due_date, status, created_by, created_at, kind, penalty_for_bill_id, penalty_day)
-        VALUES (${number}, ${w.customer_id}, ${date.slice(0, 7)}, ${null}, 0, 0, 0, ${isDaily ? "Daily late payment penalty" : "Late payment penalty"}, ${JSON.stringify(charge)}, ${amount}, ${bf}, ${r2(amount + bf)}, ${date}, ${date}, 'unpaid', ${"Automatic penalty"}, ${Date.now()}, 'penalty', ${w.id}, ${day})
-        ON CONFLICT (penalty_for_bill_id, penalty_day) WHERE penalty_for_bill_id IS NOT NULL DO NOTHING RETURNING *` as any[];
-      if (!bill) continue;
-      charged++;
+      const entry: PenaltyDay = { day, on: date, at: Date.now(), percent: rate, base: outstanding, amount, daily: isDaily, daysLate, catchUp: day !== date };
+      const before = await balanceOf(Number(w.customer_id));
+      let bill: any;
+      if (invoice) {
+        const total = r2(n(invoice.current_charges) + amount), bf = r2(before - n(invoice.current_charges));
+        const charge = { ...JSON.parse(invoice.charge_json), total, days: [...daysOf(invoice), entry] };
+        // Only if nothing else changed it meanwhile (another run, or a waiver).
+        [bill] = await sql`UPDATE water_bills SET current_charges = ${total}, balance_brought_forward = ${bf}, total_due = ${r2(bf + total)}, charge_json = ${JSON.stringify(charge)}
+          WHERE id = ${invoice.id} AND status <> 'cancelled' AND charge_json = ${invoice.charge_json} RETURNING *` as any[];
+        if (!bill) break;
+      } else {
+        const number = await nextBillNumber();
+        const charge = { kind: "penalty", daily: isDaily, percent: rate, base: outstanding, forBillNumber: w.bill_number, forDueDate: w.due_date, graceDays: grace, daysLate, forDay: day, catchUp: entry.catchUp, total: amount, lines: [], days: [entry] };
+        [bill] = await sql`INSERT INTO water_bills (bill_number, customer_id, period_month, reading_id, previous_reading, current_reading, consumption, tariff_name, charge_json, current_charges, balance_brought_forward, total_due, bill_date, due_date, status, created_by, created_at, kind, penalty_for_bill_id, penalty_day)
+          VALUES (${number}, ${w.customer_id}, ${date.slice(0, 7)}, ${null}, 0, 0, 0, ${"Late payment penalty"}, ${JSON.stringify(charge)}, ${amount}, ${before}, ${r2(amount + before)}, ${date}, ${date}, 'unpaid', ${"Automatic penalty"}, ${Date.now()}, 'penalty', ${w.id}, ${day})
+          ON CONFLICT (penalty_for_bill_id, penalty_day) WHERE penalty_for_bill_id IS NOT NULL DO NOTHING RETURNING *` as any[];
+        if (!bill) break;
+      }
+      invoice = last = bill; added.push(entry); charged++;
       await reallocate(Number(w.customer_id)); // credit on the account pays it straight away
-      const [c] = await sql`SELECT * FROM water_customers WHERE id = ${w.customer_id}` as any[];
-      let doc: any = null;
-      try { doc = await issueBillDocument(bill, c); } catch (e: any) { doc = { status: "failed", errorMessage: e?.message }; }
-      out.push({ customerId: Number(w.customer_id), billNumber: number, forBillNumber: w.bill_number, amount, percent: rate, daily: isDaily, forDay: day, catchUp, bill, pdfUrl: pdfLink(base, doc), email: doc?.status ?? "failed" });
     }
+    if (!last) continue;
+    // One invoice, one link: made and emailed the first time, then brought up to date.
+    const [c] = await sql`SELECT * FROM water_customers WHERE id = ${w.customer_id}` as any[];
+    let doc: any = null;
+    try { doc = (made.length ? await refreshInvoice(storage, penaltyDocument(last, c)) : null) ?? await issueBillDocument(last, c); } catch (e: any) { doc = { status: "failed", errorMessage: e?.message }; }
+    for (const d of added) out.push({ customerId: Number(w.customer_id), billNumber: last.bill_number, forBillNumber: w.bill_number, amount: d.amount, percent: d.percent, daily: d.daily, forDay: d.day, catchUp: d.catchUp, bill: last, pdfUrl: pdfLink(base, doc), email: made.length ? "in reminder" : doc?.status ?? "failed" });
   }
   return out;
 }
@@ -912,17 +946,17 @@ export async function sendWaterReminders(base: string, penalties: Awaited<Return
     if (balance <= 0.5) continue; // settled (or in credit): reminders stop
     if (paused.has(customerId)) continue; // a pasted M-Pesa payment is waiting for the office to confirm
     if (noticedToday.has(customerId)) continue; // got the disconnection notice today: one message a day
-    const newToday = [...penalties.filter((p) => p.customerId === customerId),
-      ...bills.filter((b) => b.kind === "penalty" && b.bill_date === date && !penalties.some((p) => p.billNumber === b.bill_number))
-        .map((b) => { const ch = JSON.parse(b.charge_json || "{}"); return { amount: n(b.current_charges), percent: n(ch.percent), daily: !!ch.daily, forBillNumber: ch.forBillNumber ?? b.bill_number }; })];
-    if (!newToday.length && bills.every((b) => b.bill_date === date)) continue; // the bill itself went out today
+    const newToday = penalties.some((p) => p.customerId === customerId) || bills.some((b) => b.kind === "penalty" && daysOf(b).some((d) => d.on === date));
+    if (!newToday && bills.every((b) => b.bill_date === date)) continue; // the bill itself went out today
     const [claim] = await sql`INSERT INTO water_reminder_log (run_date, customer_id, balance, sent_at) VALUES (${date}, ${customerId}, ${balance}, ${Date.now()}) ON CONFLICT DO NOTHING RETURNING customer_id` as any[];
     if (!claim) continue; // already reminded today
     const [c] = await sql`SELECT * FROM water_customers WHERE id = ${customerId}` as any[];
     const unpaid = (b: any) => r2(n(b.current_charges) - n(b.amount_paid));
     const overdue = r2(bills.filter((b) => b.due_date < date).reduce((t, b) => t + unpaid(b), 0));
     const oldest = bills[0];
-    const latest = [...bills].reverse().find((b) => b.doc_id && b.doc_token);
+    // The most recent invoice: a penalty counts from the last day added to it.
+    const asOf = (b: any) => b.kind === "penalty" ? daysOf(b).reduce((m, d) => d.on > m ? d.on : m, b.bill_date) : b.bill_date;
+    const latest = bills.filter((b) => b.doc_id && b.doc_token).sort((x, y) => asOf(y).localeCompare(asOf(x)) || y.id - x.id)[0];
     const link = latest ? `${base}/api/public/documents/${latest.doc_id}/pdf?token=${latest.doc_token}` : null;
     const hotel = s.hotelName || "The Chekata";
     // Plain reminder: what is owed on the bill, plus any penalty, and the total. Nothing else.
@@ -1246,32 +1280,33 @@ export function registerWaterBillingRoutes(app: Express) {
     const isDay = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""));
     const from = isDay(req.query.from) ? String(req.query.from) : "0000-01-01";
     const to = isDay(req.query.to) ? String(req.query.to) : "9999-12-31";
-    const rows = await sql`SELECT b.*, c.name, c.account_no, c.phone FROM water_bills b JOIN water_customers c ON c.id = b.customer_id
-      WHERE b.kind = 'penalty' AND b.bill_date >= ${from} AND b.bill_date <= ${to} ORDER BY b.bill_date, b.id` as any[];
+    const rows = (await sql`SELECT b.*, c.name, c.account_no, c.phone FROM water_bills b JOIN water_customers c ON c.id = b.customer_id
+      WHERE b.kind = 'penalty' AND b.bill_date <= ${to} ORDER BY b.bill_date, b.id` as any[]).filter((b) => daysOf(b).some((d) => d.on >= from && d.on <= to));
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Penalties");
     ws.addRow([`Water late payment penalties — ${from === "0000-01-01" ? "all dates" : `${prettyDate(from)} to ${prettyDate(to)}`}`]).font = { bold: true, size: 13 };
     ws.addRow([]);
-    const h = ws.addRow(["Date", "Penalty no.", "Account", "Customer", "Phone", "On bill", "Bill due", "Type", "Rate %", "Days late", "Unpaid base (KES)", "Penalty (KES)", "Paid (KES)", "Outstanding (KES)", "Status", "SMS", "Note"]);
-    h.font = { bold: true, color: { argb: "FFFFFFFF" } }; h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2A2118" } };
-    let tot = 0, paid = 0, out = 0, waived = 0;
+    const styleHead = (r: any) => { r.font = { bold: true, color: { argb: "FFFFFFFF" } }; r.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2A2118" } }; };
+    styleHead(ws.addRow(["Penalty no.", "Account", "Customer", "Phone", "On bill", "Bill due", "First day", "Last day", "Days", "Added in these dates (KES)", "Total penalty (KES)", "Paid (KES)", "Outstanding (KES)", "Status", "SMS", "Note"]));
+    const wd = wb.addWorksheet("Day by day");
+    styleHead(wd.addRow(["Date added", "For day", "Penalty no.", "Account", "Customer", "On bill", "Days late", "Rate %", "Unpaid base (KES)", "Added (KES)", "Status", "Note"]));
+    let tot = 0, paid = 0, out = 0, waived = 0, added = 0;
     for (const b of rows) {
       const ch = (() => { try { return JSON.parse(b.charge_json); } catch { return {}; } })();
-      const cancelled = b.status === "cancelled";
-      const o = cancelled ? 0 : Math.max(0, n(b.current_charges) - n(b.amount_paid));
-      if (cancelled) waived += n(b.current_charges); else { tot += n(b.current_charges); paid += n(b.amount_paid); out += o; }
-      ws.addRow([b.bill_date, b.bill_number, b.account_no, b.name, b.phone || "", ch.forBillNumber || "", ch.forDueDate || "", ch.daily ? "Daily" : "First", n(ch.percent), ch.daysLate ?? null, n(ch.base),
-        n(b.current_charges), cancelled ? 0 : n(b.amount_paid), o, cancelled ? "Waived" : b.status === "paid" ? "Paid" : b.status === "partially_paid" ? "Part paid" : "Unpaid", b.sms_status || "",
-        cancelled ? (b.cancel_reason || "") : ch.catchUp ? "Held while a payment was checked, then rejected" : ""]);
+      const cancelled = b.status === "cancelled", days = daysOf(b), inRange = days.filter((d) => d.on >= from && d.on <= to), sorted = days.map((d) => d.day).sort();
+      const o = cancelled ? 0 : Math.max(0, n(b.current_charges) - n(b.amount_paid)), here = r2(inRange.reduce((t, d) => t + n(d.amount), 0));
+      if (cancelled) waived += n(b.current_charges); else { tot += n(b.current_charges); paid += n(b.amount_paid); out += o; added += here; }
+      const status = cancelled ? "Waived" : b.status === "paid" ? "Paid" : b.status === "partially_paid" ? "Part paid" : "Unpaid";
+      ws.addRow([b.bill_number, b.account_no, b.name, b.phone || "", ch.forBillNumber || "", ch.forDueDate || "", sorted[0], sorted[sorted.length - 1], days.length, cancelled ? 0 : here, n(b.current_charges), cancelled ? 0 : n(b.amount_paid), o, status, b.sms_status || "",
+        cancelled ? (b.cancel_reason || "") : days.some((d) => d.catchUp) ? "Includes days held while a payment was checked, then rejected" : ""]);
+      for (const d of inRange) wd.addRow([d.on, d.day, b.bill_number, b.account_no, b.name, ch.forBillNumber || "", d.daysLate || null, n(d.percent), n(d.base), n(d.amount), status, d.catchUp ? "Held while a payment was checked, then rejected" : ""]);
     }
     ws.addRow([]);
-    ws.addRow(["", "", "", "Penalties charged", "", "", "", "", "", "", "", tot]).font = { bold: true };
-    ws.addRow(["", "", "", "Paid", "", "", "", "", "", "", "", null, paid]);
-    ws.addRow(["", "", "", "Outstanding", "", "", "", "", "", "", "", null, null, out]).font = { bold: true };
-    ws.addRow(["", "", "", "Waived", "", "", "", "", "", "", "", waived]);
+    ws.addRow(["", "", "Total, not counting waived", "", "", "", "", "", "", r2(added), r2(tot), r2(paid), r2(out)]).font = { bold: true };
+    if (waived) ws.addRow(["", "", "Waived", "", "", "", "", "", "", null, r2(waived)]);
     const money = { numFmt: "#,##0.00" };
-    ws.columns = [{ width: 12 }, { width: 13 }, { width: 10 }, { width: 24 }, { width: 14 }, { width: 13 }, { width: 12 }, { width: 8 }, { width: 8 }, { width: 9 },
-      { width: 16, style: money }, { width: 14, style: money }, { width: 12, style: money }, { width: 16, style: money }, { width: 10 }, { width: 10 }, { width: 40 }];
+    ws.columns = [{ width: 13 }, { width: 10 }, { width: 28 }, { width: 14 }, { width: 13 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 7 }, { width: 25, style: money }, { width: 19, style: money }, { width: 12, style: money }, { width: 18, style: money }, { width: 10 }, { width: 12 }, { width: 44 }];
+    wd.columns = [{ width: 12 }, { width: 12 }, { width: 13 }, { width: 10 }, { width: 28 }, { width: 13 }, { width: 9 }, { width: 8 }, { width: 18, style: money }, { width: 12, style: money }, { width: 10 }, { width: 44 }];
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="water-penalties-${from === "0000-01-01" ? "all" : `${from}-to-${to}`}.xlsx"`);
     res.send(Buffer.from(await wb.xlsx.writeBuffer()));

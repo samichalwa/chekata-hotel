@@ -1,5 +1,6 @@
 import { WaitingChanges } from "@/components/waiting-changes";
 // Metered water customers: monthly meter readings → monthly bills (m³), payments, statements.
+import { groupText, penaltyDays, penaltyGroups, spanText } from "@shared/water-penalty";
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -35,7 +36,8 @@ type ReadingRow = { customerId: number; accountNo: string; name: string; locatio
   history: { id: number; readingDate: string; currentReading: number; consumption: number; meterReplaced: boolean; billId: number | null; billNumber: string | null; billStatus: string | null; billAmount: number | null }[];
   reading: null | { id: number; currentReading: number; meterReplaced: boolean; oldMeterFinal: number | null; newMeterStart: number | null; consumption: number; readingDate: string; billId: number | null; billNumber: string | null; billStatus: string | null; photoUrl?: string | null; photoMeterNumber?: string | null; photoReading?: number | null; photoMeterVerified?: number | null; photoConfidence?: string | null } };
 type Bill = { id: number; billNumber: string; customerId: number; customerName: string; accountNo: string; phone: string | null; email: string | null; meterNumber: string | null; periodMonth: string; previousReading: number; currentReading: number; consumption: number; tariffName: string; currentCharges: number; balanceBroughtForward: number; totalDue: number; amountPaid: number; billDate: string; dueDate: string; status: string; cancelReason: string | null; smsStatus: string | null; emailStatus: string | null; documentId: number | null; documentToken: string | null; customerBalance: number; kind?: "water" | "penalty"; charge?: any };
-const penaltyText = (b: Bill) => `${b.charge?.daily ? "Daily " : ""}${b.charge?.percent ?? 0}% of ${formatKES(b.charge?.base ?? 0)} unpaid on ${b.charge?.forBillNumber ?? "an earlier bill"}`;
+const daysOn = (b: Bill) => penaltyDays(b.charge, { billDate: b.billDate, amount: b.currentCharges });
+const penaltyText = (b: Bill) => { const d = daysOn(b); return `On ${b.charge?.forBillNumber ?? "an earlier bill"} · ${d.length > 1 ? spanText(d, shortDate) : `${d[0].percent}% of ${formatKES(d[0].base)}`}`; };
 
 const errMsg = (e: any) => { const m = String(e?.message ?? e); const body = m.replace(/^\d+:\s*/, ""); try { return JSON.parse(body).error ?? body; } catch { return body; } };
 const thisMonth = () => todayISO().slice(0, 7);
@@ -352,7 +354,7 @@ function BillsTab() {
     onError: (e) => toast({ title: "Couldn't cancel", description: errMsg(e), variant: "destructive" }),
   });
   const whatsapp = (b: Bill) => {
-    let msg = b.kind === "penalty" ? `Dear ${firstName(b.customerName)}, a late payment penalty of ${formatKES(b.currentCharges)} (${penaltyText(b)}) has been added to your water account ${b.accountNo}.` : `Dear ${firstName(b.customerName)}, your water bill ${b.billNumber} for ${monthLabel(b.periodMonth)}: ${m3(b.consumption)} (meter ${b.previousReading} → ${b.currentReading}), ${formatKES(b.currentCharges)}.`;
+    let msg = b.kind === "penalty" ? `Dear ${firstName(b.customerName)}, the late payment penalty on your water account ${b.accountNo}, bill ${b.charge?.forBillNumber ?? ""}, is ${formatKES(b.currentCharges)} (${spanText(daysOn(b), prettyDate)}).` : `Dear ${firstName(b.customerName)}, your water bill ${b.billNumber} for ${monthLabel(b.periodMonth)}: ${m3(b.consumption)} (meter ${b.previousReading} → ${b.currentReading}), ${formatKES(b.currentCharges)}.`;
     if (b.kind !== "penalty" && Math.abs(b.balanceBroughtForward) > 0.5) msg += ` ${b.balanceBroughtForward > 0 ? "Arrears" : "Credit"} brought forward ${formatKES(Math.abs(b.balanceBroughtForward))}.`;
     msg += b.kind === "penalty" ? ` Total due ${formatKES(Math.max(0, b.totalDue))}.` : ` Total due ${formatKES(Math.max(0, b.totalDue))} by ${prettyDate(b.dueDate)}.`;
     if (b.documentId && b.documentToken) msg += `\n\nView/download your bill (PDF): ${buildDocumentPdfUrl(b.documentId, b.documentToken)}`;
@@ -418,7 +420,7 @@ function BillsTab() {
       <Dialog open={!!cancel} onOpenChange={(o) => !o && setCancel(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{cancel?.kind === "penalty" ? `Waive penalty ${cancel?.billNumber}?` : `Cancel bill ${cancel?.billNumber}?`}</DialogTitle>
-            {cancel?.kind === "penalty" ? <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the account as credit. A waived penalty is not charged again.</DialogDescription> : <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the customer's account as credit. The reading is unlocked so you can correct it and bill again. Only the customer's latest bill can be cancelled. Any late payment penalty on it is cancelled too.</DialogDescription>}</DialogHeader>
+            {cancel?.kind === "penalty" ? <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the account as credit. The whole penalty is waived and no more is added on that bill.</DialogDescription> : <DialogDescription>A credit note is issued for {formatKES(cancel?.currentCharges ?? 0)}. Any payment already applied stays on the customer's account as credit. The reading is unlocked so you can correct it and bill again. Only the customer's latest bill can be cancelled. Any late payment penalty on it is cancelled too.</DialogDescription>}</DialogHeader>
           <div className="space-y-1.5"><Label htmlFor="wb-reason">Reason<Req /></Label><Textarea id="wb-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={cancel?.kind === "penalty" ? "e.g. Agreed with the customer" : "e.g. Wrong meter reading"} data-testid="input-cancel-reason" /></div>
           <DialogFooter><Button variant="outline" onClick={() => setCancel(null)}>{cancel?.kind === "penalty" ? "Keep penalty" : "Keep bill"}</Button><Button variant="destructive" disabled={!reason.trim() || doCancel.isPending} onClick={() => doCancel.mutate()} data-testid="button-confirm-cancel-bill">{cancel?.kind === "penalty" ? "Waive penalty" : "Cancel bill"}</Button></DialogFooter>
         </DialogContent>
@@ -435,13 +437,14 @@ function PenaltiesTab() {
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const { data: bills = [], isLoading } = useQuery<Bill[]>({ queryKey: ["/api/water-billing/bills", ""], queryFn: async () => (await apiRequest("GET", "/api/water-billing/bills")).json() });
-  const label = (b: Bill) => b.status === "cancelled" ? "waived" : b.status;
-  const rows = bills.filter((b) => b.kind === "penalty" && b.billDate >= from && b.billDate <= to
+  const label = (b: Bill) => b.status === "cancelled" ? "waived" : b.status, lastOn = (b: Bill) => daysOn(b).reduce((m, d) => (d.on > m ? d.on : m), "");
+  const rows = bills.filter((b) => b.kind === "penalty" && daysOn(b).some((d) => d.on >= from && d.on <= to)
     && (status === "all" || (status === "open" ? b.status === "unpaid" || b.status === "partially_paid" : label(b) === status))
     && (!search || `${b.customerName} ${b.accountNo} ${b.billNumber} ${b.charge?.forBillNumber ?? ""}`.toLowerCase().includes(search.toLowerCase())))
-    .sort((a, b) => (b.billDate.localeCompare(a.billDate)) || b.id - a.id);
+    .sort((a, b) => lastOn(b).localeCompare(lastOn(a)) || b.id - a.id);
   const live = rows.filter((b) => b.status !== "cancelled");
   const charged = live.reduce((t, b) => t + b.currentCharges, 0);
+  const added = live.reduce((t, b) => t + daysOn(b).filter((d) => d.on >= from && d.on <= to).reduce((x, d) => x + d.amount, 0), 0);
   const paid = live.reduce((t, b) => t + b.amountPaid, 0);
   const waived = rows.filter((b) => b.status === "cancelled").reduce((t, b) => t + b.currentCharges, 0);
   const badge = (b: Bill) => b.status === "cancelled" ? <Badge variant="outline">Waived</Badge> : b.status === "paid" ? <Badge variant="secondary">Paid</Badge> : b.status === "partially_paid" ? <Badge variant="outline">Part paid</Badge> : <Badge variant="destructive">Unpaid</Badge>;
@@ -459,12 +462,13 @@ function PenaltiesTab() {
         </div>
         <div className="flex flex-wrap gap-2 text-sm" data-testid="text-penalty-summary">
           <Badge variant="outline">{rows.length} penalt{rows.length === 1 ? "y" : "ies"}</Badge>
-          <Badge variant="outline">Charged {formatKES(charged)}</Badge>
+          {Math.abs(charged - added) > 0.005 && <Badge variant="outline">Added in these dates {formatKES(added)}</Badge>}
+          <Badge variant="outline">Total charged {formatKES(charged)}</Badge>
           <Badge variant="secondary">Paid {formatKES(paid)}</Badge>
           <Badge variant={charged - paid > 0.5 ? "destructive" : "outline"}>Outstanding {formatKES(Math.max(0, charged - paid))}</Badge>
           {waived > 0 && <Badge variant="outline">Waived {formatKES(waived)}</Badge>}
         </div>
-        <p className="text-xs text-muted-foreground">Every late payment penalty charged on a water bill. The text sent for each one is in Message Log. To waive a penalty, use the cancel button on it in Bills.</p>
+        <p className="text-xs text-muted-foreground">One penalty invoice for each late water bill. It grows every day until the bill is paid. Texts sent are in Message Log. To waive it, use the cancel button on it in Bills.</p>
       </Card>
       {isLoading ? <Card className="p-8 text-center text-sm text-muted-foreground">Loading…</Card>
         : !rows.length ? <Card className="p-8 text-center text-sm text-muted-foreground" data-testid="empty-penalties">No penalties {from === to ? `on ${prettyDate(from)}` : `from ${prettyDate(from)} to ${prettyDate(to)}`}{status !== "all" || search ? " match these filters" : ""}.</Card>
@@ -472,17 +476,17 @@ function PenaltiesTab() {
           <Card className="overflow-x-auto">
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Penalty</TableHead><TableHead>On bill</TableHead><TableHead>Charge</TableHead>
+                <TableHead>Last added</TableHead><TableHead>Customer</TableHead><TableHead>Penalty</TableHead><TableHead>On bill</TableHead><TableHead>How it adds up</TableHead>
                 <TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Paid</TableHead><TableHead>Status</TableHead><TableHead>SMS</TableHead><TableHead></TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {rows.map((b) => (
                   <TableRow key={b.id} data-testid={`row-penalty-${b.id}`}>
-                    <TableCell className="whitespace-nowrap">{prettyDate(b.billDate)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{prettyDate(lastOn(b))}</TableCell>
                     <TableCell><div className="font-medium">{b.customerName}</div><div className="text-xs text-muted-foreground">{b.accountNo}</div></TableCell>
                     <TableCell className="whitespace-nowrap">{b.billNumber}</TableCell>
                     <TableCell className="whitespace-nowrap">{b.charge?.forBillNumber ?? "—"}{b.charge?.forDueDate && <div className="text-xs text-muted-foreground">due {prettyDate(b.charge.forDueDate)}</div>}</TableCell>
-                    <TableCell className="text-xs min-w-[12rem]">{b.charge?.daily ? "Daily" : "First"} {b.charge?.percent ?? 0}% of {formatKES(b.charge?.base ?? 0)}{b.charge?.daysLate ? ` · ${b.charge.daysLate} days late` : ""}{b.charge?.catchUp && <div className="text-muted-foreground">Held while a payment was checked, then rejected</div>}{b.status === "cancelled" && b.cancelReason && <div className="text-muted-foreground">Waived: {b.cancelReason}</div>}</TableCell>
+                    <TableCell className="text-xs min-w-[13rem]"><div>{penaltyGroups(daysOn(b)).map((g) => <div key={g.from}>{groupText(g, formatKES, shortDate)}</div>)}{b.status === "cancelled" && b.cancelReason && <div className="text-muted-foreground">Waived: {b.cancelReason}</div>}</div></TableCell>
                     <TableCell className="text-right tabular-nums">{formatKES(b.currentCharges)}</TableCell>
                     <TableCell className="text-right tabular-nums">{b.status === "cancelled" ? "—" : formatKES(b.amountPaid)}</TableCell>
                     <TableCell>{badge(b)}</TableCell>
@@ -734,7 +738,7 @@ function RemindersCard({ settings }: { settings: any }) {
             <div className="space-y-1.5"><Label htmlFor="wp-time">Charge at<Req /></Label><Input id="wp-time" type="time" className="w-32" value={f.ptime} onChange={(e) => setF({ ...f, ptime: e.target.value })} data-testid="input-penalty-time" /></div>
             <div className="space-y-1.5"><Label htmlFor="wp-from">For bills due from<Req /></Label><Input id="wp-from" type="date" className="w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} data-testid="input-penalty-from" /></div>
           </div>
-          <p className="text-xs text-muted-foreground">Bills are due on the 1st of the month after the reading month. Grace runs from the 1st to the {ord(Number(f.grace || 0))}. At {f.ptime || "00:01"} on the {ord(Number(f.grace || 0) + 1)}, {f.pct || 0}% of what is still unpaid is charged{Number(f.daily) > 0 ? <>, then {f.daily}% more every day until the bill is paid</> : null}. Each penalty invoice is sent by SMS and email straight away. Penalties never attract penalties. Penalties pause while a pasted payment is being checked; if the office rejects it, the skipped days are charged. Waiving a penalty stops further ones on that bill (cancel button in Bills).</p>
+          <p className="text-xs text-muted-foreground">Bills are due on the 1st of the month after the reading month. Grace runs from the 1st to the {ord(Number(f.grace || 0))}. At {f.ptime || "00:01"} on the {ord(Number(f.grace || 0) + 1)}, {f.pct || 0}% of what is still unpaid is charged{Number(f.daily) > 0 ? <>, then {f.daily}% more is added to the same invoice every day until the bill is paid</> : null}. The penalty invoice is emailed when it is first charged. After that the daily reminder gives the new total, or an SMS if reminders are off. Penalties never attract penalties. Penalties pause while a pasted payment is being checked; if the office rejects it, the skipped days are charged. Waiving a penalty stops further ones on that bill (cancel button in Bills).</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">

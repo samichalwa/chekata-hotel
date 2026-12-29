@@ -1447,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("water_bills", "kind", "TEXT NOT NULL DEFAULT 'water'");
   await ensureColumn("water_bills", "penalty_for_bill_id", "INTEGER");
   await sql.unsafe(`ALTER TABLE water_bills ALTER COLUMN reading_id DROP NOT NULL`);
-  // At most one penalty per overdue bill per day (the first penalty, then the daily increase).
+  // One penalty invoice per overdue bill, growing daily (shared/water-penalty.ts). Older ones were one invoice per day.
   // penalty_day = the day a penalty is for (normally the day it is charged; earlier for days held while a payment was checked and then rejected).
   await ensureColumn("water_bills", "penalty_day", "TEXT");
   await sql`UPDATE water_bills SET penalty_day = bill_date WHERE kind = 'penalty' AND penalty_day IS NULL`;
