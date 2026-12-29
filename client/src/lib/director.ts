@@ -16,9 +16,10 @@ export interface MovieShowSummary { id: number; title: string; date?: string; ti
 
 export interface DirectorSummary {
   date: string;
+  past?: boolean; // a day before today: only that day's own figures
   generatedAt: number;
   income: { streams: StreamIncome[]; totalToday: number; totalYesterday: number; totalMtd: number };
-  rooms: null | { total: number; inHouse: number; occupancyPct: number; arrivals: number; arrivalsPendingPayment: number; departures: number; outOfOrder: number };
+  rooms: null | { total: number; inHouse: number; occupancyPct: number; arrivals: number; arrivalsPendingPayment: number; departures: number; left: number; outOfOrder: number };
   arrivals: { id: number; guestName: string; roomName: string | null; status: string; balance: number }[];
   events: { id: number; clientName: string; facilityName: string | null; startTime: string | null; endTime: string | null; amount: number; status: string }[];
   shows: MovieShowSummary[];

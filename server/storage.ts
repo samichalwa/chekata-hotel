@@ -2681,7 +2681,7 @@ export interface IStorage {
   listBudgetLines(filters?: { from?: string; to?: string }): Promise<BudgetLine[]>;
   upsertBudgetLine(data: InsertBudgetLine): Promise<BudgetLine>;
   deleteBudgetLine(id: number): Promise<{ changes: number }>;
-  getBudgetVariance(from: string, to: string): Promise<{ month: string; incomeStreamCode: string; incomeStreamLabel: string; budgetedAmount: number; actualAmount: number; variance: number }[]>;
+  getBudgetVariance(from: string, to: string, until?: string): Promise<{ month: string; incomeStreamCode: string; incomeStreamLabel: string; budgetedAmount: number; actualAmount: number; variance: number }[]>;
 
   // ================= Phase 5: Assets =================
   listAssetCategories(): Promise<AssetCategory[]>;
@@ -4946,8 +4946,8 @@ export class DatabaseStorage implements IStorage {
     const result = await db.delete(budgetLines).where(eq(budgetLines.id, id));
     return { changes: result.count ?? 0 };
   }
-  async getBudgetVariance(from: string, to: string) {
-    return incomeAgainstTargets(from, to);
+  async getBudgetVariance(from: string, to: string, until?: string) {
+    return incomeAgainstTargets(from, to, until);
   }
 
   // ---- Assets (Phase 5) ----

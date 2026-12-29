@@ -98,11 +98,12 @@ const streamOf = (p: { code: string; type: string; stream?: string | null; link?
 const incomeStreams = async () => await sql`SELECT i.code, i.label, i.active FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' ORDER BY i.code = 'other', i.sort_order, i.id` as any[];
 
 /** Income targets against posted income, month by month. Every active stream is listed, at zero when nothing happened, and no posted income is left out. */
-export async function incomeAgainstTargets(from: string, to: string) {
+/** `until` leaves out income dated after that day, for a report on a past day. */
+export async function incomeAgainstTargets(from: string, to: string, until = "9999-12-31") {
   const targets = await sql`SELECT month, income_stream_code AS stream, budgeted_amount::float8 AS amount, version_id FROM budget_lines WHERE month BETWEEN ${from} AND ${to}` as any[];
   const posted = await sql`SELECT left(j.entry_date, 7) AS month, a.code, a.type, a.income_stream_code AS stream, k.line_code AS link, ${receiptCategory()} AS category, SUM(l.credit - l.debit)::float8 AS amount
     FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
-    WHERE j.status = 'posted' AND a.type = 'income' AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5, 6` as any[];
+    WHERE j.status = 'posted' AND a.type = 'income' AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} AND j.entry_date <= ${until} GROUP BY 1, 2, 3, 4, 5, 6` as any[];
   const streams = await incomeStreams(), labels = new Map<string, string>([...streams.map((s): [string, string] => [s.code, s.label]), ["", "Not linked to a stream"]]), order = streams.map((s) => s.code);
   type Row = { month: string; incomeStreamCode: string; budgetedAmount: number; actualAmount: number; approved: boolean };
   const rows = new Map<string, Row>(), row = (month: string, code: string) => { const k = `${month}:${code}`; if (!rows.has(k)) rows.set(k, { month, incomeStreamCode: code, budgetedAmount: 0, actualAmount: 0, approved: false }); return rows.get(k)!; };

@@ -160,21 +160,22 @@ function ReportBody({ data }: { data: ReportData }) {
   const kpis: [string, string][] = [["Income today", kes(s.income.totalToday)]];
   if (s.rooms) kpis.push(["Occupancy", `${s.rooms.occupancyPct}%`]);
   if (s.cash) kpis.push(["Cash & bank", kes(s.cash.total)]);
-  kpis.push(["Awaiting approval", String(s.approvals.total)]);
+  if (!s.past) kpis.push(["Awaiting approval", String(s.approvals.total)]);
 
   const streams = [...s.income.streams].sort((a, b) => b.today - a.today);
   const ops: [string, string][] = [];
   if (s.rooms) {
     ops.push(["Occupancy", `${s.rooms.occupancyPct}% · ${s.rooms.inHouse} of ${s.rooms.total} rooms`]);
-    ops.push(["Arrivals / departures", `${s.rooms.arrivals} / ${s.rooms.departures}`]);
-    ops.push(["Rooms out of order", String(s.rooms.outOfOrder)]);
+    ops.push(["Arrivals / departures", `${s.rooms.arrivals} / ${s.rooms.departures + s.rooms.left}`]);
+    if (!s.past) ops.push(["Rooms out of order", String(s.rooms.outOfOrder)]);
   }
-  if (s.people) ops.push(["Staff on duty", `${s.people.activeStaff - s.people.onLeaveToday} of ${s.people.activeStaff}${s.people.onLeaveToday ? ` (on leave: ${s.people.names.join(", ")})` : ""}`]);
+  if (s.people && s.past) ops.push(["Staff on leave", s.people.names.join(", ") || "None"]);
+  else if (s.people) ops.push(["Staff on duty", `${s.people.activeStaff - s.people.onLeaveToday} of ${s.people.activeStaff}${s.people.onLeaveToday ? ` (on leave: ${s.people.names.join(", ")})` : ""}`]);
   const money: [string, string][] = [];
   if (s.expenses) { money.push(["Expenses today", kes(s.expenses.today)]); money.push(["Expenses month to date", kes(s.expenses.mtd)]); }
   if (s.budget && s.budget.budgeted > 0) {
     money.push([`Income vs budget (${s.budget.month})`, `${s.budget.pctOfBudget}% · ${kes(s.budget.actual)} of ${kes(s.budget.budgeted)}`]);
-    money.push(["Pro-rata target by today", kes(s.budget.proRataBudget)]);
+    money.push([s.past ? "Pro-rata target by this day" : "Pro-rata target by today", kes(s.budget.proRataBudget)]);
   }
   const waiting = s.approvals.byType.filter((a) => a.count > 0);
   const sev = { critical: "Urgent", warning: "Check", info: "FYI" } as const;
@@ -226,7 +227,7 @@ function ReportBody({ data }: { data: ReportData }) {
           <div className="space-y-4">
             {ops.length > 0 && <KV pairs={ops} testId="table-daily-ops" />}
             {s.arrivals.length > 0 && (
-              <ReportTable cols={[{ label: "Arriving guest", className: "w-[45%]" }, { label: "Room" }, { label: "Balance", align: "right" }]}
+              <ReportTable cols={[{ label: "Arriving guest", className: "w-[45%]" }, { label: "Room" }, { label: s.past ? "Balance now" : "Balance", align: "right" }]}
                 rows={s.arrivals.map((a) => [a.guestName, a.roomName ?? "—", a.balance > 0 ? `${kes(a.balance)} due` : "Paid"])} />
             )}
             {s.events.length > 0 && (
@@ -254,7 +255,7 @@ function ReportBody({ data }: { data: ReportData }) {
               </div>
             )}
             {s.cash && (
-              <ReportTable testId="table-daily-cash" total cols={[{ label: "Cash & bank (Finance ledger)", className: "w-[55%]" }, { label: "Balance", align: "right" }]}
+              <ReportTable testId="table-daily-cash" total cols={[{ label: s.past ? "Cash & bank at end of day" : "Cash & bank (Finance ledger)", className: "w-[55%]" }, { label: "Balance", align: "right" }]}
                 rows={[...s.cash.accounts.map((a) => [a.name, kes(a.balance)]), ["Total cash & bank", kes(s.cash.total)]]} />
             )}
             {s.receivables.length > 0 && (
@@ -266,7 +267,7 @@ function ReportBody({ data }: { data: ReportData }) {
         </>
       )}
 
-      <Heading>Approvals &amp; alerts</Heading>
+      {!s.past && <><Heading>Approvals &amp; alerts</Heading>
       <div className="space-y-4">
         {waiting.length > 0
           ? <ReportTable cols={[{ label: "Awaiting approval", className: "w-[62%]" }, { label: "Count", align: "right" }]} rows={waiting.map((a) => [a.label, String(a.count)])} />
@@ -275,10 +276,10 @@ function ReportBody({ data }: { data: ReportData }) {
           <ReportTable testId="table-daily-alerts" cols={[{ label: "Level", className: "w-[18%] sm:w-[12%]" }, { label: "Alert" }]}
             rows={s.alerts.map((a) => [sev[a.severity], a.detail ? `${a.title} — ${a.detail}` : a.title])} />
         )}
-      </div>
+      </div></>}
 
       <p className="mt-8 border-t border-border pt-3 text-center text-[11px] text-muted-foreground">
-        Daily close report · {s.date} · Balances and approvals are as at the time generated.
+        Daily close report · {s.date} · {s.past ? "Approvals waiting, money owed and alerts are kept only as they stand now, so they are on today's report only." : "Balances and approvals are as at the time generated."}
       </p>
     </Card>
   );

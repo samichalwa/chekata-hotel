@@ -143,6 +143,9 @@ async function pendingApprovalCounts(user: any) {
 export async function buildDirectorSummary(user: any, date?: string) {
   const can = userModules(user);
   const today = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : hotelToday();
+  // A past day shows only what belongs to that day. Approvals waiting, money owed, alerts, rooms out of order and
+  // staff numbers are kept only as they stand now, so a past day leaves them out.
+  const past = today < hotelToday();
   const yesterday = addDays(today, -1);
   const monthStart = `${today.slice(0, 7)}-01`;
   const month = today.slice(0, 7);
@@ -167,16 +170,18 @@ export async function buildDirectorSummary(user: any, date?: string) {
   };
 
   // ---- Operations today ----
-  let rooms: null | { total: number; inHouse: number; occupancyPct: number; arrivals: number; arrivalsPendingPayment: number; departures: number; outOfOrder: number } = null;
+  let rooms: null | { total: number; inHouse: number; occupancyPct: number; arrivals: number; arrivalsPendingPayment: number; departures: number; left: number; outOfOrder: number } = null;
   let arrivalsList: any[] = [];
   if (can("accommodation")) {
+    // A guest who came and has already left still counts as an arrival, and on a past day as in the hotel that night.
+    const came = past ? ["checked_in", "checked_out"] : ["pending_payment", "confirmed", "checked_in", "checked_out"];
     const [[rc], [ih], [ar], [dp]] = await Promise.all([
       sql`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'maintenance')::int AS ooo FROM rooms`,
       sql`SELECT COUNT(DISTINCT room_id)::int AS c FROM accommodation_bookings
-          WHERE status IN ('confirmed','checked_in') AND check_in <= ${today} AND check_out > ${today}`,
+          WHERE status IN ${sql(past ? ["checked_in", "checked_out"] : ["confirmed", "checked_in"])} AND check_in <= ${today} AND check_out > ${today}`,
       sql`SELECT COUNT(*)::int AS c, COUNT(*) FILTER (WHERE status = 'pending_payment')::int AS unpaid FROM accommodation_bookings
-          WHERE status IN ('pending_payment','confirmed','checked_in') AND check_in = ${today}`,
-      sql`SELECT COUNT(*)::int AS c FROM accommodation_bookings WHERE status = 'checked_in' AND check_out = ${today}`,
+          WHERE status IN ${sql(came)} AND check_in = ${today}`,
+      sql`SELECT COUNT(*) FILTER (WHERE status = 'checked_in')::int AS c, COUNT(*) FILTER (WHERE status = 'checked_out')::int AS gone FROM accommodation_bookings WHERE check_out = ${today}`,
     ]);
     const total = n(rc.total);
     rooms = {
@@ -186,11 +191,12 @@ export async function buildDirectorSummary(user: any, date?: string) {
       arrivals: n(ar.c),
       arrivalsPendingPayment: n(ar.unpaid),
       departures: n(dp.c),
+      left: n(dp.gone),
       outOfOrder: n(rc.ooo),
     };
     arrivalsList = (await sql`SELECT b.id, b.guest_name, b.status, b.total_amount, b.amount_paid, b.credited_amount, r.name AS room_name
         FROM accommodation_bookings b LEFT JOIN rooms r ON r.id = b.room_id
-        WHERE b.status IN ('pending_payment','confirmed','checked_in') AND b.check_in = ${today}
+        WHERE b.status IN ${sql(came)} AND b.check_in = ${today}
         ORDER BY b.id LIMIT 10`).map((r: any) => ({
       id: r.id, guestName: r.guest_name, roomName: r.room_name, status: r.status,
       balance: Math.max(0, n(r.total_amount) - n(r.credited_amount) - n(r.amount_paid)),
@@ -258,7 +264,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   if (can("finance") || can("finance-daily")) {
     const rows = await sql`SELECT ba.id, ba.name, ba.opening_balance,
         COALESCE((SELECT SUM(jel.debit - jel.credit) FROM journal_entry_lines jel JOIN journal_entries je ON je.id = jel.journal_entry_id
-                  WHERE je.status = 'posted' AND jel.account_id = ba.gl_account_id), 0) AS movement
+                  WHERE je.status = 'posted' AND je.entry_date <= ${today} AND jel.account_id = ba.gl_account_id), 0) AS movement
         FROM bank_accounts ba WHERE ba.active = 1 ORDER BY ba.name`;
     const accounts = rows.map((r: any) => ({ id: r.id, name: r.name, balance: n(r.opening_balance) + n(r.movement) }));
     cash = { total: accounts.reduce((a, x) => a + x.balance, 0), accounts };
@@ -299,7 +305,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   }
   let budget: null | { month: string; budgeted: number; actual: number; proRataBudget: number; pctOfBudget: number } = null;
   if (can("budgeting")) {
-    const rows = await storage.getBudgetVariance(month, month);
+    const rows = await storage.getBudgetVariance(month, month, today);
     const budgeted = rows.reduce((a, r) => a + n(r.budgetedAmount), 0);
     const actual = rows.reduce((a, r) => a + n(r.actualAmount), 0);
     const dayOfMonth = Number(today.slice(8, 10));
@@ -320,7 +326,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
   }
 
   // ---- Approvals ----
-  const approvals = await pendingApprovalCounts(user);
+  const approvals = past ? [] : await pendingApprovalCounts(user);
   const approvalsTotal = approvals.reduce((a, x) => a + x.count, 0);
 
   // ---- Alerts (derived live — they clear themselves once the underlying issue is dealt with) ----
@@ -480,6 +486,7 @@ export async function buildDirectorSummary(user: any, date?: string) {
 
   return {
     date: today,
+    past,
     generatedAt: Date.now(),
     income,
     rooms,
@@ -489,12 +496,12 @@ export async function buildDirectorSummary(user: any, date?: string) {
     movie,
     cash,
     collections,
-    receivables,
+    receivables: past ? [] : receivables,
     expenses,
     budget,
     people,
     approvals: { total: approvalsTotal, byType: approvals },
-    alerts,
+    alerts: past ? [] : alerts,
   };
 }
 

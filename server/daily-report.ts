@@ -65,7 +65,7 @@ export function dailyReportText(s: Summary, hotelName: string): string {
   for (const st of [...s.income.streams].sort((a, b) => b.today - a.today)) {
     if (st.today > 0) lines.push(`• ${st.label}: ${kes(st.today)}`);
   }
-  if (s.rooms) lines.push(`Occupancy ${s.rooms.occupancyPct}% (${s.rooms.inHouse}/${s.rooms.total}) · ${s.rooms.arrivals} arrivals · ${s.rooms.departures} departures`);
+  if (s.rooms) lines.push(`Occupancy ${s.rooms.occupancyPct}% (${s.rooms.inHouse}/${s.rooms.total}) · ${s.rooms.arrivals} arrivals · ${s.rooms.departures + s.rooms.left} departures`);
   if (s.collections) {
     const c = s.collections;
     const split = (f: "today" | "yesterday") => c.methods.filter((m) => m[f] > 0).map((m) => `${m.label} ${kes(m[f])}`).join(", ");
@@ -73,7 +73,7 @@ export function dailyReportText(s: Summary, hotelName: string): string {
     if (c.totalYesterday > 0) lines.push(`Received yesterday: ${kes(c.totalYesterday)} (${split("yesterday")})`);
   }
   if (s.cash) {
-    lines.push(`Cash & bank (Finance ledger): ${kes(s.cash.total)}`);
+    lines.push(`Cash & bank ${s.past ? "at end of day" : "(Finance ledger)"}: ${kes(s.cash.total)}`);
     for (const a of s.cash.accounts) lines.push(`• ${a.name}: ${kes(a.balance)}`);
   }
   if (s.expenses) lines.push(`Expenses today: ${kes(s.expenses.today)}`);
@@ -156,7 +156,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
     const kpis: [string, string][] = [["Income today", kes(s.income.totalToday)]];
     if (s.rooms) kpis.push(["Occupancy", `${s.rooms.occupancyPct}%`]);
     if (s.cash) kpis.push(["Cash & bank", kes(s.cash.total)]);
-    kpis.push(["Awaiting approval", String(s.approvals.total)]);
+    if (!s.past) kpis.push(["Awaiting approval", String(s.approvals.total)]);
     const bw = (W - (kpis.length - 1) * 8) / kpis.length;
     kpis.forEach(([label, value], i) => {
       const bx = L + i * (bw + 8);
@@ -185,13 +185,14 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       const ops: [string, string][] = [];
       if (s.rooms) {
         ops.push(["Occupancy", `${s.rooms.occupancyPct}% · ${s.rooms.inHouse} of ${s.rooms.total} rooms`]);
-        ops.push(["Arrivals / departures", `${s.rooms.arrivals} / ${s.rooms.departures}`]);
-        ops.push(["Rooms out of order", String(s.rooms.outOfOrder)]);
+        ops.push(["Arrivals / departures", `${s.rooms.arrivals} / ${s.rooms.departures + s.rooms.left}`]);
+        if (!s.past) ops.push(["Rooms out of order", String(s.rooms.outOfOrder)]);
       }
-      if (s.people) ops.push(["Staff on duty", `${s.people.activeStaff - s.people.onLeaveToday} of ${s.people.activeStaff}${s.people.onLeaveToday ? ` (on leave: ${s.people.names.join(", ")})` : ""}`]);
+      if (s.people && s.past) ops.push(["Staff on leave", s.people.names.join(", ") || "None"]);
+      else if (s.people) ops.push(["Staff on duty", `${s.people.activeStaff - s.people.onLeaveToday} of ${s.people.activeStaff}${s.people.onLeaveToday ? ` (on leave: ${s.people.names.join(", ")})` : ""}`]);
       if (ops.length) kv(ops);
       if (s.arrivals.length) {
-        table([["Arriving guest", W * 0.45, "left"], ["Room", W * 0.3, "left"], ["Balance", W * 0.25, "right"]], s.arrivals.map((a) => [a.guestName, a.roomName ?? "—", a.balance > 0 ? `${kes(a.balance)} due` : "Paid"]));
+        table([["Arriving guest", W * 0.45, "left"], ["Room", W * 0.3, "left"], [s.past ? "Balance now" : "Balance", W * 0.25, "right"]], s.arrivals.map((a) => [a.guestName, a.roomName ?? "—", a.balance > 0 ? `${kes(a.balance)} due` : "Paid"]));
       }
       if (s.events.length) {
         table([["Event client", W * 0.36, "left"], ["Venue", W * 0.26, "left"], ["Time", W * 0.18, "left"], ["Amount", W * 0.2, "right"]], s.events.map((e) => [e.clientName, e.facilityName ?? "—", [e.startTime, e.endTime].filter(Boolean).join("–") || "—", kes(e.amount)]));
@@ -215,7 +216,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       if (s.cash) {
         const rows = s.cash.accounts.map((a) => [a.name, kes(a.balance)]);
         rows.push(["Total cash & bank", kes(s.cash.total)]);
-        table([["Cash & bank account (Finance ledger)", W * 0.62, "left"], ["Balance", W * 0.38, "right"]], rows, { totalRow: true });
+        table([[s.past ? "Cash & bank at end of day" : "Cash & bank account (Finance ledger)", W * 0.62, "left"], ["Balance", W * 0.38, "right"]], rows, { totalRow: true });
         doc.fillColor(muted).font("Helvetica").fontSize(8).text("Balances from entries posted in Finance; receipts above appear here once banked/posted in Finance.", L, y - 6, { width: W });
         y += 10;
       }
@@ -228,12 +229,13 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       if (s.expenses) { m.push(["Expenses today", kes(s.expenses.today)]); m.push(["Expenses month to date", kes(s.expenses.mtd)]); }
       if (s.budget && s.budget.budgeted > 0) {
         m.push([`Income vs budget (${s.budget.month})`, `${s.budget.pctOfBudget}% · ${kes(s.budget.actual)} of ${kes(s.budget.budgeted)}`]);
-        m.push(["Pro-rata target by today", kes(s.budget.proRataBudget)]);
+        m.push([s.past ? "Pro-rata target by this day" : "Pro-rata target by today", kes(s.budget.proRataBudget)]);
       }
       if (m.length) kv(m);
     }
 
     // ---- Approvals & alerts ----
+    if (!s.past) {
     heading("Approvals & alerts");
     const waiting = s.approvals.byType.filter((a) => a.count > 0);
     if (waiting.length) {
@@ -245,6 +247,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       const sev = { critical: "Urgent", warning: "Check", info: "FYI" } as const;
       table([["Level", W * 0.12, "left"], ["Alert", W * 0.88, "left"]], s.alerts.map((a) => [sev[a.severity], a.detail ? `${a.title} — ${a.detail}` : a.title]));
     }
+    }
 
     // ---- Footer on every page ----
     const range = doc.bufferedPageRange();
@@ -253,7 +256,7 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       // Writing below the bottom margin would make pdfkit start a new page.
       doc.page.margins.bottom = 0;
       doc.fillColor(muted).font("Helvetica").fontSize(7.5).text(
-        `CHAIMS · Daily close report · ${s.date} · Page ${i - range.start + 1} of ${range.count} · Balances and approvals are as at the time generated.`,
+        `CHAIMS · Daily close report · ${s.date} · Page ${i - range.start + 1} of ${range.count} · ${s.past ? "Approvals waiting, money owed and alerts are kept only as they stand now, so they are on today's report only." : "Balances and approvals are as at the time generated."}`,
         L, 812, { width: W, align: "center", lineBreak: false },
       );
     }
@@ -279,7 +282,7 @@ export async function sendDailyReport(date: string, req?: Request): Promise<Dail
 
   const html = `<div style="font-family:Arial,sans-serif;color:#2a2118;font-size:14px;line-height:1.5">
     <p>Good evening,</p>
-    <p>Here is today's close for <strong>${hotelName}</strong>. The full report is attached as a PDF.</p>
+    <p>Here is the close of ${longDate(date)} for <strong>${hotelName}</strong>. The full report is attached as a PDF.</p>
     <pre style="font-family:Arial,sans-serif;white-space:pre-wrap;background:#f7f2ea;padding:12px;border-radius:6px">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
     <p style="color:#6b6157;font-size:12px">Sent automatically by CHAIMS. Change recipients or time in Settings → Daily close report.</p></div>`;
   for (const to of splitList(settings.dailyReportEmails)) {
@@ -288,14 +291,14 @@ export async function sendDailyReport(date: string, req?: Request): Promise<Dail
   }
   if (settings.smsEnabled) {
     for (const to of splitList(settings.dailyReportSmsPhones)) {
-      const r = await sendSms({ source: "Daily report", settings, to, message: `${hotelName} close ${date}: income ${kes(summary.income.totalToday)}, occupancy ${summary.rooms?.occupancyPct ?? 0}%, ${summary.approvals.total} approvals pending. PDF: ${link}` });
+      const r = await sendSms({ source: "Daily report", settings, to, message: `${hotelName} close ${date}: income ${kes(summary.income.totalToday)}, occupancy ${summary.rooms?.occupancyPct ?? 0}%, ${summary.past ? "" : `${summary.approvals.total} approvals pending. `}PDF: ${link}` });
       result.sms.push({ to, ok: r.ok, error: r.error });
     }
   }
   if (settings.dailyReportPush) {
     const users = await storage.listUsers();
     const admins = users.filter((u: any) => u.active && u.isAdmin).map((u: any) => u.id as number);
-    await notifyUserIds(admins, { category: "report", title: `Daily close ${date}: ${kes(summary.income.totalToday)}`, body: `Occupancy ${summary.rooms?.occupancyPct ?? 0}% · ${summary.approvals.total} approvals pending. Tap to open today's briefing.`, linkPath: "/" });
+    await notifyUserIds(admins, { category: "report", title: `Daily close ${date}: ${kes(summary.income.totalToday)}`, body: `Occupancy ${summary.rooms?.occupancyPct ?? 0}%${summary.past ? "" : ` · ${summary.approvals.total} approvals pending`}. Tap to open the report.`, linkPath: `/daily-close/${date}` });
     result.pushed = admins.length;
   }
   return result;
