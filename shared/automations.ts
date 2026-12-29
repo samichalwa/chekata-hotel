@@ -7,11 +7,11 @@ const text = z.string().trim().min(10, "The message is too short").max(480, "The
 // ---------- room cleaning ----------
 export const CLEAN_GROUPS = { linen: "Linen", toiletries: "Toiletries", cleaning: "Cleaning", tidiness: "Tidiness", working: "Everything working" } as const;
 export type CleanGroup = keyof typeof CLEAN_GROUPS;
-/** One line of the cleaning checklist. Pieces: linen changed, or toiletries normally put out. A linked stock item is what the app requests when it is used or needs replacing. */
+/** One line of the cleaning checklist. Pieces: linen changed, or toiletries normally put out. A linked stock item is what the app requests when a toiletry is used. Linen is changed, not used up, so it never has one. */
 export const cleanItemSchema = z.object({
   id: z.string().min(1).max(40), group: z.enum(["linen", "toiletries", "cleaning", "tidiness", "working"]), name: z.string().trim().min(2, "Name every checklist item").max(80),
   daily: z.boolean().default(true), pieces: z.number().int("Pieces must be a whole number").min(1, "Pieces must be 1 or more").max(50).default(1), itemId: z.number().int().positive().nullable().default(null),
-});
+}).transform((i) => i.group === "toiletries" ? i : { ...i, itemId: null });
 export type CleanItem = z.infer<typeof cleanItemSchema>;
 const line = (group: CleanGroup, name: string, daily = true, pieces = 1): CleanItem => ({ id: `${group}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, group, name, daily, pieces, itemId: null });
 export const DEFAULT_CHECKLIST: CleanItem[] = [
@@ -39,7 +39,7 @@ export type CleanKind = "checkout" | "vacant" | "daily" | "request";
 export const CLEAN_KIND: Record<CleanKind, string> = { checkout: "Guest checked out", vacant: "Full clean", daily: "Daily clean", request: "Guest request" };
 export type CleanStage = "to_clean" | "cleaning" | "to_check" | "passed" | "declined" | "missed" | "cancelled";
 export const CLEAN_STAGE: Record<CleanStage, string> = { to_clean: "To clean", cleaning: "Cleaning", to_check: "To check", passed: "Ready", declined: "Guest declined", missed: "Missed", cancelled: "Cancelled" };
-/** What was recorded for one checklist line. Used: toiletries put in the room. Replace: linen pieces that need a new one from stock. */
+/** What was recorded for one checklist line. Used: toiletries put in the room. Replace: linen pieces that were torn or missing. New ones are asked for on an ordinary internal requisition. */
 export type CleanResult = { id: string; group: CleanGroup; name: string; done: boolean; note: string | null; pieces: number; itemId: number | null; used: number; replace: number; replaceWhy: string | null; issueId: number | null };
 
 /** The lines that apply to one clean. A daily clean skips linen until it is due, and a guest request only covers toiletries put out. */

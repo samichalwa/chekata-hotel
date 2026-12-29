@@ -134,7 +134,7 @@ export async function releaseRooms() {
   await sql`UPDATE room_cleanings SET stage = 'cancelled', note = concat_ws('. ', note, 'Housekeeping was switched off') WHERE stage IN ${sql(OPEN)}`;
 }
 
-/** Raises an internal requisition for what came out of the store: toiletries used, and linen that needs replacing. One for each item category, as the approval rules need. */
+/** Raises an internal requisition for what came out of the store: toiletries used. Linen is asked for by hand, with the reason. One for each item category, as the approval rules need. */
 async function requestStock(jobId: number, room: string, want: { itemId: number; qty: number; note: string }[], a: CleaningSetup, by: string, origin: string): Promise<string | null> {
   if (!want.length) return null;
   if (!a.hkStoreId || !a.hkExpenseAccountId) return "No requisition was raised. Choose the store and the expense account in Housekeeping, Setup.";
@@ -288,9 +288,8 @@ export function registerCleaningRoutes(app: Express) {
       if (kind !== "request" && !l!.done && !l!.note) throw new ShopError(`Give the reason ${i.name} was not done.`);
       const used = i.group === "toiletries" ? l?.used ?? 0 : 0, replace = i.group === "linen" ? l?.replace ?? 0 : 0;
       if (replace > i.pieces) throw new ShopError(`${i.name}: there are only ${i.pieces} in the room.`);
-      if (replace && !l?.replaceWhy) throw new ShopError(`Give the reason ${i.name} needs replacing.`);
+      if (replace && !l?.replaceWhy) throw new ShopError(`${i.name}: enter what happened to the piece.`);
       if (i.itemId && used) want.push({ itemId: i.itemId, qty: used, note: `Used in ${c.room}` });
-      if (i.itemId && replace) want.push({ itemId: i.itemId, qty: replace, note: `Replaces ${plural(replace, "piece")} from ${c.room}: ${l!.replaceWhy}` });
       results.push({ id: i.id, group: i.group, name: i.name, done: kind === "request" ? true : l!.done!, note: l?.note ?? null, pieces: i.pieces, itemId: i.itemId, used: (old?.used ?? 0) + used, replace: (old?.replace ?? 0) + replace, replaceWhy: l?.replaceWhy ?? old?.replaceWhy ?? null, issueId: old?.issueId ?? null });
     }
     const linen = results.filter((r) => r.group === "linen" && r.done), changed = linen.length > 0 && results.every((r) => r.group !== "linen" || r.done);
@@ -304,7 +303,7 @@ export function registerCleaningRoutes(app: Express) {
       const note = await requestStock(c.id, c.room, want, a, who(req), buildOriginFromRequest(req as any));
       if (note) { await sql`UPDATE room_cleanings SET stock_note = concat_ws('. ', stock_note, ${note}::text) WHERE id = ${c.id}`; if (/^No requisition/.test(note)) problems.push(note); }
     });
-    // Linen is washed and used again, so it goes to the laundry and stays out of stock. A piece being replaced is not washed. A second try at the same clean sends nothing twice.
+    // Linen is washed and used again, so it goes to the laundry and stays out of stock. A torn or missing piece is not washed. A second try at the same clean sends nothing twice.
     if (a.hkLaundryOn && !before.size && linen.length) await also("The laundry", async () => {
       const wash = linen.map((l) => ({ name: l.name, sent: l.pieces - l.replace })).filter((l) => l.sent > 0), total = wash.reduce((t, l) => t + l.sent, 0);
       if (total) await sql`INSERT INTO laundry_batches (items, lines_json, sent_qty, sent_on, sent_by, area, created_by, created_at) VALUES (${laundryTitle(wash)}, ${JSON.stringify(wash)}, ${total}, ${hotelToday()}, ${p.name}, ${c.room}, ${who(req)}, ${now})`;

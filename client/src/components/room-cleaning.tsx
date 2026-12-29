@@ -104,11 +104,11 @@ export function FinishDialog({ job, room, board, onClose }: { job: Job; room: Cl
               {g === "toiletries" && (i.itemId || asked) && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Label htmlFor={`used-${i.id}`} className="text-xs font-normal">{again ? "Extra used" : "Used"}</Label>
                 <Input id={`used-${i.id}`} type="number" min={0} max={50} inputMode="numeric" className="h-8 w-16" value={e.used} onChange={(x) => set(i.id, { used: x.target.value })} data-testid={`input-used-${i.id}`} />{n !== null && <span>{n} available in the store</span>}</div>}
               {g === "linen" && (e.replacing
-                ? <div className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2"><Input type="number" min={1} max={i.pieces} inputMode="numeric" aria-label={`${i.name}: pieces to replace (required)`} value={e.replace} onChange={(x) => set(i.id, { replace: x.target.value })} data-testid={`input-replace-${i.id}`} />
-                    <Input aria-label="Why it needs replacing (required)" placeholder="Torn, stained or missing *" maxLength={120} value={e.replaceWhy} onChange={(x) => set(i.id, { replaceWhy: x.target.value })} data-testid={`input-replace-why-${i.id}`} />
+                ? <div className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2"><Input type="number" min={1} max={i.pieces} inputMode="numeric" aria-label={`${i.name}: pieces torn or missing (required)`} value={e.replace} onChange={(x) => set(i.id, { replace: x.target.value })} data-testid={`input-replace-${i.id}`} />
+                    <Input aria-label="What happened to it (required)" placeholder="What happened *" maxLength={120} value={e.replaceWhy} onChange={(x) => set(i.id, { replaceWhy: x.target.value })} data-testid={`input-replace-why-${i.id}`} />
                     <Button type="button" size="sm" variant="ghost" onClick={() => set(i.id, { replacing: false })}>Undo</Button>
-                    <p className="col-span-full text-xs text-muted-foreground">{i.itemId ? `A replacement is requested from the store. ${n} available.` : "No stock item is linked, so no requisition is raised."}</p></div>
-                : <button type="button" className="py-1 text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => set(i.id, { replacing: true })} data-testid={`button-replace-${i.id}`}>A piece needs replacing</button>)}
+                    <p className="col-span-full text-xs text-muted-foreground">Not sent to Laundry. For a new one, raise an internal requisition and give the reason.</p></div>
+                : <button type="button" className="py-1 text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => set(i.id, { replacing: true })} data-testid={`button-replace-${i.id}`}>A piece is torn or missing</button>)}
             </li>; })}
           </ul></section>;
       })}
@@ -130,7 +130,7 @@ export function CleanLines({ lines }: { lines: CleanResult[] }) {
     const list = lines.filter((l) => l.group === g);
     return list.length ? <section key={g}><h3 className="mb-1 text-sm font-semibold">{CLEAN_GROUPS[g]}</h3><ul className="divide-y divide-border rounded-md border border-border">
       {list.map((l) => <li key={l.id} className="flex items-start justify-between gap-3 px-3 py-1.5 text-sm"><span className="min-w-0">{l.name}{l.used > 0 && ` (${l.used} used)`}
-        {(l.note || l.replace > 0) && <span className="block text-xs text-muted-foreground">{[l.note, l.replace > 0 && `${l.replace} to replace: ${l.replaceWhy}`, l.issueId && `Fault reported, job ${l.issueId}`].filter(Boolean).join(". ")}</span>}</span>
+        {(l.note || l.replace > 0) && <span className="block text-xs text-muted-foreground">{[l.note, l.replace > 0 && `${l.replace} torn or missing: ${l.replaceWhy}`, l.issueId && `Fault reported, job ${l.issueId}`].filter(Boolean).join(". ")}</span>}</span>
         <span className={l.done ? "shrink-0 text-muted-foreground" : "shrink-0 font-medium text-destructive"}>{l.done ? "Done" : "Not done"}</span></li>)}</ul></section> : null;
   })}</div>;
 }

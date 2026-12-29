@@ -19,7 +19,7 @@ import { CLEAN_GROUPS, type CleanGroup, type CleanItem, type CleaningSetup } fro
 
 type SetupData = { setup: CleaningSetup; on: boolean; stores: { id: number; name: string }[]; accounts: { id: number; code: string; name: string }[]; items: { id: number; code: string; name: string; unit: string }[] };
 const HELP: Record<CleanGroup, string> = {
-  linen: "The number is the pieces in the room. Changed after check-out, and for a guest staying on as set above. It goes to Laundry and is not taken from stock. The stock item is used only to replace a piece.",
+  linen: "The number is the pieces in the room. Changed after check-out, and for a guest staying on as set above. It goes to Laundry, not to the store. New linen is requested on an internal requisition, with the reason.",
   toiletries: "The number is the pieces put in the room. The stock item is requested from the store each time it is used in a room.", cleaning: "", tidiness: "", working: "Marked Not done, it is reported to maintenance.",
 };
 
@@ -53,20 +53,20 @@ export function HousekeepingSetup() {
     </Card>
     <Card className="space-y-3 p-4">
       <h2 className="text-base font-semibold">Requisitions from the store</h2>
-      <p className="text-sm text-muted-foreground">When a room is finished, the app raises an internal requisition for the toiletries used and any linen to replace. Stock goes down when the storekeeper issues it.</p>
+      <p className="text-sm text-muted-foreground">When a room is finished, the app raises an internal requisition for the toiletries used. Stock goes down when the storekeeper issues it.</p>
       <div className="grid gap-3 sm:grid-cols-2">{choose("hkStoreId", "Store", q.data.stores)}{choose("hkExpenseAccountId", "Expense account", q.data.accounts.map((a) => ({ id: a.id, name: `${a.code} ${a.name}` })))}</div>
     </Card>
     <Card className="space-y-5 p-4">
       <h2 className="text-base font-semibold">Checklist</h2>
-      {(Object.keys(CLEAN_GROUPS) as CleanGroup[]).map((g) => { const store = g === "linen" || g === "toiletries"; return <section key={g} className="space-y-2">
+      {(Object.keys(CLEAN_GROUPS) as CleanGroup[]).map((g) => { const counted = g === "linen" || g === "toiletries"; return <section key={g} className="space-y-2">
         <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">{CLEAN_GROUPS[g]}</h3>
           {can && <Button type="button" size="sm" variant="outline" onClick={() => set({ hkChecklist: [...f.hkChecklist, { id: `item-${Date.now().toString(36)}`, group: g, name: "", daily: true, pieces: 1, itemId: null }] })} data-testid={`button-add-${g}`}><Plus className="mr-1 h-4 w-4" />Add</Button>}</div>
         {HELP[g] && <p className="text-xs text-muted-foreground">{HELP[g]}</p>}
         <ul className="divide-y divide-border rounded-md border border-border">
-          {f.hkChecklist.filter((i) => i.group === g).map((i) => <li key={i.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${store ? "" : "justify-between"}`}>
-            <Input aria-label="Item name (required)" placeholder="Item *" className={`min-w-0 flex-1 ${store ? "basis-40" : "basis-28"}`} maxLength={80} value={i.name} onChange={(e) => line(i.id, { name: e.target.value })} data-testid={`input-item-${i.id}`} />
-            {store && <><Input aria-label="Pieces in the room (required)" title="Pieces in the room" type="number" min={1} max={50} className="w-16" value={i.pieces || ""} onChange={(e) => line(i.id, { pieces: Number(e.target.value) })} data-testid={`input-pieces-${i.id}`} />
-              <Select value={i.itemId ? String(i.itemId) : "none"} onValueChange={(v) => line(i.id, { itemId: v === "none" ? null : Number(v) })}><SelectTrigger aria-label="Stock item" className="min-w-0 flex-1 basis-32 [&>span]:truncate" data-testid={`select-stock-${i.id}`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No stock item</SelectItem>{q.data!.items.map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.name} ({x.unit})</SelectItem>)}</SelectContent></Select></>}
+          {f.hkChecklist.filter((i) => i.group === g).map((i) => <li key={i.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${counted ? "" : "justify-between"}`}>
+            <Input aria-label="Item name (required)" placeholder="Item *" className={`min-w-0 flex-1 ${counted ? "basis-40" : "basis-28"}`} maxLength={80} value={i.name} onChange={(e) => line(i.id, { name: e.target.value })} data-testid={`input-item-${i.id}`} />
+            {counted && <Input aria-label="Pieces in the room (required)" title="Pieces in the room" type="number" min={1} max={50} className="w-16" value={i.pieces || ""} onChange={(e) => line(i.id, { pieces: Number(e.target.value) })} data-testid={`input-pieces-${i.id}`} />}
+            {g === "toiletries" && <Select value={i.itemId ? String(i.itemId) : "none"} onValueChange={(v) => line(i.id, { itemId: v === "none" ? null : Number(v) })}><SelectTrigger aria-label="Stock item" className="min-w-0 flex-1 basis-32 [&>span]:truncate" data-testid={`select-stock-${i.id}`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No stock item</SelectItem>{q.data!.items.map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.name} ({x.unit})</SelectItem>)}</SelectContent></Select>}
             {g !== "linen" && <label className="flex items-center shrink-0 gap-1.5 text-xs"><Checkbox checked={i.daily} onCheckedChange={(x) => line(i.id, { daily: x === true })} data-testid={`check-daily-${i.id}`} />Daily clean too</label>}
             {can && <Button type="button" size="icon" variant="ghost" className="shrink-0" title="Remove" aria-label={`Remove ${i.name || "item"}`} onClick={() => set({ hkChecklist: f.hkChecklist.filter((x) => x.id !== i.id) })} data-testid={`button-remove-${i.id}`}><Trash2 className="h-4 w-4" /></Button>}
           </li>)}
