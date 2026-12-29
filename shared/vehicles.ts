@@ -10,7 +10,7 @@ export type Vehicle = {
   dueKm: number | null; dueOn: string | null; service: "ok" | "soon" | "due" | null; jobId: number | null; active: boolean; sold: boolean; notes: string | null; out: boolean; files: RecordFile[];
 };
 export type Driver = { id: number; staffId: number; name: string; licenceNo: string; licenceOn: string; active: boolean };
-export type VehicleHome = { vehicles: Vehicle[]; drivers: Driver[]; settings: VehicleSettings; reader: boolean };
+export type VehicleHome = { vehicles: Vehicle[]; drivers: Driver[]; settings: VehicleSettings; tripApproval: boolean; reader: boolean };
 export type Trip = {
   id: number; number: string; vehicleId: number; plate: string; driverId: number | null; driver: string; purpose: string; from: string; to: string; day: string; time: string | null; passengers: number | null; status: string;
   outKm: number | null; outAt: number | null; outPhoto: string | null; backKm: number | null; backAt: number | null; backPhoto: string | null; gap: number; note: string | null; by: string; shuttle: boolean; mismatch: boolean;

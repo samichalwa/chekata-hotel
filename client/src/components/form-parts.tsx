@@ -76,19 +76,21 @@ export function FormDialog({ title, text, onClose, onSave, ready = true, busy, s
 export type Picked = { label: string; data: string };
 const asData = (file: File) => file.type === "application/pdf" ? new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(new Error("That file can't be read.")); r.readAsDataURL(file); }) : photoToJpeg(file);
 export function Files({ id, label, value, onChange, kinds, need }: { id: string; label: string; value: Picked[]; onChange: (v: Picked[]) => void; /** Names to choose from, such as Logbook. */ kinds?: string[]; need?: boolean }) {
-  const ref = useRef<HTMLInputElement>(null), { toast } = useToast(), [kind, setKind] = useState(kinds?.[0] ?? "Photo");
+  const ref = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null), { toast } = useToast(), [kind, setKind] = useState(kinds?.[0] ?? "Photo");
   const add = async (list: FileList | null) => {
     try { const got: Picked[] = []; for (const f of Array.from(list ?? [])) got.push({ label: kind, data: await asData(f) }); onChange([...value, ...got].slice(0, 10)); }
     catch (e) { toast({ title: "Not added", description: (e as Error).message, variant: "destructive" }); }
-    if (ref.current) ref.current.value = "";
+    for (const x of [ref, camera]) if (x.current) x.current.value = "";
   };
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}{need && <Req />}</Label>
-      <div className="flex gap-2">
-        {kinds && <Select value={kind} onValueChange={setKind}><SelectTrigger className="min-w-0 flex-1" aria-label="Kind of paper"><SelectValue /></SelectTrigger><SelectContent>{kinds.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent></Select>}
-        <Button type="button" variant="outline" className="shrink-0" onClick={() => ref.current?.click()}><Paperclip className="mr-1 h-4 w-4" />Add photo or file</Button>
+      <div className="flex flex-wrap gap-2">
+        {kinds && <Select value={kind} onValueChange={setKind}><SelectTrigger className="w-full sm:w-44" aria-label="Kind of paper"><SelectValue /></SelectTrigger><SelectContent>{kinds.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent></Select>}
+        <Button type="button" variant="outline" onClick={() => camera.current?.click()} data-testid={`button-camera-${id}`}><Camera className="mr-1 h-4 w-4" />Take photo</Button>
+        <Button type="button" variant="outline" onClick={() => ref.current?.click()}><Paperclip className="mr-1 h-4 w-4" />Add photo or file</Button>
         <input ref={ref} id={id} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => void add(e.target.files)} data-testid={`input-${id}`} />
+        <input ref={camera} type="file" accept="image/*" capture="environment" aria-label={`${label}: take photo`} className="hidden" onChange={(e) => void add(e.target.files)} data-testid={`input-camera-${id}`} />
       </div>
       {value.length > 0 && <div className="flex flex-wrap gap-2">{value.map((f, i) => (
         <div key={i} className="flex items-center gap-2 rounded-md border border-border py-1 pl-1 pr-2 text-sm">

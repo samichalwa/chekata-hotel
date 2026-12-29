@@ -117,13 +117,16 @@ function VehiclesTab({ h }: { h: VehicleHome }) {
 // ---------- trips ----------
 function NewTrip({ h, onClose }: { h: VehicleHome; onClose: () => void }) {
   const [f, setF] = useState({ vehicleId: "", driverId: "", from: "Hotel", to: "", purpose: "", day: today(), time: "", passengers: "" }), put = (x: Partial<typeof f>) => setF({ ...f, ...x }), send = useSend(REFRESH, onClose);
+  const [leaving, setLeaving] = useState(!h.tripApproval), [odo, setOdo] = useState<OdoValue | null>(null);
   return (
-    <FormDialog title="New trip" onClose={onClose} save="Save trip" busy={send.isPending} ready={!!f.vehicleId && !!f.driverId && f.to.trim().length > 1 && f.purpose.trim().length > 2 && !!f.day} onSave={() => send.mutate({ method: "POST", url: `${P}/trips`, body: f, ok: "Trip saved" })}>
-      <Pick id="trip-vehicle" label="Vehicle" need value={f.vehicleId} onChange={(vehicleId) => { const v = h.vehicles.find((x) => String(x.id) === vehicleId), d = h.drivers.find((x) => x.active && x.staffId === v?.driverId); put({ vehicleId, driverId: f.driverId || s(d?.staffId ?? null) }); }} options={carsOf(h)} none={NO_CAR} />
+    <FormDialog title="New trip" onClose={onClose} save={leaving ? "Start trip" : "Save trip"} busy={send.isPending} ready={(!leaving || odoReady(odo, h.settings.maxJump)) && !!f.vehicleId && !!f.driverId && f.to.trim().length > 1 && f.purpose.trim().length > 2 && !!f.day} onSave={() => send.mutate({ method: "POST", url: `${P}/trips`, body: leaving ? { ...f, day: today(), time: "", leaving, odometer: odoBody(odo) } : f, ok: leaving ? "Trip started" : "Trip saved" })}>
+      <Pick id="trip-vehicle" label="Vehicle" need value={f.vehicleId} onChange={(vehicleId) => { const v = h.vehicles.find((x) => String(x.id) === vehicleId), d = h.drivers.find((x) => x.active && x.staffId === v?.driverId); setOdo(null); put({ vehicleId, driverId: f.driverId || s(d?.staffId ?? null) }); }} options={carsOf(h)} none={NO_CAR} />
       <Pick id="trip-driver" label="Driver" need value={f.driverId} onChange={(driverId) => put({ driverId })} options={driversOf(h)} none={NO_DRIVER} />
       <Two><Field id="trip-from" label="From" need value={f.from} onChange={(from) => put({ from })} /><Field id="trip-to" label="To" need value={f.to} onChange={(to) => put({ to })} /></Two>
       <Field id="trip-purpose" label="Reason" need value={f.purpose} onChange={(purpose) => put({ purpose })} />
-      <div className="grid gap-4 sm:grid-cols-3"><Field id="trip-day" label="Day" need type="date" min={today()} value={f.day} onChange={(day) => put({ day })} /><Field id="trip-time" label="Time" type="time" value={f.time} onChange={(time) => put({ time })} /><Field id="trip-people" label="Passengers" type="number" step="1" value={f.passengers} onChange={(passengers) => put({ passengers })} /></div>
+      {h.tripApproval ? <p className="text-sm text-muted-foreground">This trip needs approval first. The odometer photo is taken when you press Start trip.</p> : <Tick id="trip-leaving" label="The vehicle is leaving now" checked={leaving} onChange={(x) => { setLeaving(x); setOdo(null); }} />}
+      {leaving ? <><Field id="trip-people" label="Passengers" type="number" step="1" value={f.passengers} onChange={(passengers) => put({ passengers })} /><Odometer need key={f.vehicleId} vehicleId={Number(f.vehicleId) || null} value={odo} onChange={setOdo} maxJump={h.settings.maxJump} /></> :
+        <div className="grid gap-4 sm:grid-cols-3"><Field id="trip-day" label="Day" need type="date" min={today()} value={f.day} onChange={(day) => put({ day })} /><Field id="trip-time" label="Time" type="time" value={f.time} onChange={(time) => put({ time })} /><Field id="trip-people" label="Passengers" type="number" step="1" value={f.passengers} onChange={(passengers) => put({ passengers })} /></div>}
     </FormDialog>
   );
 }

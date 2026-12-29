@@ -123,6 +123,7 @@ async function driverFor(id: unknown, day: string) {
   return d;
 }
 const roadworthy = async (tx: any, v: any, day: string) => { if (v.asset_id && (await tx`SELECT 1 FROM assets WHERE id = ${v.asset_id} AND status = 'disposed'`).length) throw new ShopError(`${v.plate} is sold or written off in the asset register.`, 409); const x = [["insurance", v.insurance_on], ["inspection", v.inspection_on]].find(([, d]) => d && d < day); if (x) throw new ShopError(`The ${x[0]} of ${v.plate} expired on ${x[1].split("-").reverse().join("/")}. It can't go out until the new date is entered.`, 409); if (!v.active) throw new ShopError(`${v.plate} is not in use.`, 409); };
+const tripsNeedApproval = async () => (await storage.listApprovalMatrixRules()).some((r) => r.documentType === "vehicle_trip" && r.active);
 async function start(tx: any, trip: { id: number; vehicle_id: number }, odo: Odo, passengers: number | null, by: string) {
   const [busy] = await tx`SELECT number FROM vehicle_trips WHERE vehicle_id = ${trip.vehicle_id} AND status = 'out'`;
   const r = await takeReading(tx, trip.vehicle_id, odo, "trip_out", by);
@@ -188,7 +189,7 @@ const vouchers = (tx: any = sql) => tx`SELECT p.id, p.voucher_number AS number, 
 const accidents = async (files: Map<number, RecordFile[]>) => (await sql`SELECT a.*, v.plate FROM vehicle_accidents a JOIN vehicles v ON v.id = a.vehicle_id ORDER BY a.closed_at IS NOT NULL, a.id DESC` as any[]).map((a): Accident => ({ id: a.id, number: a.number, vehicleId: a.vehicle_id, plate: a.plate, driver: a.driver_name, day: a.day, place: a.place, what: a.what, others: a.others, police: a.police_ref, claim: a.claim_status, claimNo: a.claim_no, cost: num(a.cost), issueId: a.issue_id, open: !a.closed_at, outcome: a.outcome, by: a.created_by, files: files.get(a.id) ?? [] }));
 
 export function registerVehicleRoutes(app: Express) {
-  app.get(P, M, wrap(async (_req, res) => { const s = await storage.getSettings() as any; res.json({ vehicles: await loadVehicles(), drivers: await loadDrivers(), settings: await settings(), reader: !!(s.meterVisionProvider && s.meterVisionApiKey) }); }));
+  app.get(P, M, wrap(async (_req, res) => { const s = await storage.getSettings() as any; res.json({ vehicles: await loadVehicles(), drivers: await loadDrivers(), settings: await settings(), tripApproval: await tripsNeedApproval(), reader: !!(s.meterVisionProvider && s.meterVisionApiKey) }); }));
   app.get(`${P}/choices`, M, wrap(async (_req, res) => { const [assets, staff, categories] = await Promise.all([sql`SELECT a.id, a.asset_number || ' ' || a.name AS name, c.name AS category, (SELECT v.id FROM vehicles v WHERE v.asset_id = a.id LIMIT 1) AS vehicle FROM assets a LEFT JOIN asset_categories c ON c.id = a.category_id WHERE a.status <> 'disposed' ORDER BY (c.name = 'Vehicles') DESC, a.name`, sql`SELECT id, name, role FROM staff WHERE status = 'active' ORDER BY name`, sql`SELECT id, name, default_useful_life_months AS months FROM asset_categories WHERE active = 1 ORDER BY (name = 'Vehicles') DESC, name`]); res.json({ assets, staff, categories }); }));
   app.get(`${P}/:id/card`, M, wrap(async (req, res) => {
     const id = idOf(req), u = (req as any).user, v = (await loadVehicles()).find((x) => x.id === id); if (!v) throw new ShopError("Vehicle not found", 404);
@@ -289,10 +290,18 @@ export function registerVehicleRoutes(app: Express) {
     if (to.length < 2) throw new ShopError("Enter where the vehicle is going.");
     if (purpose.length < 3) throw new ShopError("Enter the reason for the trip.");
     if (b.time && !hhmm(b.time)) throw new ShopError("Enter a proper time.");
-    const passengers = people(b.passengers, v.seats), rule = (await storage.listApprovalMatrixRules()).some((r) => r.documentType === "vehicle_trip" && r.active);
+    const passengers = people(b.passengers, v.seats), rule = await tripsNeedApproval(), now = b.leaving === true;
+    if (now && rule) throw new ShopError("Trips need approval before the vehicle leaves. Save the trip, then press Start trip once it is approved.", 409);
+    if (now && day !== hotelToday()) throw new ShopError("This trip is for a later day.", 409);
+    const add = async (tx: any, number: string) => (await tx`INSERT INTO vehicle_trips (number, vehicle_id, driver_staff_id, driver_name, purpose, from_place, to_place, day, time, passengers, status, created_by, created_at) VALUES (${number}, ${v.id}, ${d.staffId}, ${d.name}, ${purpose}, ${from}, ${to}, ${day}, ${now ? null : b.time || null}, ${passengers}, ${rule ? "waiting" : "ready"}, ${who(req)}, ${Date.now()}) RETURNING id, number, vehicle_id`)[0];
+    // Leaving now: the trip and its starting photo are saved together or not at all.
+    if (now) {
+      const x = await sql.begin(async (tx: any) => { const t = await add(tx, await nextNumber(tx, "vehicle_trip")); return { t, r: await start(tx, t, b.odometer, null, who(req)) }; }) as any;
+      x.r.done(); return void res.status(201).json({ id: x.t.id, number: x.t.number, status: "out", gap: x.r.delta });
+    }
     const number = await sql.begin((tx: any) => nextNumber(tx, "vehicle_trip")) as string;
     const send = rule ? await prepareChange(req, { type: "vehicle_trip", amount: 0, title: `Trip ${number}: ${v.plate} to ${to}`, page: "/vehicles/trips", payload: {}, staffId: d.staffId, lines: [{ label: "Driver", to: d.name }, { label: "From", to: from }, { label: "When", to: [day.split("-").reverse().join("/"), b.time].filter(Boolean).join(", ") }, { label: "Reason", to: purpose }] }) : null;
-    const [t] = await sql`INSERT INTO vehicle_trips (number, vehicle_id, driver_staff_id, driver_name, purpose, from_place, to_place, day, time, passengers, status, created_by, created_at) VALUES (${number}, ${v.id}, ${d.staffId}, ${d.name}, ${purpose}, ${from}, ${to}, ${day}, ${b.time || null}, ${passengers}, ${rule ? "waiting" : "ready"}, ${who(req)}, ${Date.now()}) RETURNING id` as any[];
+    const t = await add(sql, number);
     if (send) try { const c = await send(); await sql`UPDATE vehicle_trips SET change_id = ${c.id} WHERE id = ${t.id}`; } catch (e) { await sql`DELETE FROM vehicle_trips WHERE id = ${t.id}`; throw e; }
     res.status(201).json({ id: t.id, number, status: rule ? "waiting" : "ready" });
   }));
