@@ -458,16 +458,6 @@ function LeaseFormDialog({ lease, trigger }: { lease?: TenancyLease; trigger: Re
                 </FormItem>
               )} />
             </fieldset>
-            <FormField control={form.control} name="status" render={({ field }) => (
-              <FormItem className={linked ? "pointer-events-none opacity-60" : undefined}>
-                <FormLabel>Status<Req /></FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger data-testid="select-lease-status"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="ended">Ended</SelectItem></SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
             <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem><FormLabel>Notes (optional)</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-lease-notes" /></FormControl><FormMessage /></FormItem>
             )} />
@@ -532,7 +522,7 @@ function LeasesTab() {
                     <TableCell><Badge variant={l.status === "active" ? "secondary" : "outline"}>{titleCase(l.status)}</Badge></TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
-                        <LeaseFormDialog lease={l} trigger={<Button size="icon" variant="ghost" data-testid={`button-edit-lease-${l.id}`}><Pencil className="h-4 w-4" /></Button>} />
+                        {l.status === "active" && <LeaseFormDialog lease={l} trigger={<Button size="icon" variant="ghost" data-testid={`button-edit-lease-${l.id}`}><Pencil className="h-4 w-4" /></Button>} />}
                         {l.status === "active" && !l.shpmsLeaseId && (
                           <AlertDialog>
                             <AlertDialogTrigger asChild><Button size="icon" variant="ghost" title="End lease" data-testid={`button-end-lease-${l.id}`}><Ban className="h-4 w-4" /></Button></AlertDialogTrigger>

@@ -11,14 +11,14 @@ export const SIGNED_IN = new Set(`
 GET rooms|GET definitions/:listKey/items|GET documents/latest/:category/:sourceId|GET shop/store-access
 GET director/summary|GET director/daily-report/pdf|GET director/daily-report/data
 GET notifications|POST access/request|POST notifications/read|POST notifications/delete|DELETE notifications/read|DELETE notifications/:id
-GET approvals/mine|GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
+GET roster/mine|GET approvals/mine|GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
 /** Settings stay with the account named "admin", on top of the code. */
 export const OWNER_ONLY = new Set(["GET settings", "PUT settings", "POST settings/test-email", "POST settings/test-sms"]);
 
 /** One address can hold several actions; the first line that fits what was sent decides. */
-type Case = { when?: { field: string; is: string } | { only: string }; codes: string };
+type Case = { when?: { field: string; is: string } | { only: string } | { has: string }; codes: string };
 const by = (field: string, other: string, values: Record<string, string>): Case[] => [...Object.entries(values).map(([is, codes]) => ({ when: { field, is }, codes })), { codes: other }];
 
 /** Two old addresses and one report answer only to someone with the whole Tenants menu. */
@@ -32,15 +32,16 @@ const WRITES: Record<string, string | Case[]> = {
   "PATCH accommodation-bookings/:id": by("status", "ACC002", { checked_in: "ACC004", checked_out: "ACC005", cancelled: "ACC006" }),
   "DELETE accommodation-bookings/:id": "ACC006", "POST accommodation-bookings/:id/record-payment": "ACC003", "POST accommodation-bookings/:id/credit-note": "ACC007",
   "POST accommodation-bookings/:id/confirm-override": "ACC008", "POST accommodation-bookings/:id/checkin-override": "ACC009", "POST accommodation-bookings/:id/checkout-override": "ACC013",
-  "POST room-prices": "ACC011", "PATCH room-prices/:id": "ACC011", "DELETE room-prices/:id": "ACC011",
+  "POST room-prices": "SYS026", "PATCH room-prices/:id": "SYS026", "DELETE room-prices/:id": "SYS026",
+  "PUT rates/:kind/:id": "SYS026", "POST rates/extras": "SYS026", "DELETE rates/extras/:id": "SYS026",
   "POST booking-lines/price": "ACC015|QUO002", "POST booking-groups": "ACC015", "PATCH booking-groups/:id": "ACC015", "POST booking-groups/:id/lines": "ACC015", "PATCH booking-groups/:id/rooms/:bookingId": "ACC015|ACC002", "POST booking-groups/:id/invoice": "ACC015|ACC016",
   "POST booking-groups/:id/record-payment": "ACC016", "POST booking-groups/:id/use-cancelled": "ACC016", "POST booking-groups/:id/cancel": "ACC017", "POST booking-groups/:id/extras/:extraId/cancel": "ACC017", "POST booking-groups/:id/extras/:extraId/credit-note": "ACC017",
   "POST quotations": "QUO002", "PUT quotations/setup": "QUO005", "PUT quotations/:id": "QUO002", "DELETE quotations/:id": "QUO002", "POST quotations/:id/send": "QUO002", "POST quotations/:id/decline": "QUO002|QUO003", "POST quotations/:id/accept": "QUO003",
   "POST cash-forecast/items": "FIN037", "PUT cash-forecast/items/:id": "FIN037", "DELETE cash-forecast/items/:id": "FIN037", "POST cash-forecast/items/:id/done": "FIN037", "PUT cash-forecast/setup": "FIN038",
   "POST guests": "ACC019", "PATCH guests/:id": "ACC019", "POST guests/:id/phones": "ACC019", "POST guests/:id/phones/:key/separate": "ACC019", "POST guests/:id/join": "ACC020",
-  "POST rooms": "ACC011", "PATCH rooms/:id": [{ when: { only: "status" }, codes: "ACC002|ACC011" }, { codes: "ACC011" }], "DELETE rooms/:id": "ACC012",
+  "POST rooms": "ACC011", "PATCH rooms/:id": [{ when: { only: "status" }, codes: "ACC002|ACC011" }, { when: { has: "rate" }, codes: "SYS026" }, { codes: "ACC011" }], "DELETE rooms/:id": "ACC012",
   // Conference, events and movie room
-  "POST facilities": "EVT007", "PATCH facilities/:id": "EVT007", "DELETE facilities/:id": "EVT007",
+  "POST facilities": "EVT007", "PATCH facilities/:id": [{ when: { has: "rate" }, codes: "SYS026" }, { when: { has: "rateType" }, codes: "SYS026" }, { codes: "EVT007" }], "DELETE facilities/:id": "EVT007",
   "POST facility-bookings": "EVT002", "PATCH facility-bookings/:id": by("status", "EVT002", { cancelled: "EVT004" }), "DELETE facility-bookings/:id": "EVT004",
   "POST facility-bookings/:id/record-payment": "EVT003", "POST facility-bookings/:id/credit-note": "EVT005", "POST facility-bookings/:id/confirm-override": "EVT006",
   "POST waste": "FNB018", "PUT waste/setup": "FNB019",
@@ -48,8 +49,8 @@ const WRITES: Record<string, string | Case[]> = {
   "POST companies": "ACC025", "PUT companies/:id": "ACC025", "DELETE companies/:id": "ACC025", "PUT companies/links/:kind/:id": "ACC026", "POST companies/:id/record-payment": "ACC027", "POST companies/:id/statement/send": "ACC028",
   "PUT cancellations/setup": "ACC022", "POST cancellations": by("kind", "ACC006", { accommodation: "ACC006", facility: "EVT004" }), "POST cancellations/:kind/:id/refund": "ACC023|EVT015",
   "PUT event-sheets/:id": "EVT014", "POST event-sheets/:id/send": "EVT014",
-  "POST movie-shows": "EVT012", "PATCH movie-shows/:id": "EVT012", "DELETE movie-shows/:id": "EVT012",
-  "POST movie-seat-bookings": "EVT009", "PATCH movie-seat-bookings/:id": "EVT010", "DELETE movie-seat-bookings/:id": "EVT010", "POST movie-seat-bookings/:id/record-payment": "EVT010", "POST movie-seat-bookings/:id/credit-note": "EVT011",
+  "POST movie-shows": "EVT012", "PATCH movie-shows/:id": [{ when: { has: "ticketPrice" }, codes: "SYS026" }, { codes: "EVT012" }], "DELETE movie-shows/:id": "EVT012",
+  "POST movie-seat-bookings": "EVT009", "POST movie-seat-bookings/move": "EVT010", "POST movie-tickets/scan": "EVT017", "POST movie-tickets/snacks/:id/send": "EVT017", "PUT movie-setup": "EVT019", "PATCH movie-seat-bookings/:id": "EVT010", "DELETE movie-seat-bookings/:id": "EVT010", "POST movie-seat-bookings/:id/record-payment": "EVT010", "POST movie-seat-bookings/:id/credit-note": "EVT011",
   "PUT guest-reviews/alerts": "REV004",
   // Housekeeping and inspections
   "POST housekeeping/request": "ACC002|ACC004|HSK002", "POST housekeeping/jobs/:id/start": "HSK002", "POST housekeeping/jobs/:id/finish": "HSK002", "POST housekeeping/jobs/:id/declined": "HSK002",
@@ -138,6 +139,12 @@ const WRITES: Record<string, string | Case[]> = {
   "POST maintenance-issues": "MNT002", "PATCH maintenance-issues/:id": by("status", "MNT003", { closed: "MNT004" }), "DELETE maintenance-issues/:id": "MNT005",
   "POST maintenance-plans": "MNT007", "PUT maintenance-plans/:id": "MNT007", "DELETE maintenance-plans/:id": "MNT007", "POST expiry": "MNT009", "PUT expiry/:id": "MNT009", "DELETE expiry/:id": "MNT009",
   "POST assets": "AST002", "PATCH assets/:id": "AST002", "POST assets/run-depreciation": "AST003", "POST assets/:id/dispose": "AST004", "POST assets/:id/undo-disposal": "AST004", "DELETE assets/:id": "AST005", "DELETE asset-categories/:id": "AST005",
+  // Roster, handover, incidents, orders from tables, online check-in
+  "PUT roster/shifts": "HRM023", "POST roster/copy": "HRM023", "POST roster/publish": "HRM023", "PUT roster/times": "HRM023",
+  "POST handovers": "LOG002", "POST handovers/:id/take": "LOG002", "POST handovers/:id/withdraw": "LOG002", "POST handovers/points/:id/done": "LOG002", "PUT handovers/settings": "LOG003",
+  "POST incidents": "LOG005", "POST incidents/:id/notes": "LOG005|LOG006", "POST incidents/:id/close": "LOG006",
+  "POST table-orders/:id/accept": "FNB022", "POST table-orders/:id/refuse": "FNB022", "PUT table-orders/settings": "FNB023",
+  "POST online-checkins/send": "ACC033", "POST online-checkins/:id/accept": "ACC033", "POST online-checkins/:id/ask-again": "ACC033", "PUT online-checkins/settings": "ACC034",
   "POST vehicles": "VEH002", "PUT vehicles/:id": "VEH002", "PUT vehicles/settings": "VEH002", "POST vehicles/drivers": "VEH002", "POST vehicles/:id/odometer": "VEH002|VEH005|VEH007|VEH010", "POST vehicles/:id/reading": "VEH002|VEH005|VEH010",
   "POST vehicles/trips": "VEH005", "POST vehicles/trips/:id/start": "VEH005", "POST vehicles/trips/:id/end": "VEH005|VEH007", "POST vehicles/trips/:id/cancel": "VEH005",
   "POST vehicles/shuttle/times": "VEH008", "PUT vehicles/shuttle/times/:id": "VEH008", "POST vehicles/shuttle/:id/seats": "VEH007", "POST vehicles/shuttle/:id/start": "VEH007", "POST vehicles/shuttle/seats/:id/cancel": "VEH007",
@@ -157,7 +164,7 @@ const WRITES: Record<string, string | Case[]> = {
 
 /** Reading: "address": the screens that show it. */
 const READS: Record<string, string> = {
-  "accommodation-bookings": "ACC001|RPT002|RPT001", "room-prices": "ACC001|ACC010",
+  "accommodation-bookings": "ACC001|RPT002|RPT001", "room-prices": "ACC001|ACC010|SYS025", "rates": "SYS025",
   "cash-forecast": "FIN036",
   "guests": "ACC018", "guests/lookup": "ACC018|ACC002|ACC015|EVT002|EVT009|QUO002", "guests/offers.csv": "ACC018", "guests/:id": "ACC018",
   "booking-lines/choices": "ACC014|QUO001", "booking-groups": "ACC014", "booking-groups/:id/rooms/pdf": "ACC014", "quotations": "QUO001", "quotations/setup": "QUO004", "quotations/:id/pdf": "QUO001",
@@ -173,6 +180,8 @@ const READS: Record<string, string> = {
   "admin/people": "SYS011",
   "asset-categories": "RPT009|AST001",
   "assets": "RPT009|AST001",
+  "movie-setup": "EVT008|EVT018", "movie-holds": "EVT008", "movie-tickets": "EVT016",
+  "roster": "HRM022", "handovers": "LOG001", "incidents": "LOG004", "table-orders": "FNB021", "online-checkins": "ACC032",
   "vehicles": "VEH001|VEH004|VEH006|VEH009|VEH011|VEH013", "vehicles/choices": "VEH002", "vehicles/:id/card": "VEH001", "vehicles/trips": "VEH004", "vehicles/shuttle": "VEH006", "vehicles/costs": "VEH009", "vehicles/accidents": "VEH011", "vehicles/report": "VEH013",
   "assets/:id": "AST001",
   "assets/:id/book-value": "AST001",
@@ -331,7 +340,7 @@ const READS: Record<string, string> = {
   "pos/customers/:id": "FNB007|FNB001",
   "pos/customers/:id/payments": "FNB001",
   "pos/room-guests": "FNB001",
-  "pos/servers": "FNB007|FNB001",
+  "pos/servers": "FNB007|FNB001|FNB021|EVT016",
   "pos/table-by-token/:token": "FNB007|FNB001",
   "purchasing/gl-accounts": "REQ001|PUR005|PUR001",
   "purchasing/goods-receipts": "PUR009",
@@ -463,7 +472,7 @@ export function codesNeeded(a: Asked): string | undefined {
     if (own) return `${own[a.method === "GET" ? 0 : 1]}|${l.cases[0].codes}`;
   }
   const body = (a.body && typeof a.body === "object" ? a.body : {}) as Record<string, unknown>;
-  const fits = (w: Case["when"]) => !w || ("only" in w ? Object.keys(body).length > 0 && Object.keys(body).every((k) => k === w.only) : body[w.field] === w.is);
+  const fits = (w: Case["when"]) => !w || ("only" in w ? Object.keys(body).length > 0 && Object.keys(body).every((k) => k === w.only) : "has" in w ? w.has in body : body[w.field] === w.is);
   return l.cases.find((c) => fits(c.when))!.codes;
 }
 

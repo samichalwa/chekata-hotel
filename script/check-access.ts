@@ -13,7 +13,7 @@ import { schemaReady } from "../server/storage";
 
 const SAMPLES = ACCESS_LINES.flatMap((l) => l.cases.map((c) => ({
   key: l.key, codes: c.codes,
-  asked: { method: l.method, path: l.path.replace(/:[A-Za-z]+/g, "1"), query: {}, body: !c.when ? { sample: 1, note: "x" } : "only" in c.when ? { [c.when.only]: "x" } : { [c.when.field]: c.when.is } } as Asked,
+  asked: { method: l.method, path: l.path.replace(/:[A-Za-z]+/g, "1"), query: {}, body: !c.when ? { sample: 1, note: "x" } : "only" in c.when ? { [c.when.only]: "x" } : "has" in c.when ? { [c.when.has]: 1, name: "x" } : { [c.when.field]: c.when.is } } as Asked,
 })));
 
 (async () => {

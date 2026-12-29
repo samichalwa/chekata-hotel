@@ -8,24 +8,24 @@ import { hotelToday } from "./director";
 import { issueDocument } from "./documents";
 import { facilityClash, roomClash } from "./guards";
 import { isDate } from "./payables";
+import { noRate, rateExtras } from "./rates";
 import { quoteStay, stayLines } from "./room-prices";
 import { ShopError, kes, r2, str, wrap } from "./shop";
-import { EXTRA_KINDS, hallTotal, type BookingLine, type ExtraKind, type HallLine, type RoomLine } from "@shared/booking-lines";
+import { hallTotal, type BookingLine, type HallLine, type RoomLine } from "@shared/booking-lines";
 
 export const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const issued = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" });
 const nightsOf = (a: string, z: string) => Math.round((Date.parse(z) - Date.parse(a)) / 86400e3);
 
 const date = (what: string) => z.string().refine(isDate, `Enter ${what}`);
-const price = (what: string) => z.number({ error: `Enter ${what}` }).min(0, `Enter ${what}`).max(10_000_000, `${what} is too large`).transform((v) => r2(v));
 const time = z.string().regex(/^\d{1,2}:\d{2}$/, "Enter the time").nullish().or(z.literal("").transform(() => null));
 const input = z.array(z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("room"), roomId: z.number({ error: "Choose the room" }).int().positive("Choose the room"), checkIn: date("the check-in date"), checkOut: date("the check-out date"), guests: z.number().int().min(1).max(2, "A room takes no more than 2 guests"), guestName: z.string().trim().max(120).nullish(), rate: price("the price per night").nullish() }),
-  z.object({ kind: z.literal("hall"), facilityId: z.number({ error: "Choose the hall" }).int().positive("Choose the hall"), date: date("the date of the event"), startTime: time, endTime: time, rate: price("the hall price").nullish() }),
-  z.object({ kind: z.literal("extra"), extra: z.enum(Object.keys(EXTRA_KINDS) as [ExtraKind, ...ExtraKind[]]), description: z.string().trim().min(2, "Describe the extra").max(160), date: date("the date of the extra"), quantity: z.number({ error: "Enter the quantity" }).positive("Enter the quantity").max(10_000), price: price("the price of the extra") }),
+  z.object({ kind: z.literal("room"), roomId: z.number({ error: "Choose the room" }).int().positive("Choose the room"), checkIn: date("the check-in date"), checkOut: date("the check-out date"), guests: z.number().int().min(1).max(2, "A room takes no more than 2 guests"), guestName: z.string().trim().max(120).nullish() }),
+  z.object({ kind: z.literal("hall"), facilityId: z.number({ error: "Choose the hall" }).int().positive("Choose the hall"), date: date("the date of the event"), startTime: time, endTime: time }),
+  z.object({ kind: z.literal("extra"), extraId: z.number({ error: "Choose the meal or extra" }).int().positive("Choose the meal or extra"), date: date("the date of the extra"), quantity: z.number({ error: "Enter the quantity" }).positive("Enter the quantity").max(10_000) }),
 ])).max(60, "That is too many lines for one booking");
 
-/** Reads the lines sent by the screen and works out every price. A room without a typed price takes the set prices, a hall its normal one. */
+/** Reads the lines sent by the screen and works out every price. Only the rates on the Rates page are used. */
 export async function priceLines(raw: unknown): Promise<BookingLine[]> {
   const p = input.safeParse(raw);
   if (!p.success) throw new ShopError(p.error.issues[0]?.message ?? "Check the details");
@@ -35,18 +35,21 @@ export async function priceLines(raw: unknown): Promise<BookingLine[]> {
       if (l.checkOut <= l.checkIn) throw new ShopError("Check-out must be after check-in.");
       if (nightsOf(l.checkIn, l.checkOut) > 365) throw new ShopError("A stay can't be longer than 365 nights.");
       const room = await storage.getRoom(l.roomId); if (!room) throw new ShopError("Choose the room");
-      const typed = l.rate ?? null, count = nightsOf(l.checkIn, l.checkOut), q = typed === null ? await quoteStay(l.roomId, l.checkIn, l.checkOut) : null, amount = q ? q.total : r2(typed! * count), one = !q || q.nights.every((x) => x.rate === q.nights[0].rate);
-      out.push({ kind: "room", roomId: l.roomId, checkIn: l.checkIn, checkOut: l.checkOut, guests: l.guests, guestName: l.guestName || null, rate: typed, nights: q?.nights ?? null, amount, label: `${room.name}, ${count} night${count === 1 ? "" : "s"}`,
-        detail: `${day(l.checkIn)} to ${day(l.checkOut)}, ${l.guests} guest${l.guests === 1 ? "" : "s"}${one ? `, ${kes(q ? q.nights[0].rate : typed!)} a night` : ""}` });
+      const count = nightsOf(l.checkIn, l.checkOut), q = await quoteStay(l.roomId, l.checkIn, l.checkOut), one = q.nights.every((x) => x.rate === q.nights[0].rate);
+      out.push({ kind: "room", roomId: l.roomId, checkIn: l.checkIn, checkOut: l.checkOut, guests: l.guests, guestName: l.guestName || null, rate: null, nights: q.nights, amount: q.total, label: `${room.name}, ${count} night${count === 1 ? "" : "s"}`,
+        detail: `${day(l.checkIn)} to ${day(l.checkOut)}, ${l.guests} guest${l.guests === 1 ? "" : "s"}${one ? `, ${kes(q.nights[0].rate)} a night` : ""}` });
     } else if (l.kind === "hall") {
       const f = await storage.getFacility(l.facilityId); if (!f) throw new ShopError("Choose the hall");
       const start = l.startTime || null, end = l.endTime || null;
       if (end && !start) throw new ShopError("Enter the start time.");
       if (start && end && end.padStart(5, "0") <= start.padStart(5, "0")) throw new ShopError("The end time must be after the start time.");
       if (f.rateType === "hourly" && !(start && end)) throw new ShopError(`${f.name} is charged by the hour. Enter the start and end time.`);
-      const rate = l.rate ?? f.rate;
+      const rate = f.rate; if (!(rate > 0)) throw noRate(f.name);
       out.push({ kind: "hall", facilityId: l.facilityId, date: l.date, startTime: start, endTime: end, rate, amount: r2(hallTotal(f, rate, start, end)), label: f.name, detail: `${day(l.date)}${start ? `, ${start}${end ? ` to ${end}` : ""}` : ", whole day"}${f.rateType === "hourly" ? `, ${kes(rate)} an hour` : ""}` });
-    } else out.push({ ...l, amount: r2(l.quantity * l.price), label: l.description, detail: `${day(l.date)}, ${l.quantity} at ${kes(l.price)}` });
+    } else {
+      const x = (await rateExtras()).find((y) => y.id === l.extraId); if (!x) throw new ShopError("Choose the meal or extra");
+      out.push({ ...l, extra: x.kind, description: x.name, price: x.price, amount: r2(l.quantity * x.price), label: x.name, detail: `${day(l.date)}, ${l.quantity} at ${kes(x.price)}` });
+    }
   }
   return out;
 }
@@ -106,7 +109,7 @@ export function readContact(b: any, who: string) {
 export function registerBookingLineRoutes(app: Express) {
   const A = requireModule("accommodation");
   app.get("/api/booking-lines/choices", A, wrap(async (_req, res) => {
-    res.json({ rooms: await sql`SELECT id, name, type, rate FROM rooms ORDER BY name`, halls: await sql`SELECT id, name, rate, rate_type AS "rateType", capacity FROM facilities WHERE active = 1 ORDER BY name` });
+    res.json({ rooms: await sql`SELECT id, name, type, rate FROM rooms ORDER BY name`, halls: await sql`SELECT id, name, rate, rate_type AS "rateType", capacity FROM facilities WHERE active = 1 ORDER BY name`, extras: await rateExtras() });
   }));
   // Prices the lines while they are being typed and says which ones are already taken. Saves nothing.
   app.post("/api/booking-lines/price", A, wrap(async (req, res) => { const lines = await priceLines(req.body?.lines); res.json({ lines, taken: await takenLines(lines) }); }));

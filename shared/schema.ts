@@ -139,11 +139,6 @@ export const insertFacilityBookingSchema = createInsertSchema(facilityBookings).
 export type InsertFacilityBooking = z.infer<typeof insertFacilityBookingSchema>;
 export type FacilityBooking = typeof facilityBookings.$inferSelect;
 
-// ---------- Movie Room: Seat map constants ----------
-export const MOVIE_SEAT_ROWS = ["A", "B", "C", "D", "E", "F", "G"] as const;
-export const MOVIE_SEAT_NUMBERS = [1, 2, 3, 4, 5, 6, 7] as const;
-export type MovieSeatRow = typeof MOVIE_SEAT_ROWS[number];
-
 // ---------- Movie Room: Shows ----------
 export const movieShows = pgTable("movie_shows", {
   id: serial("id").primaryKey(),
@@ -165,8 +160,8 @@ export type MovieShow = typeof movieShows.$inferSelect;
 export const movieSeatBookings = pgTable("movie_seat_bookings", {
   id: serial("id").primaryKey(),
   showId: integer("show_id").notNull(),
-  seatRow: text("seat_row").notNull(), // A-G
-  seatNumber: integer("seat_number").notNull(), // 1-7
+  seatRow: text("seat_row").notNull(), // a row letter of the seat plan
+  seatNumber: integer("seat_number").notNull(),
   guestName: text("guest_name").notNull(),
   guestPhone: text("guest_phone"),
   guestEmail: text("guest_email"),
@@ -179,9 +174,14 @@ export const movieSeatBookings = pgTable("movie_seat_bookings", {
   notes: text("notes"),
   creditedAmount: real("credited_amount").notNull().default(0), // total issued against this seat's invoice via credit notes
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  ticketType: text("ticket_type"), // Adult, Child…; empty when the room has one type
+  ticketCode: text("ticket_code"), // in the ticket's QR code
+  linkToken: text("link_token"), // the guest's page with all tickets of the booking
+  admittedAt: bigint("admitted_at", { mode: "number" }), // when the ticket was scanned at the door
+  admittedBy: text("admitted_by"),
 });
 
-export const insertMovieSeatBookingSchema = createInsertSchema(movieSeatBookings).omit({ id: true });
+export const insertMovieSeatBookingSchema = createInsertSchema(movieSeatBookings).omit({ id: true, ticketCode: true, linkToken: true, admittedAt: true, admittedBy: true });
 export type InsertMovieSeatBooking = z.infer<typeof insertMovieSeatBookingSchema>;
 export type MovieSeatBooking = typeof movieSeatBookings.$inferSelect;
 
@@ -625,6 +625,7 @@ export const settings = pgTable("settings", {
   wifiPatronDevices: integer("wifi_patron_devices").notNull().default(1),
   wifiStaffHours: real("wifi_staff_hours").notNull().default(3),
   wifiStaffDevices: integer("wifi_staff_devices").notNull().default(1),
+  movieTicketPrice: real("movie_ticket_price").notNull().default(500), // KES: what a new show charges per seat
   wifiPricePerMb: real("wifi_price_per_mb").notNull().default(0.5), // KES per MB: a voucher's data = amount paid ÷ this
   wifiVoucherDays: real("wifi_voucher_days").notNull().default(30), // voucher data must be used within this many days of first sign-in
   wifiVoucherDevices: integer("wifi_voucher_devices").notNull().default(1),

@@ -15,7 +15,6 @@ import { useToast } from "@/hooks/use-toast";
 import { errText } from "@/lib/api-error";
 import { formatKES, titleCase } from "@/lib/format";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Room } from "@shared/schema";
 import { ROOM_PRICE_KINDS, WEEKDAYS, nightRuns, priceWhen, stayTotal, type Night, type RoomPrice, type RoomPriceKind } from "@shared/room-prices";
 
 export const useRoomPrices = () => useQuery<RoomPrice[]>({ queryKey: ["/api/room-prices"] }).data ?? [];
@@ -51,9 +50,8 @@ function PriceDialog({ price, types, onClose }: { price: RoomPrice | null; types
   </DialogContent></Dialog>;
 }
 
-export function RoomPricesCard({ rooms }: { rooms: Room[] }) {
-  const { data: user } = useCurrentUser(), can = may(user, "ACC011"), prices = useRoomPrices(), { toast } = useToast(), [edit, setEdit] = useState<RoomPrice | "new" | null>(null);
-  const types = Array.from(new Set(rooms.map((r) => r.type))).sort();
+export function RoomPricesCard({ types }: { types: string[] }) {
+  const { data: user } = useCurrentUser(), can = may(user, "SYS026"), prices = useRoomPrices(), { toast } = useToast(), [edit, setEdit] = useState<RoomPrice | "new" | null>(null);
   const remove = useMutation({ mutationFn: (id: number) => apiRequest("DELETE", `/api/room-prices/${id}`), onSuccess: () => { refreshChanges(); toast({ title: "Sent for approval", description: "The price stays in use until its removal is approved." }); }, onError: (e) => toast({ title: "Not removed", description: errText(e), variant: "destructive" }) });
   return <div className="space-y-4"><WaitingChanges type="price_change" target="room_price" />
     <Card data-testid="card-room-prices"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-card-border p-4"><div className="min-w-0"><h2 className="text-lg font-semibold">Prices by date and day</h2><p className="text-sm text-muted-foreground">If two cover one night, chosen dates are used first, then days of the week, then long stay. Other nights use the room's rate.</p></div>

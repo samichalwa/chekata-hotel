@@ -1,6 +1,8 @@
 // Public online booking (no login): guests view scheduled shows, pick movie seats or request a
 // restaurant/bar table, pay by M-Pesa and paste the confirmation SMS. Nothing is held until a
 // readable, unused, sufficient M-Pesa message is submitted; the office then verifies or rejects.
+import { dropHold, dropSnacks, heldSeats, movieSetup, readSnacks, saveSnacks, seatSale, snacksPaid, ticketLink, type SeatAsk } from "./movies";
+import { allSeats } from "@shared/movies";
 import { ruleAt } from "./cancel-rule";
 import { ruleText } from "@shared/cancellation";
 import { roomPrices, stayLines } from "./room-prices";
@@ -11,7 +13,7 @@ import { confirmShopPayment, rejectShopPayment } from "./shop";
 import type { Express, NextFunction, Request, Response } from "express";
 import { sql, storage } from "./storage";
 import { requireModule, requireAnyModule } from "./auth";
-import { MOVIE_SEAT_NUMBERS, type AccommodationBooking, type Room, MOVIE_SEAT_ROWS, TABLE_RESERVATION_STATUSES, type ModuleKey, type OnlinePayment, type TableReservation } from "@shared/schema";
+import { type AccommodationBooking, type Room, TABLE_RESERVATION_STATUSES, type ModuleKey, type OnlinePayment, type TableReservation } from "@shared/schema";
 import { parseMpesaMessage, recipientMatches } from "@shared/mpesa";
 import { duplicateRefMessage, findReferenceUse, inFlight, normalizeRef } from "./payment-refs";
 import { notifyModuleUsers } from "./director";
@@ -22,6 +24,7 @@ import { randomBytes } from "crypto";
 import { customerBill, customerByNo, customerByToken, ensureCustomerToken, getCustomer, hasPendingCustomerPayment, applyCustomerPayment, timeLabel } from "./pos";
 import type { PosCustomer } from "@shared/schema";
 import { billDue, holdDeposit, settleDeposit } from "./guest-deposits";
+import { ShopError } from "./shop";
 import { officeAlert } from "./director";
 import { firstName } from "@shared/names";
 import { oneAtATime, outsideTaken } from "./guards";
@@ -43,6 +46,7 @@ const todayLabel = () => new Date().toLocaleDateString("en-GB", { day: "numeric"
 
 // Tiny in-memory rate limiter (per IP) for the public write endpoints.
 const hits = new Map<string, number[]>();
+// Guests on the hotel Wi-Fi share one address, so limits on what many do at once must stay wide.
 export function rateLimit(max: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
     const key = `${req.path.toLowerCase().replace(/\/+$/, "")}|${req.ip}`; // routes ignore case and a trailing slash, so the limit must too
@@ -140,15 +144,16 @@ export async function insertPayment(input: {
   return rowToPayment(rows[0]);
 }
 
-async function upcomingShows() {
+async function upcomingShows(hold = "") {
   const { date, time } = nairobiNow();
   const shows = (await storage.listMovieShows())
     .filter((s) => s.status === "scheduled" && (s.showDate > date || (s.showDate === date && (s.endTime || s.startTime) >= time)))
     .sort((a, b) => (a.showDate + a.startTime).localeCompare(b.showDate + b.startTime));
-  const bookings = await storage.listMovieSeatBookings();
+  const bookings = await storage.listMovieSeatBookings(), plan = await movieSetup(), held = new Map<number, string[]>();
+  for (const s of shows) held.set(s.id, await heldSeats(s.id, hold));
   return shows.map((s) => {
-    const taken = bookings.filter((b) => b.showId === s.id && b.status !== "cancelled").map((b) => `${b.seatRow}${b.seatNumber}`);
-    return { id: s.id, name: s.name, showDate: s.showDate, startTime: s.startTime, endTime: s.endTime, ticketPrice: s.ticketPrice, notes: s.notes, takenSeats: taken, totalSeats: MOVIE_SEAT_ROWS.length * MOVIE_SEAT_NUMBERS.length };
+    const taken = bookings.filter((b) => b.showId === s.id && b.status !== "cancelled").map((b) => `${b.seatRow}${b.seatNumber}`), heldNow = held.get(s.id)!.filter((k) => !taken.includes(k)), room = allSeats(plan);
+    return { id: s.id, name: s.name, showDate: s.showDate, startTime: s.startTime, endTime: s.endTime, ticketPrice: s.ticketPrice, notes: s.notes, takenSeats: taken, heldSeats: heldNow, freeSeats: room.filter((k) => !taken.includes(k) && !heldNow.includes(k)).length };
   });
 }
 
@@ -174,7 +179,8 @@ async function roomOptions(checkIn: string, checkOut: string) {
   const groups = new Map<string, { key: string; type: string; label: string; stayTotal: number; priceText: string; nights: Night[]; total: number; available: number }>();
   for (const r of all.filter((x) => x.status !== "maintenance")) {
     // The key carries the price of the stay, so a price that changes while the guest is typing is noticed when they submit.
-    const nights = priceStay(r, prices, checkIn, checkOut), stay = stayTotal(nights), key = `${r.type}|${stay}`;
+    const nights = priceStay(r, prices, checkIn, checkOut), stay = stayTotal(nights); if (nights.some((x) => !(x.rate > 0))) continue; // no rate set yet
+    const key = `${r.type}|${stay}`;
     const g = groups.get(key) ?? { key, type: r.type, label: typeLabel(r.type), stayTotal: stay, priceText: nightsText(nights), nights, total: 0, available: 0 };
     g.total += 1;
     if (free.some((f) => f.id === r.id)) g.available += 1;
@@ -270,6 +276,7 @@ const billSummary = (o: { outlet: string; reference: string | null }) => `${outl
 
 export function registerPublicBookingRoutes(app: Express) {
   app.get("/book", (_req, res) => res.redirect(302, "/#/book"));
+  app.get("/movies", (_req, res) => res.redirect(302, "/#/movies")); // the address on the movie room QR code
 
   // Guest view of one bill (no login) — reached only through the secret link staff share.
   app.get("/api/public/bill/:token", rateLimit(60, 15 * 60_000), async (req, res) => {
@@ -339,7 +346,7 @@ export function registerPublicBookingRoutes(app: Express) {
   });
 
   // Guest pastes the M-Pesa SMS for the bill. Nothing is marked paid until staff verify it.
-  app.post("/api/public/bill-payments", rateLimit(8, 15 * 60_000), async (req, res) => {
+  app.post("/api/public/bill-payments", rateLimit(120, 15 * 60_000), async (req, res) => {
     let lockedCode: string | null = null;
     try {
       const b = req.body ?? {};
@@ -409,15 +416,15 @@ export function registerPublicBookingRoutes(app: Express) {
         tableDeposit: Number(s.publicTableDeposit) || 0, tableMaxParty: s.publicTableMaxParty || 12,
         tableOpenTime: s.publicTableOpenTime || "07:00", tableCloseTime: s.publicTableCloseTime || "22:00",
         movieMaxSeats: s.publicMovieMaxSeats || 6, note: s.publicBookingNote || null,
-        seatRows: MOVIE_SEAT_ROWS, seatNumbers: MOVIE_SEAT_NUMBERS, today: nairobiNow().date,
+        today: nairobiNow().date,
       });
     } catch { res.status(500).json({ error: "Booking is unavailable right now." }); }
   });
 
-  app.get("/api/public/movie-shows", async (_req, res) => {
+  app.get("/api/public/movie-shows", async (req, res) => {
     try {
       // Scheduled shows are always viewable; seat booking itself is gated by publicMovieBookingEnabled.
-      res.json(await upcomingShows());
+      res.json(await upcomingShows(String(req.query.hold ?? "")));
     } catch { res.status(500).json({ error: "Shows are unavailable right now." }); }
   });
 
@@ -497,7 +504,7 @@ export function registerPublicBookingRoutes(app: Express) {
   }));
 
   // Asked by the booking page as soon as the phone number is typed, so nobody pays for a booking we would refuse.
-  app.get("/api/public/booking-limit", rateLimit(30, 10 * 60_000), async (req, res) => {
+  app.get("/api/public/booking-limit", rateLimit(600, 10 * 60_000), async (req, res) => {
     try {
       const phone = cleanPhone(req.query.phone);
       res.json({ message: PHONE_RE.test(phone) ? await unpaidLimitError(await storage.getSettings(), phone) : null });
@@ -514,7 +521,7 @@ export function registerPublicBookingRoutes(app: Express) {
     res.json({ ref: p.targetRef, kind: p.kind, status: p.status, summary: p.summary, note: p.status === "rejected" ? p.reviewNote : null });
   });
 
-  app.post("/api/public/movie-bookings", rateLimit(8, 15 * 60_000), onePerPhone(async (req, res) => {
+  app.post("/api/public/movie-bookings", rateLimit(120, 15 * 60_000), onePerPhone(async (req, res) => {
     let lockedCode: string | null = null;
     try {
       const s = await storage.getSettings();
@@ -527,22 +534,16 @@ export function registerPublicBookingRoutes(app: Express) {
       if (!PHONE_RE.test(guestPhone)) return res.status(400).json({ error: "Enter a valid Kenyan mobile number, e.g. 0712 345 678." });
       if (guestEmail && !EMAIL_RE.test(guestEmail)) return res.status(400).json({ error: "Enter a valid email address or leave it blank." });
       const showId = Number(b.showId);
-      const seats: { row: string; number: number }[] = Array.isArray(b.seats) ? b.seats.map((x: any) => ({ row: String(x?.row ?? ""), number: Number(x?.number) })) : [];
+      const seats: SeatAsk[] = Array.isArray(b.seats) ? b.seats.map((x: any) => ({ row: String(x?.row ?? ""), number: Number(x?.number), kind: x?.kind ? String(x.kind) : null })) : [];
       const maxSeats = s.publicMovieMaxSeats || 6;
       if (seats.length === 0) return res.status(400).json({ error: "Select at least one seat." });
       if (seats.length > maxSeats) return res.status(400).json({ error: `You can book up to ${maxSeats} seats online.` });
-      const keys = new Set<string>();
-      for (const seat of seats) {
-        if (!(MOVIE_SEAT_ROWS as readonly string[]).includes(seat.row) || !(MOVIE_SEAT_NUMBERS as readonly number[]).includes(seat.number)) return res.status(400).json({ error: "Invalid seat selected." });
-        const k = `${seat.row}${seat.number}`;
-        if (keys.has(k)) return res.status(400).json({ error: `Seat ${k} was selected twice.` });
-        keys.add(k);
-      }
-      const show = (await upcomingShows()).find((x) => x.id === showId);
-      if (!show) return res.status(400).json({ error: "That show is no longer available for booking." });
+      const hold = str(b.holdToken, 40), full = await storage.getMovieShow(showId), show = (await upcomingShows(hold)).find((x) => x.id === showId);
+      if (!show || !full) return res.status(400).json({ error: "That show is no longer available for booking." });
       const clash = seats.find((x) => show.takenSeats.includes(`${x.row}${x.number}`));
       if (clash) return res.status(409).json({ error: `Seat ${clash.row}${clash.number} has just been taken. Please choose another seat.` });
-      const amountDue = show.ticketPrice * seats.length;
+      const sale = await seatSale(full, seats, hold), snacks = await readSnacks(b.snacks);
+      const amountDue = sale.reduce((a, x) => a + x.price, 0) + snacks.total;
       const capped = await unpaidLimitError(s, guestPhone);
       if (capped) return res.status(409).json({ error: capped });
       const check = await checkMpesa(b.mpesaMessage, amountDue);
@@ -552,7 +553,7 @@ export function registerPublicBookingRoutes(app: Express) {
 
       const bookingRef = genRef("MOV");
       const seatCodes = seats.map((x) => `${x.row}${x.number}`).sort();
-      const summary = `${show.name} — Seat${seatCodes.length > 1 ? "s" : ""} ${seatCodes.join(", ")} (${show.showDate} ${show.startTime})`;
+      const summary = `${show.name} — Seat${seatCodes.length > 1 ? "s" : ""} ${seatCodes.join(", ")} (${show.showDate} ${show.startTime})${snacks.items.length ? ` with ${snacks.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}` : ""}`;
       const payment = await insertPayment({ kind: "movie", targetRef: bookingRef, guestName, guestPhone, guestEmail, check, amountDue, rawMessage: str(b.mpesaMessage, 1000), summary });
       const createdIds: number[] = [];
       try {
@@ -560,14 +561,16 @@ export function registerPublicBookingRoutes(app: Express) {
         const live = await storage.listMovieSeatBookings();
         const taken = seats.find((x) => live.some((l) => l.showId === showId && l.status !== "cancelled" && l.seatRow === x.row && l.seatNumber === x.number));
         if (taken) throw Object.assign(new Error(`Seat ${taken.row}${taken.number} has just been taken. Please choose another seat.`), { status: 409 });
-        for (const seat of seats) {
+        for (const seat of sale) {
           const row = await storage.createMovieSeatBooking({
-            showId, seatRow: seat.row, seatNumber: seat.number, guestName, guestPhone, guestEmail, ticketPrice: show.ticketPrice,
+            showId, seatRow: seat.row, seatNumber: seat.number, guestName, guestPhone, guestEmail, ticketPrice: seat.price, ticketType: seat.kind,
             amountPaid: 0, paymentMethod: "mpesa", paymentReference: check.code, status: "booked", bookingRef,
             notes: "Online booking — M-Pesa payment awaiting office verification", createdAt: Date.now(),
           } as any);
           createdIds.push(row.id);
         }
+        if (snacks.items.length) await saveSnacks(bookingRef, showId, { name: guestName, phone: guestPhone }, snacks);
+        if (hold) await dropHold(hold);
       } catch (err: any) {
         for (const id of createdIds) await storage.updateMovieSeatBooking(id, { status: "cancelled" } as any).catch(() => {});
         await sql`DELETE FROM online_payments WHERE id = ${payment.id}`;
@@ -576,8 +579,9 @@ export function registerPublicBookingRoutes(app: Express) {
 
       void notifyModuleUsers("movie-room", { category: "booking", title: `Online movie booking — verify M-Pesa ${check.code}`, body: `${guestName}: ${summary}. Paid ${kes(check.amount)}.`, linkPath: "/online-bookings" });
       void sendSms({ source: "Online booking", settings: s, to: guestPhone, message: `Hi ${firstName(guestName)}, we received your Movie Room booking ${bookingRef}: ${summary}. M-Pesa ${check.code} is being verified; we'll text you once confirmed. - ${s.hotelName}` }).catch(() => {});
-      res.status(201).json({ ref: bookingRef, status: "pending", summary, amount: check.amount, mpesaCode: check.code });
+      res.status(201).json({ ref: bookingRef, status: "pending", summary, amount: check.amount, mpesaCode: check.code, ticketUrl: await ticketLink(bookingRef) });
     } catch (err: any) {
+      if (err instanceof ShopError) return res.status(err.status).json({ error: err.message });
       if (/duplicate key|unique/i.test(String(err?.message))) return res.status(409).json({ error: "This M-Pesa code has already been used. Each payment can only be used once." });
       console.error("[public-booking] movie booking failed:", err);
       res.status(500).json({ error: "Booking failed. Please try again or contact reception." });
@@ -850,9 +854,13 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
             totalAmount: total, amountPaid: paid, balance: total - paid, paymentMethod: "mpesa", paymentReference: p.mpesaCode,
           });
           docResult = { status: doc.status, id: doc.id, publicToken: doc.publicToken };
-          await keepExtra(p.amount - paid);
+          // Money for snacks is held until they are sent to the bar or kitchen; anything above that stays the guest's.
+          const snacks = p.targetRef ? await snacksPaid(p.targetRef) : null, forSnacks = snacks ? Math.min(snacks.total, Math.max(0, p.amount - paid)) : 0;
+          if (forSnacks > 0) await holdDeposit({ guestName: p.guestName, phone: p.guestPhone, email: p.guestEmail, source: "movie", sourceRef: p.targetRef, about: `Movie snacks: ${snacks!.what}`, amount: forSnacks, method: "mpesa", reference: p.mpesaCode, by: who });
+          await keepExtra(p.amount - paid - forSnacks);
         }
-        void sendSms({ source: "Online booking", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your Movie Room booking ${p.targetRef} is CONFIRMED: ${p.summary}. M-Pesa ${p.mpesaCode} received. Enjoy the show! - ${s.hotelName}` }).catch(() => {});
+        const link = seats.length ? await ticketLink(p.targetRef!) : null;
+        void sendSms({ source: "Online booking", settings: s, to: p.guestPhone, message: `Hi ${firstName(p.guestName)}, your Movie Room booking ${p.targetRef} is CONFIRMED: ${p.summary}. M-Pesa ${p.mpesaCode} received.${link ? ` Show this ticket at the door: ${link}` : ""} Enjoy the show! - ${s.hotelName}` }).catch(() => {});
       } else if (p.kind === "bill" && billCustomer) {
         await settleDeposit(billCustomer, who);
         const r = await applyCustomerPayment(billCustomer, { amount: p.amount, method: "mpesa", reference: p.mpesaCode, by: who, note: `Paid online — M-Pesa ${p.mpesaCode} verified by ${who}` });
@@ -914,6 +922,7 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       if (p.kind === "movie") {
         const seats = (await storage.listMovieSeatBookings()).filter((b) => b.bookingRef === p.targetRef && b.status !== "cancelled");
         for (const seat of seats) await storage.updateMovieSeatBooking(seat.id, { status: "cancelled", notes: `Online booking rejected: ${reason}` } as any);
+        if (p.targetRef) await dropSnacks(p.targetRef);
       } else if (p.kind === "room") {
         const bk = (await storage.listAccommodationBookings()).find((x) => x.bookingRef === p.targetRef && x.status === "pending_payment");
         if (bk) await storage.updateAccommodationBooking(bk.id, { status: "cancelled", notes: `${bk.notes ?? ""} | Online booking rejected: ${reason}` } as any);

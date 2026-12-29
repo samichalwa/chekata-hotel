@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { formatKES } from "@/lib/format";
 import chekataLogo from "@/assets/chekata-logo.jpg";
 import { type Info, type Result, publicApi, PayInstructions, MpesaPaste, mpesaReady } from "@/components/public-booking-parts";
+import { TableOrdering } from "@/components/public-table-order";
 
 interface Bill {
   ref: string; outlet: string; outletName: string; reference: string | null; orderDate: string; status: string; total: number;
@@ -21,7 +22,7 @@ interface Bill {
   pending: { mpesaCode: string; amount: number } | null; paidReference: string | null;
 }
 
-export default function PublicPayPage({ token, onBack }: { token: string; onBack?: () => void }) {
+export default function PublicPayPage({ token, onBack, top }: { token: string; onBack?: () => void; /** Shown above the bill, such as ordering from the table. */ top?: React.ReactNode }) {
   const { data: info } = useQuery<Info>({ queryKey: ["public-booking-info"], queryFn: () => publicApi("GET", "/api/public/booking-info") });
   const { data: bill, isLoading, error, refetch } = useQuery<Bill>({ queryKey: ["public-bill", token], queryFn: () => publicApi("GET", `/api/public/bill/${encodeURIComponent(token)}`), refetchInterval: 30000 });
   const [name, setName] = useState("");
@@ -51,6 +52,7 @@ export default function PublicPayPage({ token, onBack }: { token: string; onBack
         </div>
       </header>
       <main className="mx-auto max-w-xl space-y-4 px-4 py-5">
+        {top}
         {isLoading && <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
         {error && <Card className="p-6 text-sm text-destructive" data-testid="text-pay-error">{(error as Error).message}</Card>}
         {onBack && <button type="button" onClick={onBack} className="text-sm text-primary underline-offset-2 hover:underline" data-testid="button-back-to-bills">← Back to all bills</button>}
@@ -147,8 +149,9 @@ export function PublicTablePayPage({ token, counter = false }: { token: string; 
   const { data: info } = useQuery<Info>({ queryKey: ["public-booking-info"], queryFn: () => publicApi("GET", "/api/public/booking-info") });
   const { data, isLoading, error, refetch, isFetching } = useQuery<TableBills>({ queryKey: ["public-table-bills", token], queryFn: () => publicApi("GET", `/api/public/${counter ? "outlet-bills" : "table-bills"}/${encodeURIComponent(token)}`) });
   const [chosen, setChosen] = useState<string | null>(null);
+  const order = counter ? null : <TableOrdering token={token} onBill={setChosen} />;
   const pick = chosen ?? (!counter && data?.bills.length === 1 ? data.bills[0].token : null);
-  if (pick) return <PublicPayPage token={pick} onBack={data && (counter || data.bills.length > 1) ? () => setChosen(null) : undefined} />;
+  if (pick) return <PublicPayPage token={pick} top={order} onBack={data && (counter || data.bills.length > 1) ? () => setChosen(null) : undefined} />;
   const time = (ts: number) => new Date(ts).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi" });
   return (
     <div className="min-h-screen bg-background">
@@ -164,6 +167,7 @@ export function PublicTablePayPage({ token, counter = false }: { token: string; 
       <main className="mx-auto max-w-xl space-y-4 px-4 py-5">
         {isLoading && <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
         {error && <Card className="p-6 text-sm text-destructive" data-testid="text-pay-error">{(error as Error).message}</Card>}
+        {order}
         {data && data.bills.length === 0 && (
           <Card className="p-6 space-y-3 text-center" data-testid="card-no-open-bill">
             <h1 className="text-lg font-semibold">No open {counter ? `${data.tableName.toLowerCase()} bill` : `bill for ${data.tableName}`} yet</h1>

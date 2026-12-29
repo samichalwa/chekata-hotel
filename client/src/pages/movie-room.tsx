@@ -1,12 +1,20 @@
 import { WaitingChanges } from "@/components/waiting-changes";
 import { GuestHint } from "@/components/guest-hint";
+import { SeatPlan } from "@/components/seat-plan";
+import { QrCode } from "@/components/qr-code";
+import { FormDialog, Pick, useSend } from "@/components/form-parts";
+import { stamp } from "@/components/page-parts";
+import { MOVIE_PAGE, printPoster, printTickets } from "@/lib/movie-print";
+import { bestSeats, type MovieSetup, type MovieSetupHome, seatPrice } from "@shared/movies";
+import { ConfirmAction } from "@/components/confirm-action";
+import { RateNote } from "@/components/rate-note";
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, Clapperboard, Armchair, MessageCircle, Ticket, CalendarCheck, Undo2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Clapperboard, Armchair, MessageCircle, Ticket, Undo2, Printer, QrCode as QrIcon, ArrowRightLeft, Sparkles, Ban, RotateCcw } from "lucide-react";
 import { RecordPaymentButton, usePendingOnlinePayments } from "@/components/record-payment-button";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
@@ -28,7 +36,7 @@ import { useCurrentUser, may } from "@/hooks/use-auth";
 import { formatKES, formatDate, todayISO, titleCase } from "@/lib/format";
 import { buildWhatsAppLink, buildDocumentPdfUrl, fetchLatestDocumentPdfUrl } from "@/lib/whatsapp";
 import { CreditNoteDialog } from "@/components/credit-note-dialog";
-import { MOVIE_SEAT_ROWS, MOVIE_SEAT_NUMBERS, type MovieShow, type MovieSeatBooking } from "@shared/schema";
+import { type MovieShow, type MovieSeatBooking } from "@shared/schema";
 import { firstName } from "@shared/names";
 
 // ---------- Shared helpers ----------
@@ -59,8 +67,6 @@ const showFormSchema = z.object({
   showDate: z.string().min(1, "Show date is required"),
   startTime: z.string().min(1, "Start time is required"),
   endTime: z.string().optional().nullable(),
-  ticketPrice: z.coerce.number().positive("Ticket price must be greater than 0"),
-  status: z.string().min(1),
   notes: z.string().optional().nullable(),
 });
 
@@ -70,18 +76,24 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
   const form = useForm<z.input<typeof showFormSchema>, any, z.output<typeof showFormSchema>>({
     resolver: zodResolver(showFormSchema),
     defaultValues: show
-      ? { name: show.name, showDate: show.showDate, startTime: show.startTime, endTime: show.endTime ?? "", ticketPrice: show.ticketPrice, status: show.status, notes: show.notes ?? "" }
-      : { name: "", showDate: todayISO(), startTime: "18:00", endTime: "20:00", ticketPrice: 500, status: "scheduled", notes: "" },
+      ? { name: show.name, showDate: show.showDate, startTime: show.startTime, endTime: show.endTime ?? "", notes: show.notes ?? "" }
+      : { name: "", showDate: todayISO(), startTime: "18:00", endTime: "20:00", notes: "" },
   });
+
+  const { data: plan } = useQuery<MovieSetupHome>({ queryKey: ["/api/movie-setup"], enabled: open });
+  const { data: seats = [] } = useQuery<MovieSeatBooking[]>({ queryKey: ["/api/movie-seat-bookings"], enabled: open && !!show });
+  const booked = show ? new Set(seats.filter((b) => b.showId === show.id && b.status !== "cancelled").map((b) => b.bookingRef)).size : 0;
+  const v = form.watch(), tells = booked > 0 && show?.status === "scheduled" && (v.showDate !== show.showDate || v.startTime !== show.startTime);
 
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof showFormSchema>) => {
       if (show) return apiRequest("PATCH", `/api/movie-shows/${show.id}`, values);
       return apiRequest("POST", "/api/movie-shows", values);
     },
-    onSuccess: () => {
+    onSuccess: async (res) => {
       queryClient.invalidateQueries({ queryKey: ["/api/movie-shows"] });
-      toast({ title: show ? "Show updated" : "Show scheduled" });
+      const told = (await res.json().catch(() => null))?.told ?? 0;
+      toast({ title: show ? "Show updated" : "Show scheduled", description: told ? `${told} guest${told === 1 ? " was" : "s were"} texted about the change.` : undefined });
       setOpen(false);
       form.reset();
     },
@@ -125,27 +137,9 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
                 </FormItem>
               )} />
             </div>
-            <FormField control={form.control} name="ticketPrice" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Ticket price per seat (KES)<Req /></FormLabel>
-                <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-show-price" /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <FormField control={form.control} name="status" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status<Req /></FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger data-testid="select-show-status"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="scheduled">Scheduled</SelectItem>
-                    <SelectItem value="completed">Completed</SelectItem>
-                    <SelectItem value="cancelled">Cancelled</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
+            <div className="flex items-center justify-between rounded-md bg-muted p-3 text-sm"><span className="text-muted-foreground">Ticket price per seat</span><span className="font-semibold tabular-nums" data-testid="text-show-price">{formatKES(show?.ticketPrice ?? plan?.ticketPrice ?? 0)}</span></div>
+            <RateNote className="!mt-1" />
+
             <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem>
                 <FormLabel>Notes (optional)</FormLabel>
@@ -153,6 +147,7 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
                 <FormMessage />
               </FormItem>
             )} />
+            {tells && <p className="rounded-md border border-amber-500 p-3 text-sm" data-testid="text-show-change">{booked} booking{booked === 1 ? "" : "s"} for this show. The guests get an SMS about the change when you save.</p>}
             <DialogFooter>
               <Button type="submit" disabled={mutation.isPending} data-testid="button-save-show">
                 {mutation.isPending ? "Saving..." : "Save show"}
@@ -165,76 +160,45 @@ function ShowFormDialog({ show, trigger }: { show?: MovieShow; trigger: React.Re
   );
 }
 
-// ---------- Seat grid ----------
+// ---------- Seats ----------
+const useSetup = () => useQuery<MovieSetupHome>({ queryKey: ["/api/movie-setup"] }).data;
+type Kinds = Record<string, string>;
+const priceOf = (plan: MovieSetup | undefined, show: MovieShow | undefined, seats: Set<string>, kinds: Kinds) => (plan && show ? Array.from(seats).reduce((a, k) => a + seatPrice(plan, show.ticketPrice, k, kinds[k] ?? plan.kinds[0]?.name), 0) : 0);
 
-function SeatGrid({
-  showId,
-  bookings,
-  selected,
-  onToggle,
-  disabled,
-}: {
-  showId: number | null;
-  bookings: MovieSeatBooking[];
-  selected: Set<string>;
-  onToggle: (row: string, number: number) => void;
-  disabled?: boolean;
-}) {
-  const occupied = useMemo(() => {
-    const s = new Set<string>();
-    for (const b of bookings) {
-      if (b.showId === showId && b.status !== "cancelled") s.add(seatKey(b.seatRow, b.seatNumber));
-    }
-    return s;
-  }, [bookings, showId]);
-
-  if (!showId) {
-    return <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">Select a show to view the seat map.</div>;
-  }
-
+function SeatChooser({ show, bookings, plan, selected, onChange, kinds, onKinds }: { show: MovieShow | undefined; bookings: MovieSeatBooking[]; plan: MovieSetup | undefined; selected: Set<string>; onChange: (s: Set<string>) => void; kinds?: Kinds; onKinds?: (k: Kinds) => void }) {
+  const { toast } = useToast(), [many, setMany] = useState("2");
+  const { data: holds = [] } = useQuery<{ showId: number; seat: string }[]>({ queryKey: ["/api/movie-holds"], refetchInterval: 15_000 });
+  if (!show) return <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">Select a show to view the seat map.</div>;
+  if (!plan) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const taken = bookings.filter((b) => b.showId === show.id && b.status !== "cancelled").map((b) => seatKey(b.seatRow, b.seatNumber)), held = holds.filter((h) => h.showId === show.id && !taken.includes(h.seat)).map((h) => h.seat), seats = Array.from(selected).sort();
+  const best = () => { const n = Number(many), got = n >= 1 && n <= 30 ? bestSeats(plan, [...taken, ...held], n) : null; if (got) onChange(new Set(got)); else toast({ title: "No free seats side by side", description: "Choose the seats on the map.", variant: "destructive" }); };
   return (
-    <div className="space-y-3">
-      <div className="rounded-md bg-muted py-2 text-center text-xs font-medium tracking-wide text-muted-foreground">SCREEN</div>
-      <div className="space-y-2">
-        {MOVIE_SEAT_ROWS.map((row) => (
-          <div key={row} className="flex items-center gap-2">
-            <span className="w-4 shrink-0 text-xs font-semibold text-muted-foreground">{row}</span>
-            <div className="flex flex-1 justify-center gap-1.5">
-              {MOVIE_SEAT_NUMBERS.map((num) => {
-                const key = seatKey(row, num);
-                const isOccupied = occupied.has(key);
-                const isSelected = selected.has(key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={disabled || isOccupied}
-                    onClick={() => onToggle(row, num)}
-                    title={isOccupied ? `${key} — already booked` : key}
-                    data-testid={`seat-${key}`}
-                    className={`h-8 w-8 rounded-md border text-[11px] font-medium flex items-center justify-center transition-colors ${
-                      isOccupied
-                        ? "bg-muted text-muted-foreground/50 border-muted cursor-not-allowed"
-                        : isSelected
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-background hover:bg-accent border-input cursor-pointer"
-                    }`}
-                  >
-                    {num}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground pt-1">
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-background border border-input inline-block" /> Available</span>
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-primary inline-block" /> Selected</span>
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-muted inline-block" /> Booked</span>
-      </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2"><Label htmlFor={`many-${show.id}`}>How many?</Label><Input id={`many-${show.id}`} type="number" min={1} max={30} className="w-20" value={many} onChange={(e) => setMany(e.target.value)} /><Button type="button" variant="outline" onClick={best} data-testid="button-best-seats"><Sparkles className="mr-1 h-4 w-4" />Choose best seats</Button></div>
+      <SeatPlan plan={plan} base={show.ticketPrice} taken={taken} held={held} selected={seats} onToggle={(k) => { const next = new Set(selected); if (!next.delete(k)) next.add(k); onChange(next); }} />
+      {seats.length > 0 && <p className="text-center text-sm text-muted-foreground">Selected: {seats.join(", ")}</p>}
+      {onKinds && plan.kinds.length > 1 && seats.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{seats.map((k) => <label key={k} className="flex items-center justify-between gap-3 text-sm"><span className="font-medium">Seat {k}</span><select className="h-9 min-w-0 rounded-md border border-input bg-background px-2" value={kinds?.[k] ?? plan.kinds[0].name} onChange={(e) => onKinds({ ...kinds, [k]: e.target.value })} data-testid={`kind-${k}`}>{plan.kinds.map((x) => <option key={x.name} value={x.name}>{x.name} · {formatKES(seatPrice(plan, show.ticketPrice, k, x.name))}</option>)}</select></label>)}</div>}
     </div>
   );
+}
+
+// ---------- The QR code guests scan to book ----------
+function BookingQr({ width }: { width: 58 | 80 }) {
+  const { toast } = useToast(), [open, setOpen] = useState(false), url = MOVIE_PAGE();
+  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button variant="outline" data-testid="button-booking-qr"><QrIcon className="mr-1 h-4 w-4" />Booking QR code</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md"><DialogHeader><DialogTitle>Scan to book a movie seat</DialogTitle></DialogHeader>
+      <div className="flex flex-col items-center gap-2"><QrCode text={url} size={240} /><p className="font-medium" data-testid="text-movie-address">{url.replace(/^https?:\/\//, "")}</p><p className="text-center text-sm text-muted-foreground">The guest chooses a show and seats, pays by M-Pesa, pastes the message and gets the ticket on the phone. No sign-in.</p></div>
+      <div className="grid gap-2 sm:grid-cols-2"><Button onClick={() => printPoster(null)} data-testid="button-print-poster"><Printer className="mr-1 h-4 w-4" />Print A4 poster</Button><Button variant="outline" onClick={() => printPoster(width)}><Printer className="mr-1 h-4 w-4" />Print on receipt paper</Button><Button variant="outline" className="sm:col-span-2" onClick={() => navigator.clipboard.writeText(url).then(() => toast({ title: "Address copied" }), () => toast({ title: "Not copied", description: url, variant: "destructive" }))}>Copy the address</Button></div>
+    </DialogContent></Dialog>;
+}
+
+// ---------- A booking of a cancelled show goes to another show ----------
+function MoveDialog({ seats, from, shows, bookings, plan, onClose }: { seats: MovieSeatBooking[]; from: MovieShow; shows: MovieShow[]; bookings: MovieSeatBooking[]; plan: MovieSetup | undefined; onClose: () => void }) {
+  const [to, setTo] = useState(""), [picked, setPicked] = useState(new Set<string>()), send = useSend(/^\/api\/movie/, onClose), open = shows.filter((s) => s.status === "scheduled" && s.id !== from.id && s.showDate >= todayISO()).sort((a, b) => (a.showDate + a.startTime).localeCompare(b.showDate + b.startTime));
+  return <FormDialog wide title={`Move ${seats[0].guestName} to another show`} text={`${seats.length} seat${seats.length === 1 ? "" : "s"}. What was paid moves along, and the guest gets an SMS.`} onClose={onClose} busy={send.isPending} save="Move" ready={!!to && picked.size === seats.length} onSave={() => send.mutate({ method: "POST", url: "/api/movie-seat-bookings/move", body: { bookingRef: seats[0].bookingRef, showId: from.id, toShowId: Number(to), seats: Array.from(picked) }, ok: "Booking moved" })}>
+    <Pick id="move-to" label="New show" need value={to} onChange={(v) => { setTo(v); setPicked(new Set()); }} none="No other show is scheduled" options={open.map((s) => ({ v: String(s.id), t: `${s.name}, ${showTimeLabel(s)}` }))} />
+    {to && <SeatChooser show={open.find((s) => String(s.id) === to)} bookings={bookings} plan={plan} selected={picked} onChange={setPicked} />}{to && picked.size !== seats.length && <p className="text-sm text-muted-foreground">Choose {seats.length} seat{seats.length === 1 ? "" : "s"}.</p>}
+  </FormDialog>;
 }
 
 // ---------- Booking flow (create) ----------
@@ -267,36 +231,26 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
   const [paymentMethod, setPaymentMethod] = useState<string>("");
   const [paymentReference, setPaymentReference] = useState<string>("");
   const [notes, setNotes] = useState("");
-  const [lastConfirmation, setLastConfirmation] = useState<{ message: string; phone: string } | null>(null);
+  const [lastConfirmation, setLastConfirmation] = useState<{ message: string; phone: string; tickets: { b: MovieSeatBooking; show: MovieShow }[] } | null>(null);
+  const plan = useSetup()?.setup, [kinds1, setKinds1] = useState<Kinds>({}), [kinds2, setKinds2] = useState<Kinds>({});
 
   const show1 = bookableShows.find((s) => s.id === showId1);
   const show2 = bookableShows.find((s) => s.id === showId2);
 
-  const toggleSeat = (which: 1 | 2, row: string, number: number) => {
-    const key = seatKey(row, number);
-    const setter = which === 1 ? setSeats1 : setSeats2;
-    setter((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
   const seatCount1 = seats1.size;
   const seatCount2 = addSecond ? seats2.size : 0;
-  const total = (show1 ? show1.ticketPrice * seatCount1 : 0) + (show2 && addSecond ? show2.ticketPrice * seatCount2 : 0);
+  const total = priceOf(plan, show1, seats1, kinds1) + (addSecond ? priceOf(plan, show2, seats2, kinds2) : 0);
 
   const resetForm = () => {
-    setShowId1(null); setSeats1(new Set()); setAddSecond(false); setShowId2(null); setSeats2(new Set());
+    setShowId1(null); setSeats1(new Set()); setAddSecond(false); setShowId2(null); setSeats2(new Set()); setKinds1({}); setKinds2({});
     setGuestName(""); setGuestPhone(""); setGuestEmail(""); setAmountPaid(""); setPaymentMethod(""); setPaymentReference(""); setNotes("");
   };
 
   const mutation = useMutation({
     mutationFn: async () => {
       const legs = [
-        { showId: showId1, seats: Array.from(seats1).map((k) => ({ row: k[0], number: Number(k.slice(1)) })) },
-        ...(addSecond && showId2 ? [{ showId: showId2, seats: Array.from(seats2).map((k) => ({ row: k[0], number: Number(k.slice(1)) })) }] : []),
+        { showId: showId1, seats: Array.from(seats1).map((k) => ({ row: k[0], number: Number(k.slice(1)), kind: kinds1[k] ?? null })) },
+        ...(addSecond && showId2 ? [{ showId: showId2, seats: Array.from(seats2).map((k) => ({ row: k[0], number: Number(k.slice(1)), kind: kinds2[k] ?? null })) }] : []),
       ];
       const res = await apiRequest("POST", "/api/movie-seat-bookings", {
         guestName, guestPhone: guestPhone || null, guestEmail: guestEmail || null,
@@ -327,11 +281,14 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
       if (paymentMethod || paymentReference) {
         message += ` Payment: ${[paymentMethod, paymentReference].filter(Boolean).join(" / ")}.`;
       }
-      message += " See you there!";
+      const paidUp = (Number(amountPaid) || 0) + 0.5 >= total;
+      if (paidUp && data.ticketUrl) message += `\n\nYour ticket: ${data.ticketUrl}`;
+      message += "\n\nSee you there!";
       if (doc?.id && doc?.publicToken) {
         message += `\n\nView/download your invoice/receipt: ${buildDocumentPdfUrl(doc.id, doc.publicToken)}`;
       }
-      setLastConfirmation({ message, phone: guestPhone });
+      setLastConfirmation({ message, phone: guestPhone, tickets: paidUp ? (data.bookings as MovieSeatBooking[]).flatMap((b) => { const show = shows.find((s) => s.id === b.showId); return show && b.ticketCode ? [{ b, show }] : []; }) : [] });
+      queryClient.invalidateQueries({ queryKey: ["/api/movie-holds"] });
       resetForm();
     },
     onError: (err: Error) => toast({ title: "Booking failed", description: err.message, variant: "destructive" }),
@@ -364,8 +321,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
             )}
           </SelectContent>
         </Select>
-        <SeatGrid showId={showId1} bookings={bookings} selected={seats1} onToggle={(r, n) => toggleSeat(1, r, n)} />
-        {seatCount1 > 0 && <p className="text-sm text-muted-foreground text-center">Selected: {Array.from(seats1).sort().join(", ")}</p>}
+        <SeatChooser show={show1} bookings={bookings} plan={plan} selected={seats1} onChange={setSeats1} kinds={kinds1} onKinds={setKinds1} />
       </Card>
 
       <div className="flex items-center justify-between rounded-md border p-3">
@@ -394,8 +350,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
               )}
             </SelectContent>
           </Select>
-          <SeatGrid showId={showId2} bookings={bookings} selected={seats2} onToggle={(r, n) => toggleSeat(2, r, n)} />
-          {seatCount2 > 0 && <p className="text-sm text-muted-foreground text-center">Selected: {Array.from(seats2).sort().join(", ")}</p>}
+          <SeatChooser show={show2} bookings={bookings} plan={plan} selected={seats2} onChange={setSeats2} kinds={kinds2} onKinds={setKinds2} />
         </Card>
       )}
 
@@ -459,8 +414,9 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
         <Card className="p-4 flex items-center justify-between gap-4 flex-wrap">
           <div>
             <p className="text-sm font-medium">Booking confirmed</p>
-            <p className="text-xs text-muted-foreground">Send the guest a WhatsApp confirmation with event, time, and seat number(s).</p>
+            <p className="text-xs text-muted-foreground">{lastConfirmation.tickets.length ? "The ticket link went by SMS if a phone number was given. You can also send it by WhatsApp or print it." : "The ticket link goes to the guest once the booking is paid in full."}</p>
           </div>
+          <div className="flex flex-wrap gap-2">{lastConfirmation.tickets.length > 0 && <Button variant="outline" onClick={() => printTickets(lastConfirmation.tickets, plan?.ticketWidth ?? 80, currentUser?.environment === "test")} data-testid="button-print-tickets"><Printer className="mr-1.5 h-4 w-4" />Print ticket{lastConfirmation.tickets.length === 1 ? "" : "s"}</Button>}
           <Button
             variant="outline"
             disabled={!buildWhatsAppLink(lastConfirmation.phone, "x")}
@@ -468,7 +424,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
             data-testid="button-send-whatsapp-movie-booking"
           >
             <MessageCircle className="h-4 w-4 mr-1.5" /> WhatsApp confirmation
-          </Button>
+          </Button></div>
         </Card>
       )}
     </div>
@@ -484,7 +440,6 @@ const editBookingSchema = z.object({
   amountPaid: z.coerce.number().nonnegative(),
   paymentMethod: z.string().optional().nullable(),
   paymentReference: z.string().optional().nullable(),
-  status: z.string().min(1),
   notes: z.string().optional().nullable(),
 });
 
@@ -497,7 +452,7 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
     defaultValues: {
       guestName: booking.guestName, guestPhone: booking.guestPhone ?? "", guestEmail: booking.guestEmail ?? "",
       amountPaid: booking.amountPaid, paymentMethod: booking.paymentMethod ?? "", paymentReference: booking.paymentReference ?? "",
-      status: booking.status, notes: booking.notes ?? "",
+      notes: booking.notes ?? "",
     },
   });
 
@@ -559,19 +514,6 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
             <FormField control={form.control} name="guestEmail" render={({ field }) => (
               <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ""} data-testid="input-edit-guest-email" /></FormControl><FormMessage /></FormItem>
             )} />
-            <FormField control={form.control} name="status" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status<Req /></FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger data-testid="select-edit-booking-status"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="booked">Booked</SelectItem>
-                    <SelectItem value="cancelled">Cancelled (frees the seat)</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
             <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem><FormLabel>Notes</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-edit-booking-notes" /></FormControl><FormMessage /></FormItem>
             )} />
@@ -616,6 +558,7 @@ export default function MovieRoom() {
   const { data: shows = [], isLoading: showsLoading } = useQuery<MovieShow[]>({ queryKey: ["/api/movie-shows"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<MovieSeatBooking[]>({ queryKey: ["/api/movie-seat-bookings"] });
 
+  const plan = useSetup()?.setup, [moving, setMoving] = useState<{ seats: MovieSeatBooking[]; from: MovieShow } | null>(null);
   const showById = useMemo(() => new Map(shows.map((s) => [s.id, s])), [shows]);
 
   const deleteShow = useMutation({
@@ -676,7 +619,7 @@ export default function MovieRoom() {
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">
-      <PageHeader title="Movie Room (Seat Booking)" description="Book individual seats (rows A–G, seats 1–7) for movie nights and events, front row facing the screen." />
+      <PageHeader title="Movie Room (Seat Booking)" description="Seats for movie nights and events" action={<BookingQr width={plan?.ticketWidth ?? 80} />} />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         <StatCard label="Scheduled shows" value={String(upcomingShows)} icon={Clapperboard} testId="stat-upcoming-shows" />
@@ -745,16 +688,17 @@ export default function MovieRoom() {
                       const primary = group[0] ?? b;
                       const isPrimary = primary.id === b.id;
                       const groupTotal = group.reduce((sum, x) => sum + x.ticketPrice, 0);
+                      const live = group.filter((x) => x.status !== "cancelled"), paidUp = live.reduce((a, x) => a + x.ticketPrice - x.amountPaid - (x.creditedAmount ?? 0), 0) <= 0.5;
                       const groupRemaining = groupTotal - (primary.creditedAmount ?? 0);
                       return (
                         <TableRow key={b.id} data-testid={`row-movie-booking-${b.id}`}>
                           <TableCell className="font-medium">{b.guestName}</TableCell>
                           <TableCell>{show?.name ?? "—"}</TableCell>
                           <TableCell>{show ? showTimeLabel(show) : "—"}</TableCell>
-                          <TableCell><Badge variant="outline">{b.seatRow}{b.seatNumber}</Badge></TableCell>
+                          <TableCell><Badge variant="outline">{b.seatRow}{b.seatNumber}</Badge>{b.ticketType && <span className="mt-1 block text-xs text-muted-foreground">{b.ticketType}</span>}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.ticketPrice)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatKES(b.amountPaid)}</TableCell>
-                          <TableCell><Badge variant={bookingStatusVariant[b.status] ?? "secondary"}>{titleCase(b.status)}</Badge></TableCell>
+                          <TableCell><Badge variant={bookingStatusVariant[b.status] ?? "secondary"}>{titleCase(b.status)}</Badge>{b.admittedAt && <span className="mt-1 block text-xs text-muted-foreground">Let in {stamp(Number(b.admittedAt))} by {b.admittedBy}</span>}</TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               {canEdit && b.status !== "cancelled" && payRowId.get(b.bookingRef) === b.id && (
@@ -762,8 +706,16 @@ export default function MovieRoom() {
                                   guestName={b.guestName} testId={`movie-${b.id}`} invalidate={[["/api/movie-seat-bookings"]]} pending={pendingOnline.get(b.bookingRef)} compact
                                   summary={`${show?.name ?? "Movie Room"} · Seats ${group.filter((x) => x.status !== "cancelled").map((x) => `${x.seatRow}${x.seatNumber}`).join(", ")}`} />
                               )}
+                              {live[0]?.id === b.id && paidUp && show && show.status !== "cancelled" && b.ticketCode && (
+                                <Button size="icon" variant="ghost" title="Print tickets" aria-label="Print tickets" onClick={() => printTickets(live.flatMap((x) => { const s = showById.get(x.showId); return s && s.status !== "cancelled" ? [{ b: x, show: s }] : []; }), plan?.ticketWidth ?? 80, currentUser?.environment === "test")} data-testid={`button-print-ticket-${b.id}`}><Printer className="h-4 w-4" /></Button>
+                              )}
+                              {canEdit && show?.status === "cancelled" && live.find((x) => x.showId === b.showId)?.id === b.id && (
+                                <Button size="icon" variant="ghost" title="Move to another show" aria-label="Move to another show" onClick={() => setMoving({ seats: live.filter((x) => x.showId === b.showId), from: show })} data-testid={`button-move-booking-${b.id}`}><ArrowRightLeft className="h-4 w-4" /></Button>
+                              )}
                               {canEdit && (
                                 <>
+                                  {b.status !== "cancelled" ? <ConfirmAction title="Cancel seat" text={`Seat ${b.seatRow}${b.seatNumber} of ${b.guestName} is free for someone else. Money paid stays on record until you issue a credit note.`} icon={Ban} url={`/api/movie-seat-bookings/${b.id}`} body={{ status: "cancelled" }} ok="Seat cancelled" refresh={/^\/api\/movie/} testId={`button-cancel-seat-${b.id}`} />
+                                    : show?.status === "scheduled" && <ConfirmAction title="Bring the seat back" text={`${b.guestName} gets seat ${b.seatRow}${b.seatNumber} again if it is still free.`} icon={RotateCcw} url={`/api/movie-seat-bookings/${b.id}`} body={{ status: "booked" }} ok="Seat is back" refresh={/^\/api\/movie/} testId={`button-restore-seat-${b.id}`} />}
                                   <EditBookingDialog booking={b} show={show} trigger={
                                     <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-movie-booking-${b.id}`}><Pencil className="h-4 w-4" /></Button>
                                   } />
@@ -850,6 +802,8 @@ export default function MovieRoom() {
                                 <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-show-${s.id}`}><Pencil className="h-4 w-4" /></Button>
                               } />
                             )}
+                            {s.status === "scheduled" && <ConfirmAction title="Cancel show" text={`Guests with a seat for ${s.name} get an SMS. Then move them to another show or give the money back.`} icon={Ban} url={`/api/movie-shows/${s.id}`} body={{ status: "cancelled" }} ok="Show cancelled" refresh={/^\/api\/movie/} testId={`button-cancel-show-${s.id}`} />}
+                            {s.status === "cancelled" && s.showDate >= todayISO() && <ConfirmAction title="Bring the show back" text={`Guests with a seat for ${s.name} get an SMS that it is on again.`} icon={RotateCcw} url={`/api/movie-shows/${s.id}`} body={{ status: "scheduled" }} ok="Show is on again" refresh={/^\/api\/movie/} testId={`button-restore-show-${s.id}`} />}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button size="icon" variant="ghost" title="Delete" data-testid={`button-delete-show-${s.id}`}><Trash2 className="h-4 w-4" /></Button>
@@ -876,6 +830,7 @@ export default function MovieRoom() {
           </Card>
         </TabsContent>
       </Tabs>
+      {moving && <MoveDialog {...moving} shows={shows} bookings={bookings} plan={plan} onClose={() => setMoving(null)} />}
     </div>
   );
 }

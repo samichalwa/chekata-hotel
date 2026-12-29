@@ -1,6 +1,10 @@
 // Automations: guest stay messages, housekeeping, stock reordering, planned maintenance, expiry reminders.
 // Every rule is off until switched on in the Automations screen. Anything sent or created first claims a row in
 // automation_log (unique rule + ref) or moves its own due date, so restarts and overlapping runs never repeat it.
+import { closePast } from "./booking-status";
+import { lateHandovers } from "./logbook";
+import { sendCheckinLinks } from "./online-checkin";
+import { waitingTableOrders } from "./table-orders";
 import { lateShuttles, openServiceJobs, vehicleExpiry } from "./vehicles";
 import type { Express, Request } from "express";
 import { randomBytes } from "crypto";
@@ -261,6 +265,9 @@ export async function runAutomations(log: (m: string) => void = () => {}): Promi
   await step("job cards", a.maintenanceOn && daily, () => runMaintenance(today));
   await step("vehicle service", daily, openServiceJobs);
   await step("shuttle", true, () => lateShuttles(claim));
+  await step("handovers", true, () => lateHandovers(claim));
+  await step("orders from tables", true, () => waitingTableOrders(claim));
+  await step("online check-in", hhmm >= "08:00" && hhmm < "20:00", sendCheckinLinks);
   await step("expiry alerts", a.expiryOn && daily, () => runExpiry(a, today));
   await step("loan reminders", a.loanOn && daily, () => remindLoans(a, today, claim, BASE()));
   await step("bill reminders", a.billOn && daily, () => remindBills(a, today, claim, BASE()));
@@ -276,6 +283,7 @@ export function startAutomationSchedule(log: (m: string) => void) {
     try {
       for (const env of (process.env.TEST_DATABASE_URL ? ["live", "test"] : ["live"]) as ("live" | "test")[]) {
         await runWithEnvironment(env, async () => {
+          await closePast().catch((e: any) => log(`closing past events: ${e?.message ?? e}`));
           const r = await runAutomations(log);
           const did = Object.entries(r).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(", ");
           if (did) log(`automations (${env}): ${did}`);

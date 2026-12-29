@@ -6,6 +6,7 @@ import { prepareChange } from "./changes";
 import { idOf, isDate } from "./payables";
 import { ShopError, kes, r2, wrap } from "./shop";
 import { sql, storage } from "./storage";
+import { noRate } from "./rates";
 import { ROOM_PRICE_KINDS, nightRuns, priceClash, priceStay, priceWhen, readNights, stayTotal, type Night, type RoomPrice } from "@shared/room-prices";
 
 type Row = Omit<RoomPrice, "id">;
@@ -62,7 +63,7 @@ export function registerRoomPriceRoutes(app: Express) {
   const ask = async (req: Request, op: "add" | "change" | "remove", value: Row | null, was: RoomPrice | null) => {
     const p = value ?? was!, send = await prepareChange(req, {
       type: "price_change", amount: p.rate, target: op === "add" ? null : `room_price:${was!.id}`, title: `${op === "remove" ? "Remove" : op === "add" ? "New" : "Change"} room price: ${p.name}`,
-      lines: lines(p, op === "change" ? was : null), payload: { kind: "room_price", op, id: was?.id, value, was }, page: "/accommodation/rooms", module: "accommodation",
+      lines: lines(p, op === "change" ? was : null), payload: { kind: "room_price", op, id: was?.id, value, was }, page: "/settings/rates", module: "accommodation",
     });
     return (await send()).number;
   };
@@ -78,6 +79,7 @@ export async function quoteStay(roomId: number, checkIn: string, checkOut: strin
   if (!room) throw new ShopError("Choose the room");
   const old = before && (before.roomId === roomId ? room : await storage.getRoom(before.roomId)), nights = priceStay(room, await roomPrices(), checkIn, checkOut, old && old.type === room.type ? readNights(before!.nightly) : []);
   if (!nights.length) throw new ShopError("Check-out must be after check-in.");
+  if (nights.some((x) => !(x.rate > 0))) throw noRate(room.name);
   const total = stayTotal(nights);
   return { nights, total, rate: r2(total / nights.length) };
 }

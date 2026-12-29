@@ -1,13 +1,16 @@
-import { CalendarX2 } from "lucide-react";
+import { RateNote } from "@/components/rate-note";
+import { CalendarX2, RotateCcw } from "lucide-react";
 
 import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
+import { ConfirmAction } from "@/components/confirm-action";
+import { today } from "@/components/form-parts";
 import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
 import { WaitingChanges } from "@/components/waiting-changes";
 import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
 import { usePageTab } from "@/lib/page-tab";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -40,8 +43,6 @@ import { ListSearch, nothingFound, useLongList } from "@/components/long-list";
 
 const facilityFormSchema = z.object({
   name: z.string().min(1, "Facility name is required"),
-  rateType: z.string().min(1),
-  rate: z.coerce.number().positive("Rate must be greater than 0"),
   capacity: z.coerce.number().int().nonnegative().optional().nullable(),
   active: z.coerce.number().default(1),
   notes: z.string().optional().nullable(),
@@ -55,11 +56,9 @@ const bookingFormSchema = z.object({
   eventDate: z.string().min(1, "Event date is required"),
   startTime: z.string().optional().nullable(),
   endTime: z.string().optional().nullable(),
-  rate: z.coerce.number().nonnegative(),
   amountPaid: z.coerce.number().nonnegative().default(0),
   paymentMethod: z.string().optional().nullable(),
   paymentReference: z.string().optional().nullable(),
-  status: z.string().min(1),
   notes: z.string().optional().nullable(),
 });
 
@@ -78,8 +77,8 @@ function FacilityFormDialog({ facility, trigger }: { facility?: Facility; trigge
   const form = useForm<z.input<typeof facilityFormSchema>, any, z.output<typeof facilityFormSchema>>({
     resolver: zodResolver(facilityFormSchema),
     defaultValues: facility
-      ? { name: facility.name, rateType: facility.rateType, rate: facility.rate, capacity: facility.capacity ?? undefined, active: facility.active, notes: facility.notes ?? "" }
-      : { name: "", rateType: "hourly", rate: 1000, capacity: undefined, active: 1, notes: "" },
+      ? { name: facility.name, capacity: facility.capacity ?? undefined, active: facility.active, notes: facility.notes ?? "" }
+      : { name: "", capacity: undefined, active: 1, notes: "" },
   });
 
   const mutation = useMutation({
@@ -110,29 +109,6 @@ function FacilityFormDialog({ facility, trigger }: { facility?: Facility; trigge
                 <FormMessage />
               </FormItem>
             )} />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="rateType" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Rate type<Req /></FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl><SelectTrigger data-testid="select-rate-type"><SelectValue /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      <SelectItem value="hourly">Hourly</SelectItem>
-                      <SelectItem value="daily">Daily</SelectItem>
-                      <SelectItem value="flat">Flat fee</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="rate" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Rate (KES)<Req /></FormLabel>
-                  <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-facility-rate" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-            </div>
             <FormField control={form.control} name="capacity" render={({ field }) => (
               <FormItem>
                 <FormLabel>Capacity (optional)</FormLabel>
@@ -166,27 +142,27 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
   const form = useForm<z.input<typeof bookingFormSchema>, any, z.output<typeof bookingFormSchema>>({
     resolver: zodResolver(bookingFormSchema),
     defaultValues: booking
-      ? { facilityId: booking.facilityId, clientName: booking.clientName, clientPhone: booking.clientPhone ?? "", clientEmail: booking.clientEmail ?? "", eventDate: booking.eventDate, startTime: booking.startTime ?? "", endTime: booking.endTime ?? "", rate: booking.rate, amountPaid: booking.amountPaid, paymentMethod: booking.paymentMethod ?? "", paymentReference: booking.paymentReference ?? "", status: booking.status, notes: booking.notes ?? "" }
-      : { facilityId: facilities[0]?.id ?? 0, clientName: "", clientPhone: "", clientEmail: "", eventDate: "", startTime: "", endTime: "", rate: facilities[0]?.rate ?? 0, amountPaid: 0, paymentMethod: "", paymentReference: "", status: "pending_payment", notes: "" },
+      ? { facilityId: booking.facilityId, clientName: booking.clientName, clientPhone: booking.clientPhone ?? "", clientEmail: booking.clientEmail ?? "", eventDate: booking.eventDate, startTime: booking.startTime ?? "", endTime: booking.endTime ?? "", amountPaid: booking.amountPaid, paymentMethod: booking.paymentMethod ?? "", paymentReference: booking.paymentReference ?? "", notes: booking.notes ?? "" }
+      : { facilityId: facilities[0]?.id ?? 0, clientName: "", clientPhone: "", clientEmail: "", eventDate: "", startTime: "", endTime: "", amountPaid: 0, paymentMethod: "", paymentReference: "", notes: "" },
   });
 
-  const facilityId = form.watch("facilityId");
-  const rate = form.watch("rate");
+  const facilityId = form.watch("facilityId"), firstHall = facilities[0]?.id;
+  useEffect(() => { if (open && !booking && !form.getValues("facilityId") && firstHall) form.setValue("facilityId", firstHall); }, [open, booking, firstHall, form]);
   const startTime = form.watch("startTime");
   const endTime = form.watch("endTime");
   const facility = facilities.find((f) => f.id === facilityId);
-  const total = computeTotal(facility, Number(rate) || 0, startTime, endTime);
+  const rate = booking?.facilityId === facilityId ? booking!.rate : facility?.rate ?? 0; // a booking keeps the price it was made at
+  const total = computeTotal(facility, rate, startTime, endTime);
   const clientName = form.watch("clientName");
   const clientPhone = form.watch("clientPhone");
-  const status = form.watch("status");
+  const status = booking?.status;
   const amountPaidWatch = form.watch("amountPaid");
   const paymentMethodWatch = form.watch("paymentMethod");
   const paymentReferenceWatch = form.watch("paymentReference");
 
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof bookingFormSchema>) => {
-      const f = facilities.find((x) => x.id === values.facilityId);
-      const payload = { ...values, totalAmount: computeTotal(f, values.rate, values.startTime, values.endTime), createdAt: booking?.createdAt ?? nowTs() };
+      const payload = { ...values, createdAt: booking?.createdAt ?? nowTs() };
       const res = booking
         ? await apiRequest("PATCH", `/api/facility-bookings/${booking.id}`, payload)
         : await apiRequest("POST", "/api/facility-bookings", payload);
@@ -221,11 +197,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
               <FormItem>
                 <FormLabel>Facility<Req /></FormLabel>
                 <Select
-                  onValueChange={(v) => {
-                    field.onChange(Number(v));
-                    const f = facilities.find((x) => x.id === Number(v));
-                    if (f) form.setValue("rate", f.rate);
-                  }}
+                  onValueChange={(v) => field.onChange(Number(v))}
                   value={String(field.value)}
                 >
                   <FormControl><SelectTrigger data-testid="select-booking-facility"><SelectValue /></SelectTrigger></FormControl>
@@ -288,13 +260,7 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField control={form.control} name="rate" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Rate (KES)<Req /></FormLabel>
-                  <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-booking-rate" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
+
               <FormField control={form.control} name="amountPaid" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Amount paid (KES)</FormLabel>
@@ -328,24 +294,10 @@ function FacilityBookingFormDialog({ booking, facilities, trigger }: { booking?:
               )} />
             </div>
             <div className="rounded-md bg-muted p-3 text-sm flex items-center justify-between">
-              <span className="text-muted-foreground">Estimated total</span>
-              <span className="font-semibold tabular-nums">{formatKES(total)}</span>
+              <span className="text-muted-foreground">{formatKES(rate)}{facility?.rateType === "hourly" ? " an hour" : facility?.rateType === "daily" ? " a day" : ""}</span>
+              <span className="font-semibold tabular-nums" data-testid="text-event-total">{formatKES(total)}</span>
             </div>
-            <FormField control={form.control} name="status" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status<Req /></FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger data-testid="select-facility-booking-status"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="pending_payment">Pending payment</SelectItem>
-                    <SelectItem value="confirmed">Confirmed</SelectItem>
-                    <SelectItem value="completed">Completed</SelectItem>
-                    {field.value === "cancelled" && <SelectItem value="cancelled">Cancelled</SelectItem>}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
+            <RateNote className="!mt-1" />
             <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem>
                 <FormLabel>Notes (optional)</FormLabel>
@@ -499,7 +451,8 @@ export default function Facilities() {
                                 />
                               )}
                               {(b.status === "confirmed" || b.status === "pending_payment") && may(user, "EVT004") && <CancelBookingDialog kind="facility" id={b.id} name={b.clientName} trigger={<Button size="icon" variant="ghost" title="Cancel or no-show" data-testid={`button-cancel-booking-${b.id}`}><CalendarX2 className="h-4 w-4" /></Button>} />}
-<FacilityBookingFormDialog booking={b} facilities={facilities} trigger={
+                              {b.status === "cancelled" && b.eventDate >= today() && <ConfirmAction title="Bring the booking back" text={`${b.clientName} gets the hall again if it is still free at that time.`} icon={RotateCcw} url={`/api/facility-bookings/${b.id}`} body={{ status: "confirmed", restore: true }} ok="Booking is back" refresh={/^\/api\/(facility|cancellations)/} testId={`button-restore-facility-${b.id}`} />}
+                              <FacilityBookingFormDialog booking={b} facilities={facilities} trigger={
                                 <Button size="icon" variant="ghost" title="Edit" data-testid={`button-edit-facility-booking-${b.id}`}><Pencil className="h-4 w-4" /></Button>
                               } />
                               {b.totalAmount - (b.creditedAmount ?? 0) > 0 && (
@@ -545,7 +498,7 @@ export default function Facilities() {
           <WaitingChanges type="price_change" target="facility" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
-              <h2 className="text-lg font-semibold">Facilities</h2>
+              <div><h2 className="text-lg font-semibold">Facilities</h2><RateNote /></div>
               <FacilityFormDialog trigger={<Button size="sm" data-testid="button-new-facility"><Plus className="h-4 w-4 mr-1" /> Add facility</Button>} />
             </div>
             {facilitiesLoading ? (

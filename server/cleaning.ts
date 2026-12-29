@@ -321,7 +321,7 @@ export function registerCleaningRoutes(app: Express) {
     });
     if (v.outOfUse && FULL.includes(kind)) await also("Out of use", async () => {
       await sql`UPDATE rooms SET status = 'maintenance' WHERE id = ${c.room_id}`;
-      void notifyModuleUsers("accommodation", { category: "housekeeping", title: `${c.room} is out of use`, body: `Reported by ${p.name}. Set it back in Rooms & rates when it is fixed.`, linkPath: "/accommodation/rooms" }, me(req)?.id);
+      void notifyModuleUsers("accommodation", { category: "housekeeping", title: `${c.room} is out of use`, body: `Reported by ${p.name}. Set it back in Rooms when it is fixed.`, linkPath: "/accommodation/rooms" }, me(req)?.id);
     });
     if (v.found) await also("The found item", () => sql`INSERT INTO lost_items (item, place, found_on, found_by, created_by, created_at) VALUES (${v.found}, ${c.room}, ${hotelToday()}, ${p.name}, ${who(req)}, ${now})`);
     if (passNow) await ready(req, c, p.name, null);

@@ -67,6 +67,15 @@ import CompaniesPage from "@/pages/companies";
 import CancellationRulesPage from "@/pages/cancellation-rules";
 import WastePage from "@/pages/waste";
 import VehiclesPage from "@/pages/vehicles";
+import RosterPage, { MyShiftsPage } from "@/pages/roster";
+import { HandoverPage, IncidentsPage } from "@/pages/logbook";
+import TableOrdersPage from "@/pages/table-orders";
+import OnlineCheckinPage from "@/pages/online-checkin";
+import MovieDoorPage from "@/pages/movie-door";
+import RatesPage from "@/pages/rates";
+import MovieSetupPage from "@/pages/movie-setup";
+import PublicTicketPage from "@/pages/public-ticket";
+import PublicCheckinPage from "@/pages/public-checkin";
 import EventSheetsPage from "@/pages/event-sheets";
 import QuotationsPage from "@/pages/quotations";
 import CashierShiftPage from "@/pages/cashier-shift";
@@ -179,6 +188,15 @@ function AppRouter() {
       <Route path="/companies" component={() => <Guarded component={CompaniesPage} />} />
       <Route path="/cancellation-rules" component={() => <Guarded component={CancellationRulesPage} />} />
       <Route path="/vehicles/:tab?" component={() => <Guarded component={VehiclesPage} />} />
+      <Route path="/roster" component={() => <Guarded component={RosterPage} />} />
+      <Route path="/my-shifts" component={() => <Guarded component={MyShiftsPage} />} />
+      <Route path="/handover" component={() => <Guarded component={HandoverPage} />} />
+      <Route path="/incidents" component={() => <Guarded component={IncidentsPage} />} />
+      <Route path="/table-orders" component={() => <Guarded component={TableOrdersPage} />} />
+      <Route path="/online-checkin" component={() => <Guarded component={OnlineCheckinPage} />} />
+      <Route path="/movie-tickets/:tab?" component={() => <Guarded component={MovieDoorPage} />} />
+      <Route path="/settings/rates" component={() => <Guarded component={RatesPage} />} />
+      <Route path="/movie-setup" component={() => <Guarded component={MovieSetupPage} />} />
       <Route path="/waste/:tab?" component={() => <Guarded component={WastePage} />} />
       <Route path="/event-sheets" component={() => <Guarded component={EventSheetsPage} />} />
       <Route path="/groups" component={() => <Guarded component={GroupsPage} />} />
@@ -227,6 +245,10 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   if (hash.replace(/^#\/?/, "").split("?")[0] === "book") {
     return <PublicBookPage />;
   }
+  // The movie page from the booking QR code, a guest's ticket, and check-in before arrival — no sign-in.
+  const open = hash.replace(/^#\/?/, "").split("?")[0], link = open.match(/^(ticket|checkin)\/([A-Za-z0-9-]+)$/);
+  if (open === "movies") return <PublicBookPage movies />;
+  if (link) return link[1] === "ticket" ? <PublicTicketPage token={link[2]} /> : <PublicCheckinPage token={link[2]} />;
 
   // Hotel Shop online store and order tracking — no sign-in.
   const storePath = hash.replace(/^#\/?/, "").split("?")[0];

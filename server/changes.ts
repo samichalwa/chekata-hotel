@@ -66,9 +66,11 @@ export async function prepareChange(req: Request, c: NewChange) {
 type Col = [key: string, column: string, label: string, kind?: "text" | "bands"];
 type Price = { table: string; name: string | null; what: string; page: string; module: Parameters<typeof officeAlert>[0]; cols: Col[]; key?: string };
 const PRICES: Record<string, Price> = {
-  room: { table: "rooms", name: "name", what: "Room", page: "/accommodation/rooms", module: "accommodation", cols: [["rate", "rate", "Rate per night"]] },
-  facility: { table: "facilities", name: "name", what: "Hall", page: "/facilities", module: "facilities", cols: [["rate", "rate", "Rate"], ["rateType", "rate_type", "Charged", "text"]] },
-  movie: { table: "movie_shows", name: "name", what: "Show", page: "/movie-room", module: "movie-room", cols: [["ticketPrice", "ticket_price", "Ticket price"]] },
+  room: { table: "rooms", name: "name", what: "Room", page: "/settings/rates", module: "accommodation", cols: [["rate", "rate", "Rate per night"]] },
+  facility: { table: "facilities", name: "name", what: "Hall", page: "/settings/rates", module: "facilities", cols: [["rate", "rate", "Rate"], ["rateType", "rate_type", "Charged", "text"]] },
+  movie: { table: "movie_shows", name: "name", what: "Show", page: "/settings/rates", module: "movie-room", cols: [["ticketPrice", "ticket_price", "Ticket price"]] },
+  movie_ticket: { table: "settings", name: null, what: "Standard movie ticket", page: "/settings/rates", module: "movie-room", key: "movie_ticket", cols: [["movieTicketPrice", "movie_ticket_price", "Ticket price"]] },
+  extra: { table: "rate_extras", name: "name", what: "Extra", page: "/settings/rates", module: "accommodation", cols: [["price", "price", "Price"]] },
   bucket: { table: "water_bucket_prices", name: "label", what: "Bucket", page: "/water-sales/pricing", module: "water-sales", cols: [["price", "price", "Price"]] },
   tariff: { table: "water_tariffs", name: "name", what: "Water tariff", page: "/water-sales/metered", module: "water-sales", cols: [["bands", "bands_json", "Rate per unit", "bands"], ["serviceCharge", "service_charge", "Service charge"], ["minimumCharge", "minimum_charge", "Minimum charge"]] },
   water: { table: "settings", name: null, what: "Bulk water", page: "/water-sales/pricing", module: "water-sales", key: "water", cols: [["waterRatePerLitre", "water_rate_per_litre", "Rate per litre"]] },
@@ -103,7 +105,7 @@ export async function holdPrices(req: Request, res: Response, kind: keyof typeof
 }
 /** Settings hold three service prices. Each waits on its own. */
 export async function holdSettingPrices(req: Request, res: Response, data: Record<string, any>) {
-  const sends: (() => Promise<void>)[] = []; for (const k of ["water", "electricity", "wifi"]) sends.push(await holdPrices(req, res, k, 1, data));
+  const sends: (() => Promise<void>)[] = []; for (const k of ["water", "electricity", "wifi", "movie_ticket"]) sends.push(await holdPrices(req, res, k, 1, data));
   return async () => { for (const s of sends) await s(); };
 }
 
@@ -122,6 +124,7 @@ const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> =
     await sql.begin(async (tx: any) => {
       const [cur] = await tx`SELECT * FROM ${tx(d.table)} WHERE id = ${p.id} FOR UPDATE`;
       if (!cur) throw new ShopError("That record no longer exists. Reject this change.", 409);
+      if (p.kind === "lease" && cur.status !== "active") throw new ShopError("This lease has ended. Reject this change.", 409);
       if (cols.some(([k, c, , t]) => !same(cur[c], p.from[k], t))) throw new ShopError("The price has changed since this was asked for. Reject it and ask again.", 409);
       await tx`UPDATE ${tx(d.table)} SET ${tx(Object.fromEntries(cols.map(([k, c, , t]) => [c, t === "bands" ? JSON.stringify(bandsOf(p.to[k])) : p.to[k]])))} WHERE id = ${p.id}`;
     });

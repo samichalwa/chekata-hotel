@@ -2,10 +2,13 @@ import { CalendarX2 } from "lucide-react";
 
 import { CompanyCharge, OnAccount, useCompanyLinks } from "@/components/company-charge";
 import { OutsideDatesCard } from "@/components/outside-dates";
+import { ConfirmAction } from "@/components/confirm-action";
+import { addDays, today } from "@/components/form-parts";
 import { CancelBookingDialog, CancelMark, cancelCredit, useCancellations } from "@/components/cancel-booking";
 import { GroupLink } from "@/components/group-link";
-import { RoomPricesCard, StayPrice, useRoomPrices } from "@/components/room-prices";
-import { priceStay, readNights } from "@shared/room-prices";
+import { RateNote } from "@/components/rate-note";
+import { StayPrice, useRoomPrices } from "@/components/room-prices";
+import { priceStay, readNights, stayTotal } from "@shared/room-prices";
 import { WaitingChanges } from "@/components/waiting-changes";
 import { GuestHint } from "@/components/guest-hint";
 import { Req } from "@/components/required";
@@ -16,7 +19,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Pencil, Trash2, LogIn, LogOut, BedDouble, MessageCircle, IdCard, Upload, Undo2, ShieldCheck, ConciergeBell } from "lucide-react";
+import { Plus, Pencil, Trash2, LogIn, LogOut, BedDouble, MessageCircle, IdCard, Upload, Undo2, ShieldCheck, ConciergeBell, RotateCcw } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -46,7 +49,6 @@ import { ListEnd, ListSearch, useLongList } from "@/components/long-list";
 const roomFormSchema = z.object({
   name: z.string().min(1, "Room name is required"),
   type: z.string().min(1, "Room type is required"),
-  rate: z.coerce.number().positive("Rate must be greater than 0"),
   status: z.string().min(1),
   notes: z.string().optional().nullable(),
 });
@@ -59,11 +61,9 @@ const bookingFormSchema = z.object({
   numberOfGuests: z.coerce.number().int().min(1, "At least 1 guest is required").max(2, "A booking cannot have more than 2 guests. Please create a separate booking for additional guests."),
   checkIn: z.string().min(1, "Check-in date is required"),
   checkOut: z.string().min(1, "Check-out date is required"),
-  rate: z.coerce.number().nonnegative(),
   amountPaid: z.coerce.number().nonnegative().default(0),
   paymentMethod: z.string().optional().nullable(),
   paymentReference: z.string().optional().nullable(),
-  status: z.string().min(1),
   notes: z.string().optional().nullable(),
 });
 
@@ -86,8 +86,8 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
   const form = useForm<z.input<typeof roomFormSchema>, any, z.output<typeof roomFormSchema>>({
     resolver: zodResolver(roomFormSchema),
     defaultValues: room
-      ? { name: room.name, type: room.type, rate: room.rate, status: room.status, notes: room.notes ?? "" }
-      : { name: "", type: "standard", rate: 4500, status: "available", notes: "" },
+      ? { name: room.name, type: room.type, status: room.status, notes: room.notes ?? "" }
+      : { name: "", type: "standard", status: "available", notes: "" },
   });
 
   const mutation = useMutation({
@@ -137,14 +137,9 @@ function RoomFormDialog({ room, rooms, trigger }: { room?: Room; rooms: Room[]; 
                   <FormMessage />
                 </FormItem>
               )} />
-              <FormField control={form.control} name="rate" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Rate per night (KES)<Req /></FormLabel>
-                  <FormControl><Input type="number" step="1" {...field} value={field.value as any} data-testid="input-room-rate" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
+
             </div>
+            <RateNote className="-mt-2" />
             <FormField control={form.control} name="status" render={({ field }) => (
               <FormItem>
                 <FormLabel>Status<Req /></FormLabel>
@@ -187,37 +182,35 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
       ? {
           roomId: booking.roomId, guestName: booking.guestName, guestPhone: booking.guestPhone ?? "",
           guestEmail: booking.guestEmail ?? "", numberOfGuests: booking.numberOfGuests ?? 1,
-          checkIn: booking.checkIn, checkOut: booking.checkOut, rate: booking.rate,
+          checkIn: booking.checkIn, checkOut: booking.checkOut,
           amountPaid: booking.amountPaid, paymentMethod: booking.paymentMethod ?? "", paymentReference: booking.paymentReference ?? "",
-          status: booking.status, notes: booking.notes ?? "",
+          notes: booking.notes ?? "",
         }
       : {
           roomId: rooms[0]?.id ?? 0, guestName: "", guestPhone: "", guestEmail: "", numberOfGuests: 1, checkIn: "", checkOut: "",
-          rate: rooms[0]?.rate ?? 0, amountPaid: 0, paymentMethod: "", paymentReference: "", status: "pending_payment", notes: "",
+          amountPaid: 0, paymentMethod: "", paymentReference: "", notes: "",
         };
   const form = useForm<z.input<typeof bookingFormSchema>, any, z.output<typeof bookingFormSchema>>({ resolver: zodResolver(bookingFormSchema), defaultValues: start() });
 
   const selectedRoomId = form.watch("roomId");
   const checkIn = form.watch("checkIn");
   const checkOut = form.watch("checkOut");
-  const rate = form.watch("rate");
   const nights = nightsBetween(checkIn, checkOut);
-  const total = nights * (Number(rate) || 0);
   const guestName = form.watch("guestName");
   const guestPhone = form.watch("guestPhone");
-  const status = form.watch("status");
+  const status = booking?.status;
   const amountPaidWatch = form.watch("amountPaid");
   const paymentMethodWatch = form.watch("paymentMethod");
   const paymentReferenceWatch = form.watch("paymentReference");
   const selectedRoom = rooms.find((r) => r.id === Number(selectedRoomId));
-  // The set prices, night by night, unless staff type a price. A booking made before that keeps its typed price.
-  const prices = useRoomPrices(), [typed, setTyped] = useState(!!booking && !booking.nightly);
-  const sameType = !!booking && rooms.find((r) => r.id === booking.roomId)?.type === selectedRoom?.type;
-  const byNight = selectedRoom && !typed ? priceStay(selectedRoom, prices, checkIn, checkOut, sameType ? readNights(booking!.nightly) : []) : [];
+  // The rates set on the Rates page, night by night. A booking keeps the price it was made at.
+  const prices = useRoomPrices(), sameType = !!booking && rooms.find((r) => r.id === booking.roomId)?.type === selectedRoom?.type, agreed = sameType && !booking!.nightly;
+  const byNight = selectedRoom && !agreed ? priceStay(selectedRoom, prices, checkIn, checkOut, sameType ? readNights(booking!.nightly) : []) : [];
+  const total = agreed ? Math.round(nights * booking!.rate * 100) / 100 : stayTotal(byNight);
 
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof bookingFormSchema>) => {
-      const payload = { ...values, totalAmount: nightsBetween(values.checkIn, values.checkOut) * values.rate, createdAt: booking?.createdAt ?? nowTs(), setPrices: !typed };
+      const payload = { ...values, createdAt: booking?.createdAt ?? nowTs() };
       const res = booking
         ? await apiRequest("PATCH", `/api/accommodation-bookings/${booking.id}`, payload)
         : await apiRequest("POST", "/api/accommodation-bookings", payload);
@@ -242,7 +235,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (o) { form.reset(start()); setTyped(!!booking && !booking.nightly); } setOpen(o); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (o) { form.reset(start()); } setOpen(o); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -254,11 +247,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               <FormItem>
                 <FormLabel>Room<Req /></FormLabel>
                 <Select
-                  onValueChange={(v) => {
-                    field.onChange(Number(v));
-                    const r = rooms.find((rm) => rm.id === Number(v));
-                    if (r) form.setValue("rate", r.rate);
-                  }}
+                  onValueChange={(v) => field.onChange(Number(v))}
                   value={String(field.value)}
                 >
                   <FormControl><SelectTrigger data-testid="select-booking-room"><SelectValue /></SelectTrigger></FormControl>
@@ -321,13 +310,7 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               )} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {typed && <FormField control={form.control} name="rate" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Rate per night (KES)<Req /></FormLabel>
-                  <FormControl><Input type="number" {...field} value={field.value as any} data-testid="input-booking-rate" /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />}
+
               <FormField control={form.control} name="amountPaid" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Amount paid (KES)</FormLabel>
@@ -361,26 +344,10 @@ function BookingFormDialog({ booking, rooms, trigger }: { booking?: Accommodatio
               )} />
             </div>
             <div className="space-y-2 rounded-md bg-muted p-3 text-sm">
-              {typed ? <div className="flex items-center justify-between"><span className="text-muted-foreground">{nights} night{nights === 1 ? "" : "s"}</span><span className="font-semibold tabular-nums">{formatKES(total)}</span></div>
+              {agreed && nights > 0 ? <div className="flex items-center justify-between"><span className="text-muted-foreground">{nights} night{nights === 1 ? "" : "s"} at {formatKES(booking!.rate)}</span><span className="font-semibold tabular-nums">{formatKES(total)}</span></div>
                 : byNight.length ? <StayPrice nights={byNight} /> : <p className="text-muted-foreground">Choose the dates to see the price.</p>}
-              <button type="button" className="text-xs font-medium text-primary underline underline-offset-2" onClick={() => { if (!typed && byNight[0]) form.setValue("rate", byNight[0].rate); setTyped(!typed); }} data-testid="button-typed-price">{typed ? "Use the set prices" : "Type a different price"}</button>
+              <RateNote />
             </div>
-            <FormField control={form.control} name="status" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Status<Req /></FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl><SelectTrigger data-testid="select-booking-status"><SelectValue /></SelectTrigger></FormControl>
-                  <SelectContent>
-                    <SelectItem value="pending_payment">Pending payment</SelectItem>
-                    <SelectItem value="confirmed">Confirmed</SelectItem>
-                    <SelectItem value="checked_in">Checked in</SelectItem>
-                    <SelectItem value="checked_out">Checked out</SelectItem>
-                    {field.value === "cancelled" && <SelectItem value="cancelled">Cancelled</SelectItem>}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )} />
             <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem>
                 <FormLabel>Notes (optional)</FormLabel>
@@ -604,14 +571,8 @@ export default function Accommodation() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/accommodation-bookings"] }); toast({ title: "Booking removed" }); },
   });
   const setBookingStatus = useMutation({
-    mutationFn: async ({ id, status, roomId }: { id: number; status: string; roomId: number }) => {
-      const saved = await (await apiRequest("PATCH", `/api/accommodation-bookings/${id}`, { status })).json();
-      if (status === "checked_in") {
-        await apiRequest("PATCH", `/api/rooms/${roomId}`, { status: "occupied" });
-      } else if (status === "checked_out" && !saved?._roomStatus) {
-        // With housekeeping on, the server has already marked the room To clean.
-        await apiRequest("PATCH", `/api/rooms/${roomId}`, { status: "available" });
-      }
+    mutationFn: async ({ id, status }: { id: number; status: string; roomId: number }) => {
+      await apiRequest("PATCH", `/api/accommodation-bookings/${id}`, { status });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/accommodation-bookings"] });
@@ -689,6 +650,9 @@ export default function Accommodation() {
       <LogOut className="h-4 w-4" />
     </Button>
   )}
+  {b.status === "checked_in" && b.checkIn >= addDays(today(), -1) && <ConfirmAction title="Undo check-in" text={`${b.guestName} goes back to confirmed and the room is free again.`} icon={RotateCcw} url={`/api/accommodation-bookings/${b.id}`} body={{ status: "confirmed" }} ok="Check-in undone" refresh={/^\/api\/(accommodation|rooms|housekeeping)/} testId={`button-undo-checkin-${b.id}`} />}
+  {b.status === "checked_out" && b.checkOut >= addDays(today(), -1) && may(currentUser, "ACC004") && <ConfirmAction title="Undo check-out" text={`${b.guestName} is checked in again.`} icon={RotateCcw} url={`/api/accommodation-bookings/${b.id}`} body={{ status: "checked_in" }} ok="Check-out undone" refresh={/^\/api\/(accommodation|rooms|housekeeping)/} testId={`button-undo-checkout-${b.id}`} />}
+  {b.status === "cancelled" && b.checkOut > today() && <ConfirmAction title="Bring the booking back" text={`${b.guestName} gets the room again if it is still free on those days.`} icon={RotateCcw} url={`/api/accommodation-bookings/${b.id}`} body={{ status: "confirmed", restore: true }} ok="Booking is back" refresh={/^\/api\/(accommodation|rooms|cancellations)/} testId={`button-restore-booking-${b.id}`} />}
   <IdentityDocumentsDialog booking={b} trigger={
     <Button size="icon" variant="ghost" title="Guest ID documents" data-testid={`button-manage-ids-${b.id}`}><IdCard className="h-4 w-4" /></Button>
   } />
@@ -839,7 +803,7 @@ export default function Accommodation() {
           <WaitingChanges type="price_change" target="room" className="mb-4" />
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-card-border">
-              <h2 className="text-lg font-semibold">Rooms</h2>
+              <div><h2 className="text-lg font-semibold">Rooms</h2><RateNote /></div>
               <RoomFormDialog rooms={rooms} trigger={
                 <Button size="sm" data-testid="button-new-room"><Plus className="h-4 w-4 mr-1" /> Add room</Button>
               } />
@@ -895,7 +859,6 @@ export default function Accommodation() {
               </div>
             )}
           </Card>
-          <div className="mt-4"><RoomPricesCard rooms={rooms} /></div>
         </TabsContent>
       </Tabs>
     </div>

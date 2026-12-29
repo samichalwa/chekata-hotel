@@ -10,7 +10,7 @@ export type Payer = keyof typeof PAYERS;
 type Priced = { amount: number; label: string; detail: string };
 export type RoomLine = { kind: "room"; roomId: number; checkIn: string; checkOut: string; guests: number; guestName: string | null; rate: number | null; nights: Night[] | null } & Priced;
 export type HallLine = { kind: "hall"; facilityId: number; date: string; startTime: string | null; endTime: string | null; rate: number } & Priced;
-export type ExtraLine = { kind: "extra"; extra: ExtraKind; description: string; date: string; quantity: number; price: number } & Priced;
+export type ExtraLine = { kind: "extra"; extra: ExtraKind; /** Its line on the Rates page. */ extraId?: number; description: string; date: string; quantity: number; price: number } & Priced;
 export type BookingLine = RoomLine | HallLine | ExtraLine;
 
 const mins = (t?: string | null) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };

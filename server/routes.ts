@@ -1,4 +1,7 @@
 import { may } from "./access-store";
+import { noRate, rateForNewRoom, registerRateRoutes } from "./rates";
+import { hallTotal } from "@shared/booking-lines";
+import { eventStatus, paidStatus, showOver } from "./booking-status";
 import { registerAccessRoles, checkUserRoles, logChange, saveUserRoles } from "./access-roles";
 import { lockedTarget, registerBudgetPlanRoutes } from "./budget-plans";
 import { parseReceiptPosting } from "@shared/receipt-posting";
@@ -39,6 +42,11 @@ import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
 import { registerWasteRoutes } from "./waste";
 import { registerVehicleRoutes } from "./vehicles";
+import { registerRosterRoutes } from "./roster";
+import { registerMovieRoutes, registerPublicMovieRoutes, seatSale, showChanged, ticketLink } from "./movies";
+import { registerLogbookRoutes } from "./logbook";
+import { registerPublicTableOrderRoutes, registerTableOrderRoutes } from "./table-orders";
+import { registerOnlineCheckinRoutes, registerPublicCheckinRoutes } from "./online-checkin";
 import { registerBookingSiteRoutes, registerSiteCalendar } from "./booking-sites";
 import { companyOf, companyRefusal, registerCompanyLink, registerCompanyRoutes } from "./companies";
 import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
@@ -83,7 +91,7 @@ import { registerAccess } from "./access-compare";
 import {
   insertRoomSchema, insertAccommodationBookingSchema,
   insertFacilitySchema, insertFacilityBookingSchema,
-  insertMovieShowSchema, insertMovieSeatBookingSchema, MOVIE_SEAT_ROWS, MOVIE_SEAT_NUMBERS,
+  insertMovieShowSchema, insertMovieSeatBookingSchema,
   insertMenuItemSchema, insertOrderSchema, insertOrderItemSchema,
   insertStaffSchema, insertExpenseSchema, insertSettingsSchema,
   insertUserSchema, insertTaxSchema, MODULE_KEYS, type ModuleKey,
@@ -442,6 +450,9 @@ export async function registerRoutes(
   registerShpmsPublicRoutes(app);
   registerWifiRadiusRoutes(app);
   registerShopPublicRoutes(app);
+  registerPublicTableOrderRoutes(app);
+  registerPublicCheckinRoutes(app);
+  registerPublicMovieRoutes(app);
   registerReviewAlertRoute(app);
 
   // ---------- Everything below requires a signed-in, active user ----------
@@ -639,7 +650,7 @@ export async function registerRoutes(
   });
   app.post("/api/rooms", requireModule("accommodation"), async (req, res) => {
     try {
-      const data = insertRoomSchema.parse(req.body);
+      const data = insertRoomSchema.parse({ ...req.body, rate: await rateForNewRoom(String(req.body?.type ?? "")) });
       res.status(201).json(await storage.createRoom(data));
     } catch (err) { handleZodError(res, err); }
   });
@@ -685,9 +696,9 @@ export async function registerRoutes(
   });
   app.post("/api/accommodation-bookings", requireModule("accommodation"), async (req, res) => {
     try {
-      const data: z.infer<typeof bookingInput> & { nightly?: string | null } = bookingInput.parse(req.body);
-      // The set prices, night by night, worked out here and not taken from the screen. Otherwise staff typed a price for every night.
-      if (req.body?.setPrices === true) { const q = await quoteStay(data.roomId, data.checkIn, data.checkOut); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
+      const data: z.infer<typeof bookingInput> & { nightly?: string | null } = bookingInput.parse({ ...req.body, rate: 0, totalAmount: 0 });
+      // The rates of the Rates page, night by night, worked out here and never taken from the screen.
+      { const q = await quoteStay(data.roomId, data.checkIn, data.checkOut); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
       if ((data.numberOfGuests ?? 1) > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
@@ -736,22 +747,29 @@ export async function registerRoutes(
       if (!before) return res.status(404).json({ error: "Booking not found" });
       if (before.groupId && req.body?.amountPaid !== undefined && Math.abs(Number(req.body.amountPaid) - before.amountPaid) > 0.004) return res.status(409).json({ error: groupRefusal(before) });
       const data: Partial<z.infer<typeof bookingInput>> & { nightly?: string | null } = bookingInput.partial().parse(req.body);
-      if (req.body?.setPrices === true) { const q = await quoteStay(data.roomId ?? before.roomId, data.checkIn ?? before.checkIn, data.checkOut ?? before.checkOut, before); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
-      else if (data.totalAmount !== undefined) data.nightly = null; // staff typed the price
+      // A booking keeps its price. Other dates or another room are priced again from the Rates page; nothing typed is used.
+      delete data.rate; delete data.totalAmount;
+      const stay = { roomId: data.roomId ?? before.roomId, checkIn: data.checkIn ?? before.checkIn, checkOut: data.checkOut ?? before.checkOut };
+      if (stay.roomId !== before.roomId || stay.checkIn !== before.checkIn || stay.checkOut !== before.checkOut) {
+        const [was, now] = [await storage.getRoom(before.roomId), await storage.getRoom(stay.roomId)], nights = Math.round((Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86400e3);
+        if (!before.nightly && was?.type === now?.type) { if (!(nights > 0)) throw new Error("Check-out must be after check-in."); data.totalAmount = nights * before.rate; } // made at one agreed price
+        else { const q = await quoteStay(stay.roomId, stay.checkIn, stay.checkOut, before); Object.assign(data, { rate: q.rate, totalAmount: q.total, nightly: JSON.stringify(q.nights) }); }
+      }
       if (data.numberOfGuests !== undefined && data.numberOfGuests > 2) {
         return res.status(400).json({ error: "A booking cannot have more than 2 guests. Please create a separate booking for additional guests." });
       }
-      // The edit form sends the room charge only (nights × rate); bar/restaurant orders posted to
-      // the room stay on the bill.
+      // Bar and restaurant orders posted to the room stay on the bill.
       if (data.totalAmount !== undefined && (before.posCharges ?? 0) > 0) {
         data.totalAmount = Math.round((data.totalAmount + (before.posCharges ?? 0)) * 100) / 100;
       }
       // Confirming or checking in needs a payment (this same save counts), or a recorded
       // confirm-without-payment. Nobody can skip that by setting the status directly.
       if ((data.status === "confirmed" || data.status === "checked_in") && data.status !== before.status) {
-        const no = (await companyOf("room", before)) ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status);
+        const no = (await companyOf("room", before)) || req.body?.restore === true ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status);
         if (no) return res.status(409).json({ error: no });
       }
+      // Before arrival the status is worked out from the money, whatever the screen sent.
+      if (["pending_payment", "confirmed"].includes(data.status ?? before.status)) data.status = paidStatus((data.amountPaid ?? before.amountPaid ?? 0) > 0 || !!before.overriddenBy || !!(await companyOf("room", before)));
       // Check in always needs a saved guest ID, whoever is signed in. The only way round it is
       // /checkin-override, which waits for approval and records who asked, who approved and why. Undoing a check-out keeps that record.
       if (data.status === "checked_in" && before.status !== "checked_in" && !before.idOverriddenBy && (await storage.listGuestIdentityDocuments(id)).length === 0) {
@@ -777,6 +795,11 @@ export async function registerRoutes(
       });
       if (!updated) return res.status(404).json({ error: "Booking not found" });
       const roomStatus = data.status === "checked_out" && before.status !== "checked_out" ? await afterCheckOut(updated) : null;
+      // The room follows the guest: occupied from check-in, free again after check-out unless housekeeping has it to clean.
+      if (updated.status === "checked_in" && before.status !== "checked_in") await sql`UPDATE rooms SET status = 'occupied' WHERE id = ${updated.roomId}`;
+      if (updated.status === "checked_out" && before.status === "checked_in" && !roomStatus) await sql`UPDATE rooms SET status = 'available' WHERE id = ${updated.roomId} AND status = 'occupied'`;
+      // Undoing a check-in frees the room.
+      if (before.status === "checked_in" && updated.status === "confirmed") await sql`UPDATE rooms SET status = 'available' WHERE id = ${updated.roomId} AND status = 'occupied'`;
       // An online booking cancelled here releases its pending M-Pesa submission too.
       if (data.status === "cancelled" && before.status !== "cancelled" && before.bookingRef) {
         const who = (req as any).user?.fullName ?? "staff";
@@ -786,11 +809,6 @@ export async function registerRoutes(
       else if (before.status === "cancelled" && updated.status !== "cancelled") await undoCancel("accommodation", id);
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
-      // Auto-promote pending_payment → confirmed as soon as any payment lands,
-      // unless this same request already set a different explicit status.
-      if (before.status === "pending_payment" && paymentDelta > 0 && data.status === undefined) {
-        updated = await storage.updateAccommodationBooking(id, { status: "confirmed" }) ?? updated;
-      }
       if (paymentDelta > 0) {
         const room = await storage.getRoom(updated.roomId);
         const doc = await issueDocument(storage, {
@@ -859,7 +877,7 @@ export async function registerRoutes(
   });
   app.post("/api/facilities", requireModule("facilities"), async (req, res) => {
     try {
-      const data = insertFacilitySchema.parse(req.body);
+      const data = insertFacilitySchema.parse({ ...req.body, rate: 0, rateType: "hourly" }); // its rate is set on the Rates page
       res.status(201).json(await storage.createFacility(data));
     } catch (err) { handleZodError(res, err); }
   });
@@ -886,9 +904,11 @@ export async function registerRoutes(
   });
   app.post("/api/facility-bookings", requireModule("facilities"), async (req, res) => {
     try {
-      const data = eventInput.parse(req.body);
-      // Payment-gated confirmation: same rule as accommodation bookings.
-      data.status = (data.amountPaid ?? 0) > 0 ? "confirmed" : "pending_payment";
+      const data = eventInput.parse({ ...req.body, rate: 0, totalAmount: 0 }), hall = await storage.getFacility(data.facilityId);
+      if (!hall) return res.status(400).json({ error: "Choose the hall." });
+      if (!(hall.rate > 0)) throw noRate(hall.name);
+      data.rate = hall.rate; data.totalAmount = hallTotal(hall, hall.rate, data.startTime, data.endTime);
+      data.status = eventStatus((data.amountPaid ?? 0) > 0, data.eventDate);
       const booking = await oneAtATime(async () => {
         const clash = await facilityClash(data);
         if (clash) throw new Error(clash);
@@ -924,11 +944,21 @@ export async function registerRoutes(
       if (!before) return res.status(404).json({ error: "Booking not found" });
       if (before.groupId && req.body?.amountPaid !== undefined && Math.abs(Number(req.body.amountPaid) - before.amountPaid) > 0.004) return res.status(409).json({ error: groupRefusal(before) });
       const data = eventInput.partial().parse(req.body);
+      // The event keeps its rate. Another hall takes that hall's rate; other times change the hours charged.
+      delete data.rate; delete data.totalAmount;
+      const at = { facilityId: data.facilityId ?? before.facilityId, startTime: data.startTime === undefined ? before.startTime : data.startTime, endTime: data.endTime === undefined ? before.endTime : data.endTime };
+      if (at.facilityId !== before.facilityId || (at.startTime || null) !== (before.startTime || null) || (at.endTime || null) !== (before.endTime || null)) {
+        const hall = await storage.getFacility(at.facilityId); if (!hall) return res.status(400).json({ error: "Choose the hall." });
+        const rate = at.facilityId === before.facilityId ? before.rate : hall.rate; if (!(rate > 0)) throw noRate(hall.name);
+        Object.assign(data, { rate, totalAmount: hallTotal(hall, rate, at.startTime, at.endTime) });
+      }
       // Same rule as rooms: confirming or completing needs a payment or a recorded reason.
       if ((data.status === "confirmed" || data.status === "completed") && data.status !== before.status) {
-        const no = (await companyOf("hall", before)) ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status, "EVT006");
+        const no = (await companyOf("hall", before)) || req.body?.restore === true ? null : unpaidRefusal((req as any).user, { ...before, amountPaid: data.amountPaid ?? before.amountPaid }, data.status, "EVT006");
         if (no) return res.status(409).json({ error: no });
       }
+      // Money confirms an event and its date completes it, whatever the screen sent.
+      if ((data.status ?? before.status) !== "cancelled") data.status = eventStatus((data.amountPaid ?? before.amountPaid ?? 0) > 0 || !!before.overriddenBy || !!(await companyOf("hall", before)), data.eventDate ?? before.eventDate);
       const next = { facilityId: data.facilityId ?? before.facilityId, eventDate: data.eventDate ?? before.eventDate,
         startTime: data.startTime === undefined ? before.startTime : data.startTime, endTime: data.endTime === undefined ? before.endTime : data.endTime };
       const moved = next.facilityId !== before.facilityId || next.eventDate !== before.eventDate || (next.startTime || null) !== (before.startTime || null) || (next.endTime || null) !== (before.endTime || null) || before.status === "cancelled";
@@ -943,9 +973,6 @@ export async function registerRoutes(
       else if (before.status === "cancelled" && updated.status !== "cancelled") await undoCancel("facility", id);
       let docResult: any = null;
       const paymentDelta = (updated.amountPaid ?? 0) - (before.amountPaid ?? 0);
-      if (before.status === "pending_payment" && paymentDelta > 0 && data.status === undefined) {
-        updated = await storage.updateFacilityBooking(id, { status: "confirmed" }) ?? updated;
-      }
       if (paymentDelta > 0) {
         const facility = await storage.getFacility(updated.facilityId);
         const doc = await issueDocument(storage, {
@@ -1006,7 +1033,9 @@ export async function registerRoutes(
   });
   app.post("/api/movie-shows", requireModule("movie-room"), async (req, res) => {
     try {
-      const data = insertMovieShowSchema.parse({ ...req.body, createdAt: Date.now() });
+      const data = insertMovieShowSchema.parse({ ...req.body, status: "scheduled", ticketPrice: (await storage.getSettings()).movieTicketPrice, createdAt: Date.now() });
+      if (!(data.ticketPrice > 0)) throw noRate("movie tickets");
+      if (showOver({ ...data, endTime: data.endTime ?? null })) data.status = "completed";
       res.status(201).json(await storage.createMovieShow(data));
     } catch (err) { handleZodError(res, err); }
   });
@@ -1020,11 +1049,13 @@ export async function registerRoutes(
         return res.status(403).json({ error: "Only an administrator can edit a completed show." });
       }
       const data = insertMovieShowSchema.partial().parse(req.body);
+      // A show is completed once its time has passed; only cancelling and bringing back are chosen.
+      if ((data.status ?? before.status) !== "cancelled") data.status = showOver({ ...before, ...data }) ? "completed" : "scheduled";
       const send = await holdPrices(req, res, "movie", id, data);
       const updated = Object.keys(data).length ? await storage.updateMovieShow(id, data) : before;
       if (!updated) return res.status(404).json({ error: "Show not found" });
       await send();
-      res.json(updated);
+      res.json({ ...updated, told: await showChanged(before, updated) });
     } catch (err) { handleZodError(res, err); }
   });
   app.delete("/api/movie-shows/:id", requireModule("movie-room"), async (req, res) => {
@@ -1051,7 +1082,7 @@ export async function registerRoutes(
       const body = req.body as {
         guestName?: string; guestPhone?: string; guestEmail?: string;
         amountPaid?: number; notes?: string; paymentMethod?: string; paymentReference?: string;
-        legs?: { showId: number; seats: { row: string; number: number }[] }[];
+        legs?: { showId: number; seats: { row: string; number: number; kind?: string | null }[] }[];
       };
       const guestName = (body.guestName ?? "").trim();
       if (!guestName) return res.status(400).json({ error: "Guest name is required." });
@@ -1060,7 +1091,8 @@ export async function registerRoutes(
       if (legs.length > 2) return res.status(400).json({ error: "You can book at most two shows in one transaction." });
 
       // Validate legs, shows, and seat coordinates up front.
-      const shows: Record<number, Awaited<ReturnType<typeof storage.getMovieShow>>> = {};
+      const shows: Record<number, Awaited<ReturnType<typeof storage.getMovieShow>>> = {}, sales: Record<number, Awaited<ReturnType<typeof seatSale>>> = {};
+      if (new Set(legs.map((l) => l.showId)).size !== legs.length) return res.status(400).json({ error: "Choose two different shows." });
       for (const leg of legs) {
         const show = await storage.getMovieShow(leg.showId);
         if (!show) return res.status(400).json({ error: `Show #${leg.showId} was not found.` });
@@ -1069,14 +1101,7 @@ export async function registerRoutes(
         if (!Array.isArray(leg.seats) || leg.seats.length === 0) {
           return res.status(400).json({ error: `Select at least one seat for "${show.name}".` });
         }
-        for (const seat of leg.seats) {
-          if (!(MOVIE_SEAT_ROWS as readonly string[]).includes(seat.row)) {
-            return res.status(400).json({ error: `Invalid seat row "${seat.row}".` });
-          }
-          if (!(MOVIE_SEAT_NUMBERS as readonly number[]).includes(seat.number)) {
-            return res.status(400).json({ error: `Invalid seat number "${seat.number}".` });
-          }
-        }
+        sales[leg.showId] = await seatSale(show, leg.seats);
       }
 
       // Check for seat conflicts against existing active bookings.
@@ -1099,12 +1124,12 @@ export async function registerRoutes(
       const lineItems: { label: string; detail?: string; amount: number }[] = [];
       const smsLegLines: string[] = [];
 
-      for (const leg of legs) {
+      try { for (const leg of legs) {
         const show = shows[leg.showId]!;
         const seatCodes = leg.seats.map((s) => `${s.row}${s.number}`).sort();
         smsLegLines.push(`${show.name} \u2014 ${show.showDate} ${show.startTime}${show.endTime ? `-${show.endTime}` : ""} \u2014 Seat(s): ${seatCodes.join(", ")}`);
-        for (const seat of leg.seats) {
-          const pay = Math.min(remainingPaid, show.ticketPrice);
+        for (const seat of sales[leg.showId]) {
+          const pay = Math.min(remainingPaid, seat.price);
           remainingPaid -= pay;
           const row = await storage.createMovieSeatBooking({
             showId: leg.showId,
@@ -1113,7 +1138,7 @@ export async function registerRoutes(
             guestName,
             guestPhone: body.guestPhone || null,
             guestEmail: body.guestEmail || null,
-            ticketPrice: show.ticketPrice,
+            ticketPrice: seat.price, ticketType: seat.kind,
             amountPaid: pay,
             paymentMethod: body.paymentMethod || null,
             paymentReference: body.paymentReference || null,
@@ -1124,12 +1149,12 @@ export async function registerRoutes(
           });
           created.push(row);
           lineItems.push({
-            label: `${show.name} \u2014 Seat ${seat.row}${seat.number}`,
+            label: `${show.name} \u2014 Seat ${seat.row}${seat.number}${seat.kind ? ` (${seat.kind})` : ""}`,
             detail: `${show.showDate} ${show.startTime}${show.endTime ? `-${show.endTime}` : ""}`,
-            amount: show.ticketPrice,
+            amount: seat.price,
           });
         }
-      }
+      } } catch (err) { for (const c of created) await storage.deleteMovieSeatBooking(c.id).catch(() => {}); throw err; } // a seat went to someone else: none of them is kept
 
       const totalAmount = created.reduce((sum, r) => sum + r.ticketPrice, 0);
       const amountPaid = created.reduce((sum, r) => sum + r.amountPaid, 0);
@@ -1153,12 +1178,12 @@ export async function registerRoutes(
         const paymentDetailLine = (body.paymentMethod || body.paymentReference)
           ? `\nPayment: ${[body.paymentMethod, body.paymentReference].filter(Boolean).join(" / ")}`
           : "";
-        const message = `Hi ${firstName(guestName)}, your Movie Room booking at The Chekata is confirmed:\n${smsLegLines.join("\n")}\nTotal paid: KES ${amountPaid.toLocaleString()}.${paymentDetailLine}\nEnjoy the show!`;
+        const message = `Hi ${firstName(guestName)}, your Movie Room booking at The Chekata is confirmed:\n${smsLegLines.join("\n")}\nTotal paid: KES ${amountPaid.toLocaleString()}.${paymentDetailLine}${amountPaid + 0.5 >= totalAmount ? `\nTicket: ${await ticketLink(bookingRef)}` : ""}\nEnjoy the show!`;
         const sms = await sendSms({ source: "Movie booking", settings: await storage.getSettings(), to: body.guestPhone, message });
         smsResult = sms.ok ? { status: "sent" } : { status: "skipped", errorMessage: sms.error };
       }
 
-      res.status(201).json({ bookingRef, bookings: created, _document: { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken }, _sms: smsResult });
+      res.status(201).json({ bookingRef, bookings: created, ticketUrl: await ticketLink(bookingRef), _document: { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken }, _sms: smsResult });
     } catch (err) { handleZodError(res, err); }
   });
 
@@ -1359,7 +1384,7 @@ export async function registerRoutes(
       if (c.excess) await holdDeposit({ guestName: primary.guestName, phone: primary.guestPhone, email: primary.guestEmail, source: "overpaid", sourceRef: b.bookingRef, about: "movie room booking", amount: c.excess, method, reference, by: actingName(req) });
       if (primary.guestPhone) {
         const bal = total - paid;
-        const msg = `Hi ${firstName(primary.guestName)}, payment received for your Movie Room booking at The Chekata: KES ${amount.toLocaleString("en-KE")}${reference ? ` (${reference})` : ""}. ${bal > 0.5 ? `Balance: KES ${Math.round(bal).toLocaleString("en-KE")}.` : "Paid in full."} Thank you!`;
+        const msg = `Hi ${firstName(primary.guestName)}, payment received for your Movie Room booking at The Chekata: KES ${amount.toLocaleString("en-KE")}${reference ? ` (${reference})` : ""}. ${bal > 0.5 ? `Balance: KES ${Math.round(bal).toLocaleString("en-KE")}.` : `Paid in full. Ticket: ${await ticketLink(b.bookingRef)}`} Thank you!`;
         void sendSms({ source: "Movie payment", settings: await storage.getSettings(), to: primary.guestPhone, message: msg }).catch(() => {});
       }
       res.json({ ok: true, amount, balance: total - paid, _document: { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken } });
@@ -2918,15 +2943,19 @@ export async function registerRoutes(
   app.post("/api/tenancy-leases", requireModule("tenants"), async (req, res) => {
     try {
       const data = insertTenancyLeaseSchema.omit({ createdAt: true }).parse(req.body);
-      res.status(201).json(await storage.createTenancyLease(data));
+      res.status(201).json(await storage.createTenancyLease({ ...data, status: "active" }));
     } catch (err) { handleZodError(res, err); }
   });
   app.patch("/api/tenancy-leases/:id", requireModule("tenants"), async (req, res) => {
     try {
       const data = insertTenancyLeaseSchema.omit({ createdAt: true }).partial().parse(req.body);
       const lease = await storage.getTenancyLease(Number(req.params.id));
-      if (lease && (data.status ?? lease.status) === "active" && (lease.status !== "active" || (data.shopId ?? lease.shopId) !== lease.shopId)) {
-        const other = (await storage.listTenancyLeases()).find((l) => l.id !== lease.id && l.shopId === (data.shopId ?? lease.shopId) && l.status === "active");
+      if (!lease) return res.status(404).json({ error: "Lease not found" });
+      // An ended lease is a closed record. A tenant who comes back gets a new lease.
+      if (lease.status !== "active") return res.status(409).json({ error: "This lease has ended and can't be changed. Add a new lease if the tenant is back." });
+      delete data.status; // a lease ends with End lease only
+      if (data.shopId !== undefined && data.shopId !== lease.shopId) {
+        const other = (await storage.listTenancyLeases()).find((l) => l.id !== lease.id && l.shopId === data.shopId && l.status === "active");
         if (other) return res.status(409).json({ error: "This shop already has an active lease. End it first." });
       }
       const send = await holdPrices(req, res, "lease", Number(req.params.id), data);
@@ -2938,6 +2967,7 @@ export async function registerRoutes(
   });
   app.post("/api/tenancy-leases/:id/end", requireModule("tenants"), async (req, res) => {
     try {
+      if ((await storage.getTenancyLease(Number(req.params.id)))?.status === "ended") return res.status(409).json({ error: "This lease has already ended." });
       const updated = await storage.endTenancyLease(Number(req.params.id));
       if (!updated) return res.status(404).json({ error: "Lease not found" });
       res.json(updated);
@@ -3765,6 +3795,7 @@ export async function registerRoutes(
   registerCleaningRoutes(app);
   registerCashShiftRoutes(app);
   registerRoomPriceRoutes(app);
+  registerRateRoutes(app);
   registerBookingLineRoutes(app);
   registerGroupRoutes(app, { checkRecordPayment });
   registerQuotationRoutes(app);
@@ -3772,6 +3803,11 @@ export async function registerRoutes(
   registerCancellationRoutes(app);
   registerWasteRoutes(app);
   registerVehicleRoutes(app);
+  registerRosterRoutes(app);
+  registerMovieRoutes(app);
+  registerLogbookRoutes(app);
+  registerTableOrderRoutes(app);
+  registerOnlineCheckinRoutes(app);
   registerBookingSiteRoutes(app);
   registerCompanyRoutes(app, { checkRecordPayment });
   registerGuestRoutes(app);

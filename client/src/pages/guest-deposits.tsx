@@ -43,7 +43,7 @@ export function GuestDeposits() {
                 <TableRow key={d.id} data-testid={`row-deposit-${d.id}`}>
                   <TableCell className="whitespace-nowrap font-medium">{d.number}<div className="text-xs font-normal text-muted-foreground">{day(d.createdAt)}</div></TableCell>
                   <TableCell>{d.guestName}<div className="text-xs text-muted-foreground">{d.phone ?? "No phone"}</div></TableCell>
-                  <TableCell className="min-w-48">{d.source === "table" ? "Table reservation" : d.source === "credit" ? "Credit note kept" : "Paid above the amount due"}<div className="text-xs text-muted-foreground">{d.about}{d.reference ? ` · ${d.reference}` : ""}</div>
+                  <TableCell className="min-w-48">{d.source === "table" ? "Table reservation" : d.source === "movie" ? "Movie snacks" : d.source === "credit" ? "Credit note kept" : "Paid above the amount due"}<div className="text-xs text-muted-foreground">{d.about}{d.reference ? ` · ${d.reference}` : ""}</div>
                     {d.moves.map((m) => <div key={m.id} className="text-xs text-muted-foreground">{m.kind === "use" ? `${formatKES(m.amount)} used on ${m.target}` : `${formatKES(m.amount)} refunded from ${m.target}: ${m.reason}`} · {day(m.at)}</div>)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatKES(d.amount)}</TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{formatKES(d.held)}</TableCell>

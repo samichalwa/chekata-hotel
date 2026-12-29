@@ -102,7 +102,7 @@ export async function sweepFnbStock() {
 let queue: Promise<unknown> = Promise.resolve();
 /** Mounted on /api: after a bar/restaurant save succeeds, bring stock in line with what was sold. */
 export function fnbStockAfterSave(req: Request, res: Response, next: NextFunction) {
-  if (req.method !== "GET" && /^\/(pos|orders|online-payments|order-items)(\/|$)/.test(req.path)) {
+  if (req.method !== "GET" && /^\/(pos|orders|table-orders|movie-tickets|online-payments|order-items)(\/|$)/.test(req.path)) {
     const env = getCurrentEnvironment();
     res.once("finish", () => { if (res.statusCode < 400) queue = queue.then(() => runWithEnvironment(env, sweepFnbStock)).catch((e) => console.error("[fnb-stock]", e)); });
   }

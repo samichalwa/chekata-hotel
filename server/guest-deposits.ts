@@ -20,7 +20,7 @@ const phone9 = (v: unknown) => { const d = String(v ?? "").replace(/\D/g, ""); r
 export const depositNo = (id: number) => `DEP-${String(id).padStart(5, "0")}`;
 
 export interface HoldInput {
-  guestName: string; phone?: string | null; email?: string | null; source: "table" | "overpaid"; sourceRef?: string | null;
+  guestName: string; phone?: string | null; email?: string | null; source: "table" | "overpaid" | "movie"; sourceRef?: string | null;
   about: string; amount: number; method: string; reference?: string | null; by: string;
 }
 /** Records money held for a guest and gives a receipt for it. */
@@ -31,7 +31,7 @@ export async function holdDeposit(d: HoldInput) {
     VALUES (${d.guestName || "Guest"}, ${d.phone || null}, ${d.email || null}, ${d.source}, ${d.sourceRef || null}, ${d.about}, ${amount}, ${d.method}, ${d.reference || null}, ${d.by}, ${Date.now()}) RETURNING *` as any[];
   const doc = await issueDocument(storage, {
     docType: "receipt", category: "guest_deposit", sourceId: row.id, customDocNumber: depositNo(row.id), recipientName: row.guest_name, recipientEmail: row.email, issueDate: issueDate(),
-    lineItems: [{ label: d.source === "table" ? "Table reservation deposit" : "Paid above the amount due, kept as a deposit", detail: d.about, amount }],
+    lineItems: [{ label: d.source === "table" ? "Table reservation deposit" : d.source === "movie" ? "Movie snacks, paid with the seats" : "Paid above the amount due, kept as a deposit", detail: d.about, amount }],
     totalAmount: amount, amountPaid: amount, balance: 0, paymentAmount: amount, paymentMethod: d.method, paymentReference: d.reference ?? null,
     notes: "This deposit is taken off your next bar or restaurant bill, or refunded.",
   });

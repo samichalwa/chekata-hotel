@@ -17,10 +17,10 @@ export interface Info {
   roomCancelRule: string | null; roomPayPercent: number; roomMaxNights: number; roomAdvanceDays: number; roomCheckInTime: string; roomCheckOutTime: string; roomMaxGuests: number;
   mpesa: { type: "till" | "paybill" | "phone"; number: string | null; accountNumber: string | null; businessName: string };
   tableDeposit: number; tableMaxParty: number; tableOpenTime: string; tableCloseTime: string;
-  movieMaxSeats: number; note: string | null; seatRows: string[]; seatNumbers: number[]; today: string;
+  movieMaxSeats: number; note: string | null; today: string;
 }
-export interface PublicShow { id: number; name: string; showDate: string; startTime: string; endTime: string | null; ticketPrice: number; notes: string | null; takenSeats: string[]; totalSeats: number }
-export interface Result { ref: string; status: string; summary: string; amount: number; mpesaCode: string | null }
+export interface PublicShow { id: number; name: string; showDate: string; startTime: string; endTime: string | null; ticketPrice: number; notes: string | null; takenSeats: string[]; heldSeats: string[]; freeSeats: number }
+export interface Result { ref: string; status: string; summary: string; amount: number; mpesaCode: string | null; ticketUrl?: string | null }
 
 export async function publicApi<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, credentials: "omit" });
@@ -144,38 +144,8 @@ export function Done({ r, onAgain }: { r: Result; onAgain: () => void }) {
       <p className="text-sm text-muted-foreground">{r.summary}</p>
       <p className="text-sm">Reference <span className="font-semibold tabular-nums" data-testid="text-booking-ref">{r.ref}</span>{r.mpesaCode ? <> · M-Pesa {r.mpesaCode}</> : null}</p>
       <p className="text-sm text-muted-foreground">Our office is verifying your payment. You'll get an SMS once it's confirmed. Keep your reference to check the status below.</p>
+      {r.ticketUrl && <><p className="text-sm">Your ticket opens on this phone as soon as the payment is confirmed.</p><Button asChild className="w-full" data-testid="button-open-ticket"><a href={r.ticketUrl}>Open my ticket</a></Button></>}
       <Button variant="outline" onClick={onAgain} data-testid="button-book-again">Make another booking</Button>
     </Card>
-  );
-}
-
-export function SeatMap({ info, show, selected, toggle }: { info: Info; show: PublicShow; selected: string[]; toggle: (k: string) => void }) {
-  return (
-    <div className="space-y-3">
-      <div className="mx-auto h-2 w-4/5 rounded-full bg-primary/70" aria-hidden />
-      <p className="text-center text-xs uppercase tracking-wider text-muted-foreground">Screen</p>
-      <div className="mx-auto grid w-fit gap-1.5" aria-label="Seat map">
-        {info.seatRows.map((row) => (
-          <div key={row} className="flex items-center gap-1.5">
-            <span className="w-4 text-xs text-muted-foreground">{row}</span>
-            {info.seatNumbers.map((n) => {
-              const k = `${row}${n}`;
-              const taken = show.takenSeats.includes(k);
-              const on = selected.includes(k);
-              return (
-                <button key={k} type="button" disabled={taken} onClick={() => toggle(k)} aria-pressed={on} aria-label={`Seat ${k}${taken ? " (taken)" : ""}`}
-                  className={`h-9 w-9 rounded-md border text-xs font-medium transition-colors ${taken ? "cursor-not-allowed border-border bg-muted text-muted-foreground/50 line-through" : on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:border-primary"}`}
-                  data-testid={`seat-${k}`}>{n}</button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      <div className="flex justify-center gap-4 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm border border-border bg-background" /> Free</span>
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-primary" /> Selected</span>
-        <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-muted" /> Taken</span>
-      </div>
-    </div>
   );
 }

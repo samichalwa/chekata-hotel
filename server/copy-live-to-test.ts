@@ -10,7 +10,7 @@ import { UPLOADS_ROOT, TEST_UPLOADS_ROOT } from "./uploads";
 const NOT_COPIED = new Set([
   "sessions", "password_reset_tokens", // sign-ins and reset links; Test signs in through Live's sessions
   "app_keys", "push_subscriptions", "outlet_pay_tokens", // phone-alert keys, phones and payment QR codes
-  "shpms_link", "shpms_events", // the Seanes Homes link: Test keeps its own, so it never acts on real leases
+  "movie_holds", "shpms_link", "shpms_events", // the Seanes Homes link: Test keeps its own, so it never acts on real leases
   "test_message_log", "test_copy_runs", "app_migrations", "daily_report_log", "access_differences",
 ]);
 // These point at one another, so each is copied after the one it depends on.
@@ -34,6 +34,7 @@ const FILE_URL_COLUMNS: { table: string; columns: string[] }[] = [
   { table: "water_readings", columns: ["photo_url"] },
   { table: "vehicle_readings", columns: ["photo_url"] },
   { table: "record_files", columns: ["url"] },
+  { table: "online_checkin_guests", columns: ["front_url", "back_url"] },
 ];
 
 const ROW_BATCH_SIZE = 300;

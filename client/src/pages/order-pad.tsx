@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ChoiceDialog, useMenuDishes } from "@/components/menu-builder";
+import { TableOrdersWaiting } from "@/pages/table-orders";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
@@ -392,6 +393,7 @@ export default function OrderPad() {
             <Button variant="outline" className="h-12" onClick={() => setServerOpen(true)} data-testid="button-pad-server"><UserRound className="h-5 w-5" /><span className="max-w-48 truncate">{server?.name ?? "Who is serving?"}</span></Button>
             <Button asChild variant="outline" className="h-12"><Link href="/bar-restaurant" data-testid="link-pad-bills"><Receipt className="h-5 w-5" />Bills & payments</Link></Button>
           </div>
+          <TableOrdersWaiting />
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="h-12 pl-9 text-base" placeholder="Find a table, customer number or name" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-pad-customer-search" />

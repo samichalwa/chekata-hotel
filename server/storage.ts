@@ -96,7 +96,7 @@ import { currentPerson, getCurrentEnvironment } from "./db-context";
 import { forgetAccess, withAccess } from "./access-store";
 import { eq, and, ne, desc, gte, lte, inArray, sql as dsql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -1471,6 +1471,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await ensureColumn("settings", "wifi_staff_hours", "REAL NOT NULL DEFAULT 3");
   await ensureColumn("settings", "wifi_staff_devices", "INTEGER NOT NULL DEFAULT 1");
   await ensureColumn("settings", "wifi_network_name", "TEXT");
+  await ensureColumn("settings", "movie_ticket_price", "REAL NOT NULL DEFAULT 500");
   await ensureColumn("settings", "wifi_price_per_mb", "REAL NOT NULL DEFAULT 0.5");
   await ensureColumn("settings", "wifi_voucher_days", "REAL NOT NULL DEFAULT 30");
   await ensureColumn("settings", "wifi_voucher_devices", "INTEGER NOT NULL DEFAULT 1");
@@ -1621,6 +1622,42 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     submitted_by TEXT NOT NULL, submitted_at BIGINT NOT NULL, reviewed_by TEXT, reviewed_at BIGINT, review_note TEXT, payment_id INTEGER, posted_amount REAL
   )`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_water_claim_ref ON water_payment_claims (payment_reference)`);
+  // Duty roster, shift handover, incident book, orders from the table and check-in before arrival.
+  await sql.unsafe(`
+CREATE TABLE IF NOT EXISTS rate_extras (id SERIAL PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, price REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS page_settings (key TEXT PRIMARY KEY, value JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS shift_times (code TEXT PRIMARY KEY, starts TEXT, ends TEXT, works INTEGER NOT NULL DEFAULT 1);
+INSERT INTO shift_times (code, starts, ends, works) SELECT * FROM (VALUES ('D', '06:00', '18:00', 1), ('N', '18:00', '06:00', 1), ('OFF', NULL, NULL, 0)) v WHERE NOT EXISTS (SELECT 1 FROM shift_times);
+CREATE TABLE IF NOT EXISTS roster_shifts (id SERIAL PRIMARY KEY, staff_id INTEGER NOT NULL, day TEXT NOT NULL, code TEXT, published_code TEXT, changed_by TEXT NOT NULL, changed_at BIGINT NOT NULL, UNIQUE (staff_id, day));
+CREATE INDEX IF NOT EXISTS ix_roster_day ON roster_shifts (day);
+CREATE TABLE IF NOT EXISTS roster_weeks (week TEXT PRIMARY KEY, published_by TEXT NOT NULL, published_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS handovers (id SERIAL PRIMARY KEY, department TEXT NOT NULL, shift TEXT, notes TEXT NOT NULL, keys TEXT, cash NUMERIC(14,2), to_user_id INTEGER, to_name TEXT, by_user_id INTEGER NOT NULL, by_name TEXT NOT NULL, created_at BIGINT NOT NULL,
+  taken_by TEXT, taken_at BIGINT, taken_note TEXT, withdrawn_at BIGINT);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_handover_waiting ON handovers (department) WHERE taken_at IS NULL AND withdrawn_at IS NULL;
+CREATE TABLE IF NOT EXISTS handover_points (id SERIAL PRIMARY KEY, handover_id INTEGER NOT NULL, department TEXT NOT NULL, what TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, done_by TEXT, done_at BIGINT, done_note TEXT);
+CREATE TABLE IF NOT EXISTS incidents (id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, day TEXT NOT NULL, time TEXT NOT NULL, place TEXT NOT NULL, what TEXT NOT NULL, people TEXT, action TEXT NOT NULL, police_ref TEXT,
+  created_by TEXT NOT NULL, created_at BIGINT NOT NULL, outcome TEXT, closed_by TEXT, closed_at BIGINT);
+CREATE TABLE IF NOT EXISTS incident_notes (id SERIAL PRIMARY KEY, incident_id INTEGER NOT NULL, note TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS table_orders (id SERIAL PRIMARY KEY, token TEXT NOT NULL UNIQUE, round_id TEXT NOT NULL UNIQUE, table_id INTEGER NOT NULL, table_name TEXT NOT NULL, guest_name TEXT NOT NULL, items JSONB NOT NULL, total NUMERIC(14,2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting', reason TEXT, customer_id INTEGER, order_nos TEXT, decided_by TEXT, decided_at BIGINT, created_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_table_orders ON table_orders (status, created_at);
+CREATE TABLE IF NOT EXISTS online_checkins (id SERIAL PRIMARY KEY, booking_id INTEGER NOT NULL UNIQUE, token TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'sent', sent_how TEXT, sent_by TEXT, sent_at BIGINT, opened_at BIGINT, phone TEXT, email TEXT, arrival TEXT, requests TEXT,
+  filled_at BIGINT, ask_again TEXT, accepted_by TEXT, accepted_at BIGINT);
+CREATE TABLE IF NOT EXISTS online_checkin_guests (id SERIAL PRIMARY KEY, checkin_id INTEGER NOT NULL, guest_number INTEGER NOT NULL, name TEXT NOT NULL, id_type TEXT NOT NULL, id_number TEXT NOT NULL, front_url TEXT NOT NULL, back_url TEXT, UNIQUE (checkin_id, guest_number));
+INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('incident', 'INC', 1, 4) ON CONFLICT (sequence_key) DO NOTHING;`);
+  // Movie room: seats held while a guest pays, QR tickets, scans at the door and snacks ordered with the seat.
+  for (const [c, t] of [["ticket_type", "TEXT"], ["ticket_code", "TEXT"], ["link_token", "TEXT"], ["admitted_at", "BIGINT"], ["admitted_by", "TEXT"]]) await ensureColumn("movie_seat_bookings", c, t);
+  await sql.unsafe(`
+UPDATE movie_seat_bookings SET ticket_code = UPPER(TRANSLATE(SUBSTR(MD5(id::text || GEN_RANDOM_UUID()::text), 1, 10), '01', 'xy')) WHERE ticket_code IS NULL;
+UPDATE movie_seat_bookings b SET link_token = g.t FROM (SELECT booking_ref, SUBSTR(MD5(booking_ref || GEN_RANDOM_UUID()::text), 1, 24) AS t FROM movie_seat_bookings WHERE link_token IS NULL GROUP BY booking_ref) g WHERE b.booking_ref = g.booking_ref AND b.link_token IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_movie_ticket ON movie_seat_bookings (ticket_code);
+CREATE TABLE IF NOT EXISTS movie_holds (show_id INTEGER NOT NULL, seat TEXT NOT NULL, token TEXT NOT NULL, until BIGINT NOT NULL, UNIQUE (show_id, seat));
+CREATE TABLE IF NOT EXISTS movie_ticket_scans (id SERIAL PRIMARY KEY, at BIGINT NOT NULL, by_user_id INTEGER NOT NULL, by_name TEXT NOT NULL, code TEXT NOT NULL, ok INTEGER NOT NULL, result TEXT NOT NULL, booking_id INTEGER, show_id INTEGER, guest_name TEXT, seat TEXT, show_label TEXT);
+CREATE INDEX IF NOT EXISTS ix_movie_scans ON movie_ticket_scans (at);
+CREATE TABLE IF NOT EXISTS movie_snacks (id SERIAL PRIMARY KEY, booking_ref TEXT NOT NULL UNIQUE, show_id INTEGER NOT NULL, guest_name TEXT NOT NULL, guest_phone TEXT, items JSONB NOT NULL, total NUMERIC(14,2) NOT NULL, paid INTEGER NOT NULL DEFAULT 0, customer_id INTEGER, order_nos TEXT, sent_by TEXT, sent_at BIGINT, created_at BIGINT NOT NULL);`);
+  // A seat can't be sold twice for one show. If old records already clash, the start-up goes on and says so.
+  try { await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_movie_seat ON movie_seat_bookings (show_id, seat_row, seat_number) WHERE status <> 'cancelled'`; }
+  catch (e: any) { console.error("[movie] two bookings already hold the same seat:", e?.detail ?? e?.message); }
   // Hotel vehicles: cards, drivers, odometer photos, trips, the shuttle, costs and accidents.
   await sql.unsafe(`
 CREATE TABLE IF NOT EXISTS record_files (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, record_id INTEGER NOT NULL, label TEXT NOT NULL, url TEXT NOT NULL, added_by TEXT NOT NULL, added_at BIGINT NOT NULL);
@@ -2095,6 +2132,8 @@ CREATE TABLE IF NOT EXISTS notifications (
       { key: "event_equipment", label: "Event Equipment", items: [["projector", "Projector and screen"], ["microphone", "Microphone"], ["speakers", "Speakers"], ["flip_chart", "Flip chart and markers"], ["extension", "Extension cable"], ["podium", "Podium"], ["water", "Drinking water"], ["notepads", "Notepads and pens"]].map(([code, label]) => ({ code, label })) },
       { key: "booking_site", label: "Booking Site", items: [["booking_com", "Booking.com"], ["airbnb", "Airbnb"]].map(([code, label]) => ({ code, label })) },
       { key: "waste_reason", label: "Waste Reason", items: [["spoiled", "Spoiled or expired"], ["spilled", "Spilled"], ["broken", "Broken"], ["burnt", "Burnt or overcooked"], ["wrong", "Wrong order"], ["returned", "Returned by guest"], ["other", "Other"]].map(([code, label]) => ({ code, label })) },
+      { key: "handover_department", label: "Handover Department", items: [["front_office", "Front office"], ["kitchen", "Kitchen"], ["service", "Bar and restaurant"], ["housekeeping", "Housekeeping"], ["security", "Security"], ["maintenance", "Maintenance"]].map(([code, label]) => ({ code, label })) },
+      { key: "incident_kind", label: "Incident Kind", items: [["theft", "Theft or loss"], ["injury", "Injury or illness"], ["damage", "Damage"], ["fire", "Fire"], ["fight", "Fight or disturbance"], ["safety", "Safety risk"], ["other", "Other"]].map(([code, label]) => ({ code, label })) },
       { key: "event_team", label: "Event Team", items: [["everyone", "Everyone"], ["kitchen", "Kitchen"], ["waiters", "Waiters"], ["housekeeping", "Housekeeping"], ["front_office", "Front office"], ["maintenance", "Maintenance"]].map(([code, label]) => ({ code, label })) },
     ];
     for (const list of listDefs) {
@@ -2369,6 +2408,9 @@ export const schemaReady = (async () => {
 
 // Minimal identity shape the approval-matrix identity guard needs from the acting user.
 export interface ApprovalActor { id: number; isAdmin: number; }
+
+const newTicketCode = () => Array.from({ length: 10 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[randomInt(31)]).join("");
+const seatTaken = (seat: string) => (e: any): never => { throw (e?.code ?? e?.cause?.code) === "23505" ? Object.assign(new Error(`${seat} has just been taken. Please choose another seat.`), { status: 409 }) : e; };
 
 export interface IStorage {
   // Rooms
@@ -2847,11 +2889,13 @@ export class DatabaseStorage implements IStorage {
   async listMovieSeatBookingsByRef(bookingRef: string) {
     return db.select().from(movieSeatBookings).where(eq(movieSeatBookings.bookingRef, bookingRef));
   }
+  // One seat, one booking: the database refuses the second of two people paying for a seat at the same moment.
   async createMovieSeatBooking(data: InsertMovieSeatBooking) {
-    return (await db.insert(movieSeatBookings).values(data).returning())[0];
+    const [same] = await sql`SELECT link_token FROM movie_seat_bookings WHERE booking_ref = ${data.bookingRef} AND link_token IS NOT NULL LIMIT 1` as any[];
+    return (await db.insert(movieSeatBookings).values({ ...data, ticketCode: newTicketCode(), linkToken: same?.link_token ?? randomBytes(12).toString("hex") }).returning().catch(seatTaken(`Seat ${data.seatRow}${data.seatNumber}`)))[0];
   }
   async updateMovieSeatBooking(id: number, data: Partial<InsertMovieSeatBooking>) {
-    return (await db.update(movieSeatBookings).set(data).where(eq(movieSeatBookings.id, id)).returning())[0];
+    return (await db.update(movieSeatBookings).set(data).where(eq(movieSeatBookings.id, id)).returning().catch(seatTaken("That seat")))[0];
   }
   async deleteMovieSeatBooking(id: number) {
     const result = await db.delete(movieSeatBookings).where(eq(movieSeatBookings.id, id));
