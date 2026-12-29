@@ -32,14 +32,14 @@ function Row({ title, sub, right, id }: { title: string; sub: string; right: Rea
     <div className="flex items-center gap-1.5">{right}</div></li>;
 }
 
-type Field = { k: string; label: string; type?: string; required?: boolean; placeholder?: string; suggest?: string[]; choose?: { label?: string; items: string[] }[]; other?: string };
+type Field = { k: string; label: string; type?: string; required?: boolean; placeholder?: string; choose?: { label?: string; items: string[] }[]; other?: string };
 const OTHER = "\u0000other";
 /** A small form in a pop-up: the fields, then one or more buttons that save. */
-function FormDialog({ title, fields, start, url, onClose, actions, done }: { title: string; fields: Field[]; start: Record<string, string>; url: string; onClose: () => void; done: string; actions: { label: string; extra?: Record<string, string>; outline?: boolean }[] }) {
+function FormDialog({ title, fields, start, url, onClose, actions, done, body, blocked, children }: { title: string; fields: Field[]; start: Record<string, string>; url: string; onClose: () => void; done: string; body?: object; blocked?: boolean; children?: React.ReactNode; actions: { label: string; extra?: Record<string, string>; outline?: boolean }[] }) {
   const { toast } = useToast();
   const [v, setV] = useState(start);
   const save = useMutation({
-    mutationFn: (extra: Record<string, string>) => apiRequest("POST", url, { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === OTHER ? v[`${k}Other`] ?? "" : x])), ...extra }),
+    mutationFn: (extra: Record<string, string>) => apiRequest("POST", url, { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === OTHER ? v[`${k}Other`] ?? "" : x])), ...body, ...extra }),
     onSuccess: () => { queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/housekeeping/") }); toast({ title: done }); onClose(); },
     onError: (e) => toast({ title: "Not saved", description: errText(e), variant: "destructive" }),
   });
@@ -55,12 +55,12 @@ function FormDialog({ title, fields, start, url, onClose, actions, done }: { tit
                 <SelectContent>{f.choose.filter((g) => g.items.length > 0).map((g, i) => <SelectGroup key={i}>{g.label && <SelectLabel>{g.label}</SelectLabel>}{g.items.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectGroup>)}
                   <SelectItem value={OTHER}>{f.other}</SelectItem></SelectContent></Select>}
               {f.choose && v[f.k] === OTHER && <Input aria-label={f.other} required placeholder="Type it here" maxLength={80} value={v[`${f.k}Other`] ?? ""} onChange={(e) => setV({ ...v, [`${f.k}Other`]: e.target.value })} data-testid={`input-hk-${f.k}-other`} />}
-              {f.suggest && <datalist id={`hk-${f.k}-list`}>{f.suggest.map((x) => <option key={x} value={x} />)}</datalist>}
-              {!f.choose && <Input id={`hk-${f.k}`} list={f.suggest && `hk-${f.k}-list`} type={f.type ?? "text"} min={f.type === "number" ? 0 : undefined} max={f.type === "date" ? today() : undefined} inputMode={f.type === "number" ? "numeric" : undefined} required={f.required} placeholder={f.placeholder} value={v[f.k] ?? ""} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} data-testid={`input-hk-${f.k}`} />}</div>)}
+              {!f.choose && <Input id={`hk-${f.k}`} type={f.type ?? "text"} min={f.type === "number" ? 0 : undefined} max={f.type === "date" ? today() : undefined} inputMode={f.type === "number" ? "numeric" : undefined} required={f.required} placeholder={f.placeholder} value={v[f.k] ?? ""} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} data-testid={`input-hk-${f.k}`} />}</div>)}
           </div>
+          {children}
           <DialogFooter className="gap-2">
             {actions.slice(1).map((a) => <Button key={a.label} type="button" variant="outline" disabled={save.isPending} onClick={() => save.mutate(a.extra ?? {})}>{a.label}</Button>)}
-            <Button type="submit" disabled={save.isPending} data-testid="button-hk-save">{actions[0].label}</Button>
+            <Button type="submit" disabled={save.isPending || blocked} data-testid="button-hk-save">{actions[0].label}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -83,9 +83,41 @@ export function CleaningHistory() {
     {show.returnReason && <p className="text-sm">Sent back: {show.returnReason}</p>}<CleanLines lines={show.lines} />{show.stockNote && <p className="text-sm text-muted-foreground">{show.stockNote}</p>}</DialogContent></Dialog>}</>;
 }
 
-type Batch = { id: number; items: string; sentQty: number; sentOn: string; sentTo: string | null; sentBy: string | null; area: string | null; closedBy: string | null; returnedQty: number | null; returnedOn: string | null; note: string | null; status: string };
+type Batch = { id: number; items: string; sentQty: number; sentOn: string; sentTo: string | null; sentBy: string | null; area: string | null; closedBy: string | null; returnedQty: number | null; returnedOn: string | null; note: string | null; status: string; lines: Line[] | null };
+type Line = { name: string; sent: number; back?: number };
 const AREAS = ["Kitchen", "Restaurant", "Bar", "Conference & events", "Movie room"];
 const LINEN = ["Bed sheets", "Pillow cases", "Duvet covers", "Blankets", "Bath towels", "Table cloths", "Napkins", "Kitchen towels", "Aprons", "Staff uniforms", "Curtains"];
+const whole = (x?: string) => /^\d+$/.test(x ?? "") ? Number(x) : 0;
+/** One pieces box for each item. */
+function Pieces({ rows, total }: { rows: { key: string; name: React.ReactNode; label: string; hint?: string; value: string; max?: number; required?: boolean; set: (v: string) => void }[]; total: string }) {
+  return <div className="rounded-md border border-border text-sm"><div className="grid gap-x-6 p-2 sm:max-h-72 sm:grid-cols-2 sm:overflow-y-auto">{rows.map((r) => <div key={r.key} className="flex items-center justify-between gap-3 px-1 py-1">
+    <div className="min-w-0 flex-1 break-words">{r.name}{r.hint && <span className="block text-xs text-muted-foreground">{r.hint}</span>}</div>
+    <Input type="number" inputMode="numeric" min={0} max={r.max ?? 100000} step={1} required={r.required} className="h-9 w-20 shrink-0 text-right" placeholder="0" aria-label={`${r.label}, pieces`} value={r.value} onChange={(e) => r.set(e.target.value)} data-testid={`input-pieces-${r.key}`} /></div>)}</div>
+    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground" data-testid="text-pieces-total">{total}</p></div>;
+}
+function SendLaundry({ opt, onClose }: { opt?: { rooms: string[]; staff: string[]; me: string | null }; onClose: () => void }) {
+  const [n, setN] = useState<Record<string, string>>({}), [more, setMore] = useState<{ name: string; n: string }[]>([]);
+  const change = (i: number, x: Partial<{ name: string; n: string }>) => setMore(more.map((m, k) => k === i ? { ...m, ...x } : m));
+  const lines = [...LINEN.map((name) => ({ name, sent: whole(n[name]) })), ...more.map((m) => ({ name: m.name.trim(), sent: whole(m.n) }))].filter((l) => l.sent > 0);
+  const total = lines.reduce((t, l) => t + l.sent, 0), half = more.some((m) => !!m.name.trim() !== whole(m.n) > 0);
+  return <FormDialog title="Send laundry" done="Laundry recorded" url="/api/housekeeping/laundry" onClose={onClose} body={{ lines }} blocked={!total || half} start={{ sentOn: today(), area: "", sentBy: "", ...(opt?.me ? { sentBy: opt.me } : {}), ...(opt && opt.staff.length === 0 ? { sentBy: OTHER } : {}) }} actions={[{ label: "Save" }]} fields={[
+    { k: "area", label: "From", required: true, placeholder: "Choose the room or area", other: "Another area", choose: [{ label: "Areas", items: AREAS }, { label: "Rooms", items: opt?.rooms ?? [] }] },
+    { k: "sentBy", label: "Sent by", required: true, placeholder: "Choose the person", other: "Someone not on the staff list", choose: [{ items: opt?.staff ?? [] }] },
+    { k: "sentOn", label: "Date sent", type: "date", required: true }, { k: "sentTo", label: "Sent to", placeholder: "e.g. Hotel laundry" }, { k: "note", label: "Note" }]}>
+    <div className="space-y-1"><div className="flex flex-wrap items-end justify-between gap-2"><div><Label>What was sent<Req /></Label><p className="text-xs text-muted-foreground">Enter the pieces beside each item sent.</p></div>
+      <Button type="button" size="sm" variant="outline" onClick={() => setMore([...more, { name: "", n: "" }])} data-testid="button-another-item"><Plus className="mr-1 h-4 w-4" />Another item</Button></div>
+      <Pieces total={total ? `${lines.length} ${lines.length === 1 ? "item" : "items"}, ${total} ${total === 1 ? "piece" : "pieces"}` : "Nothing entered yet"} rows={[
+        ...more.map((m, i) => ({ key: `more-${i}`, label: m.name || "Another item", name: <Input className="h-9" autoFocus maxLength={80} placeholder="Item name" aria-label="Item name" value={m.name} onChange={(e) => change(i, { name: e.target.value })} data-testid={`input-item-${i}`} />, value: m.n, set: (x: string) => change(i, { n: x }) })),
+        ...LINEN.map((name) => ({ key: name.toLowerCase().replace(/ /g, "-"), name, label: name, value: n[name] ?? "", set: (x: string) => setN({ ...n, [name]: x }) }))]} /></div>
+  </FormDialog>;
+}
+function LaundryBack({ b, onClose }: { b: Batch; onClose: () => void }) {
+  const lines = b.lines ?? [], [n, setN] = useState(lines.map((l) => String(l.sent))), back = n.map(whole), total = back.reduce((t, x) => t + x, 0), missing = b.sentQty - total;
+  return <FormDialog title={`Laundry back${b.area ? ` for ${b.area}` : ""}`} done="Laundry marked back" url={`/api/housekeeping/laundry/${b.id}/return`} onClose={onClose} body={{ back }} blocked={n.some((x, i) => x === "" || back[i] > lines[i].sent)} start={{ returnedOn: today() }} actions={[{ label: "Save" }]} fields={[
+    { k: "returnedOn", label: "Date back", type: "date", required: true }, { k: "note", label: "Note" }]}>
+    <div className="space-y-1"><Label>Pieces back<Req /></Label><Pieces total={missing > 0 ? `${total} of ${b.sentQty} back, ${missing} missing` : `All ${b.sentQty} back`} rows={lines.map((l, i) => ({ key: String(i), name: l.name, label: l.name, hint: `${l.sent} sent`, value: n[i], max: l.sent, required: true, set: (x: string) => setN(n.map((o, k) => k === i ? x : o)) }))} /></div>
+  </FormDialog>;
+}
 export function Laundry() {
   const opt = useQuery<{ rooms: string[]; staff: string[]; me: string | null }>({ queryKey: ["/api/housekeeping/laundry/options"] });
   const q = useQuery<Batch[]>({ queryKey: ["/api/housekeeping/laundry"] });
@@ -96,15 +128,13 @@ export function Laundry() {
       <Button size="sm" disabled={opt.isLoading} onClick={() => setAdd(true)} data-testid="button-add-laundry"><Plus className="mr-1 h-4 w-4" />Send laundry</Button></div>
     <List q={q} empty={rows.length === 0 && "No laundry has been recorded yet."}>
       {rows.map((r) => { const missing = r.returnedQty == null ? 0 : r.sentQty - r.returnedQty; return <Row key={r.id} id={`row-laundry-${r.id}`} title={`${r.items} (${r.sentQty})${r.area ? ` from ${r.area}` : ""}`}
-        sub={join(`Sent ${formatDate(r.sentOn)}${r.sentTo ? ` to ${r.sentTo}` : ""}${r.sentBy ? ` by ${r.sentBy}` : ""}`, r.returnedOn && `Back ${formatDate(r.returnedOn)}${r.closedBy ? `, received by ${r.closedBy}` : ""}`, r.note)}
+        sub={join(`Sent ${formatDate(r.sentOn)}${r.sentTo ? ` to ${r.sentTo}` : ""}${r.sentBy ? ` by ${r.sentBy}` : ""}`, r.returnedOn && `Back ${formatDate(r.returnedOn)}${r.closedBy ? `, received by ${r.closedBy}` : ""}`, missing > 0 && (r.lines?.length ?? 0) > 1 && r.lines!.some((l) => l.back != null) && `Missing: ${r.lines!.filter((l) => (l.back ?? 0) < l.sent).map((l) => `${l.name} ${l.sent - (l.back ?? 0)}`).join(", ")}`, r.note)}
         right={r.status === "out" ? <><Button size="sm" variant="ghost" onClick={() => setGone(r)}>Remove</Button><Button size="sm" variant="outline" onClick={() => setBack(r)} data-testid={`button-laundry-back-${r.id}`}>Mark back</Button></>
           : missing > 0 ? <Badge variant="destructive">{missing} missing</Badge> : <Badge variant="secondary">All back</Badge>} />; })}
     </List>
-    {add && <FormDialog title="Send laundry" done="Laundry recorded" url="/api/housekeeping/laundry" onClose={() => setAdd(false)} start={{ sentOn: today(), area: "", sentBy: "", ...(opt.data?.me ? { sentBy: opt.data.me } : {}), ...(opt.data && opt.data.staff.length === 0 ? { sentBy: OTHER } : {}) }} actions={[{ label: "Save" }]} fields={[
-      { k: "area", label: "From", required: true, placeholder: "Choose the room or area", other: "Another area", choose: [{ label: "Areas", items: AREAS }, { label: "Rooms", items: opt.data?.rooms ?? [] }] },
-      { k: "sentBy", label: "Sent by", required: true, placeholder: "Choose the person", other: "Someone not on the staff list", choose: [{ items: opt.data?.staff ?? [] }] },
-      { k: "items", label: "What was sent", required: true, placeholder: "e.g. Bed sheets", suggest: LINEN }, { k: "sentQty", label: "Pieces", type: "number", required: true }, { k: "sentOn", label: "Date sent", type: "date", required: true }, { k: "sentTo", label: "Sent to", placeholder: "e.g. Hotel laundry" }, { k: "note", label: "Note" }]} />}
-    {back && <FormDialog title={`${back.items}: ${back.sentQty} sent`} done="Laundry marked back" url={`/api/housekeeping/laundry/${back.id}/return`} onClose={() => setBack(null)} start={{ returnedQty: String(back.sentQty), returnedOn: today() }} actions={[{ label: "Save" }]} fields={[
+    {add && <SendLaundry opt={opt.data} onClose={() => setAdd(false)} />}
+    {back?.lines && <LaundryBack b={back} onClose={() => setBack(null)} />}
+    {back && !back.lines && <FormDialog title={`${back.items}: ${back.sentQty} sent`} done="Laundry marked back" url={`/api/housekeeping/laundry/${back.id}/return`} onClose={() => setBack(null)} start={{ returnedQty: String(back.sentQty), returnedOn: today() }} actions={[{ label: "Save" }]} fields={[
       { k: "returnedQty", label: "Pieces back", type: "number", required: true }, { k: "returnedOn", label: "Date back", type: "date", required: true }, { k: "note", label: "Note" }]} />}
     {gone && <FormDialog title={`Remove ${gone.items}? Use this if it was entered by mistake.`} done="Removed" url={`/api/housekeeping/laundry/${gone.id}/remove`} onClose={() => setGone(null)} start={{}} actions={[{ label: "Remove" }]} fields={[]} />}
   </div>;

@@ -1,5 +1,6 @@
 // Room cleaning: To clean, Cleaning, To check, Ready. Jobs come from a check-out, the daily clean, a guest request or a full clean asked for by staff.
 // A vacant room stays To clean until it passes, so it can't be given to a guest. An occupied room keeps its status.
+import { laundryTitle } from "./housekeeping";
 import type { Express, Request, Response } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
@@ -305,8 +306,8 @@ export function registerCleaningRoutes(app: Express) {
     });
     // Linen is washed and used again, so it goes to the laundry and stays out of stock. A piece being replaced is not washed. A second try at the same clean sends nothing twice.
     if (a.hkLaundryOn && !before.size && linen.length) await also("The laundry", async () => {
-      const wash = linen.map((l) => ({ name: l.name, n: l.pieces - l.replace })).filter((l) => l.n > 0), total = wash.reduce((t, l) => t + l.n, 0);
-      if (total) await sql`INSERT INTO laundry_batches (items, sent_qty, sent_on, sent_by, area, created_by, created_at) VALUES (${wash.map((l) => `${l.name} ${l.n}`).join(", ")}, ${total}, ${hotelToday()}, ${p.name}, ${c.room}, ${who(req)}, ${now})`;
+      const wash = linen.map((l) => ({ name: l.name, sent: l.pieces - l.replace })).filter((l) => l.sent > 0), total = wash.reduce((t, l) => t + l.sent, 0);
+      if (total) await sql`INSERT INTO laundry_batches (items, lines_json, sent_qty, sent_on, sent_by, area, created_by, created_at) VALUES (${laundryTitle(wash)}, ${JSON.stringify(wash)}, ${total}, ${hotelToday()}, ${p.name}, ${c.room}, ${who(req)}, ${now})`;
     });
     const faults = results.filter((r) => r.group === "working" && !r.done && !r.issueId);
     if (faults.length) await also("The fault", async () => {

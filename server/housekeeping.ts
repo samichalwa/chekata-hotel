@@ -12,8 +12,13 @@ const qty = z.coerce.number().int("Enter a whole number").min(0, "Enter the numb
 
 const need = (max: number, msg: string) => z.string({ error: `${msg}. If you don't see that box, refresh the page.` }).trim().min(1, msg).max(max);
 
-const laundrySchema = z.object({ items: z.string().trim().min(1, "Enter what was sent").max(300), sentQty: qty.refine((n) => n > 0, "Enter the number of pieces"), sentOn: day, sentBy: need(80, "Choose who sent it"), area: need(120, "Choose where it came from"), sentTo: text(120), note: text(300) });
-const returnSchema = z.object({ returnedQty: qty, returnedOn: day, note: text(300) });
+const pieces = qty.refine((n) => n > 0, "Enter the number of pieces");
+export type LaundryLine = { name: string; sent: number; back?: number };
+/** One kind of item keeps its plain name; several are listed with their pieces. */
+export const laundryTitle = (l: LaundryLine[]) => l.length === 1 ? l[0].name : l.map((x) => `${x.name} ${x.sent}`).join(", ");
+const laundrySchema = z.object({ lines: z.array(z.object({ name: z.string().trim().min(1, "Enter what was sent").max(80), sent: pieces })).min(1, "Enter the pieces beside each item sent").max(60).optional(),
+  items: z.string().trim().min(1, "Enter what was sent").max(300).optional(), sentQty: pieces.optional(), sentOn: day, sentBy: need(80, "Choose who sent it"), area: need(120, "Choose where it came from"), sentTo: text(120), note: text(300) });
+const returnSchema = z.object({ returnedQty: qty.optional(), back: z.array(qty).max(60).optional(), returnedOn: day, note: text(300) });
 const lostSchema = z.object({ item: z.string().trim().min(1, "Enter the item").max(200), place: z.string().trim().min(1, "Enter where it was found").max(120), foundOn: day, foundBy: text(80), keptAt: text(120), guest: text(120), note: text(300) });
 const closeSchema = z.object({ status: z.enum(["returned", "disposed", "error"]), givenTo: text(120), note: text(300) })
   .refine((v) => v.status !== "returned" || !!v.givenTo, "Enter who collected it");
@@ -29,8 +34,9 @@ export function registerHousekeepingRoutes(app: Express) {
   const id = (req: Request) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0; };
 
   app.get("/api/housekeeping/laundry", H, h(async (_req, res) => {
-    res.json(await sql`SELECT id, items, sent_qty AS "sentQty", sent_on AS "sentOn", sent_to AS "sentTo", sent_by AS "sentBy", area, returned_qty AS "returnedQty", returned_on AS "returnedOn", note, status, created_by AS "createdBy", closed_by AS "closedBy"
-      FROM laundry_batches WHERE status <> 'error' ORDER BY (status = 'out') DESC, id DESC LIMIT 300`);
+    const rows = await sql`SELECT id, items, lines_json AS "lines", sent_qty AS "sentQty", sent_on AS "sentOn", sent_to AS "sentTo", sent_by AS "sentBy", area, returned_qty AS "returnedQty", returned_on AS "returnedOn", note, status, created_by AS "createdBy", closed_by AS "closedBy"
+      FROM laundry_batches WHERE status <> 'error' ORDER BY (status = 'out') DESC, id DESC LIMIT 300` as any[];
+    res.json(rows.map((r) => ({ ...r, lines: r.lines ? JSON.parse(r.lines) : null })));
   }));
   // Choices for the Send laundry form: names only.
   app.get("/api/housekeeping/laundry/options", H, h(async (req, res) => {
@@ -40,17 +46,28 @@ export function registerHousekeepingRoutes(app: Express) {
     res.json({ rooms: names(rooms), staff: names(staff), me: staff.find((x) => x.id === (req as any).user?.staffId)?.name?.trim() ?? null });
   }));
   app.post("/api/housekeeping/laundry", H, h(async (req, res) => {
-    const v = laundrySchema.parse(req.body);
-    const [row] = await sql`INSERT INTO laundry_batches (items, sent_qty, sent_on, sent_by, area, sent_to, note, created_by, created_at) VALUES (${v.items}, ${v.sentQty}, ${v.sentOn}, ${v.sentBy}, ${v.area}, ${v.sentTo}, ${v.note}, ${who(req)}, ${Date.now()}) RETURNING id` as any[];
+    const v = laundrySchema.parse(req.body), lines: LaundryLine[] = [];
+    // The same item entered twice becomes one line.
+    for (const l of v.lines ?? (v.items && v.sentQty ? [{ name: v.items, sent: v.sentQty }] : [])) { const had = lines.find((x) => x.name.toLowerCase() === l.name.toLowerCase()); if (had) had.sent += l.sent; else lines.push({ ...l }); }
+    if (!lines.length) return res.status(400).json({ error: "Enter what was sent and the number of pieces." });
+    const [row] = await sql`INSERT INTO laundry_batches (items, lines_json, sent_qty, sent_on, sent_by, area, sent_to, note, created_by, created_at) VALUES (${laundryTitle(lines)}, ${JSON.stringify(lines)}, ${lines.reduce((t, l) => t + l.sent, 0)}, ${v.sentOn}, ${v.sentBy}, ${v.area}, ${v.sentTo}, ${v.note}, ${who(req)}, ${Date.now()}) RETURNING id` as any[];
     res.status(201).json(row);
   }));
   app.post("/api/housekeeping/laundry/:id/return", H, h(async (req, res) => {
     const v = returnSchema.parse(req.body);
-    const [b] = await sql`SELECT sent_qty, sent_on FROM laundry_batches WHERE id = ${id(req)} AND status = 'out'` as any[];
+    const [b] = await sql`SELECT sent_qty, sent_on, lines_json FROM laundry_batches WHERE id = ${id(req)} AND status = 'out'` as any[];
     if (!b) return res.status(409).json({ error: "This laundry has already been closed." });
-    if (v.returnedQty > b.sent_qty) return res.status(400).json({ error: `Only ${b.sent_qty} pieces were sent.` });
+    const lines: LaundryLine[] | null = b.lines_json ? JSON.parse(b.lines_json) : null;
+    if (v.back) {
+      if (!lines || v.back.length !== lines.length) return res.status(400).json({ error: "This laundry has changed. Refresh the page and try again." });
+      const over = lines.find((l, i) => v.back![i] > l.sent); if (over) return res.status(400).json({ error: `${over.name}: only ${over.sent} sent.` });
+      lines.forEach((l, i) => { l.back = v.back![i]; });
+    } else if (v.returnedQty == null) return res.status(400).json({ error: "Enter the number of pieces that came back." });
+    else if (lines && (lines.length === 1 || v.returnedQty === b.sent_qty)) lines.forEach((l) => { l.back = lines.length === 1 ? v.returnedQty : l.sent; });
+    const total = v.back ? v.back.reduce((t, x) => t + x, 0) : v.returnedQty!;
+    if (total > b.sent_qty) return res.status(400).json({ error: `Only ${b.sent_qty} pieces were sent.` });
     if (v.returnedOn < b.sent_on) return res.status(400).json({ error: "It can't come back before it was sent." });
-    const done = await sql`UPDATE laundry_batches SET status = 'back', returned_qty = ${v.returnedQty}, returned_on = ${v.returnedOn}, note = coalesce(${v.note}, note), closed_by = ${who(req)} WHERE id = ${id(req)} AND status = 'out' RETURNING id` as any[];
+    const done = await sql`UPDATE laundry_batches SET status = 'back', returned_qty = ${total}, lines_json = ${lines ? JSON.stringify(lines) : null}, returned_on = ${v.returnedOn}, note = coalesce(${v.note}, note), closed_by = ${who(req)} WHERE id = ${id(req)} AND status = 'out' RETURNING id` as any[];
     if (!done.length) return res.status(409).json({ error: "This laundry has already been closed." });
     res.json({ ok: true });
   }));

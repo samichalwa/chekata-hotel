@@ -1584,7 +1584,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS laundry_batches (
     id SERIAL PRIMARY KEY, items TEXT NOT NULL, sent_qty INTEGER NOT NULL, sent_on TEXT NOT NULL, sent_to TEXT, returned_qty INTEGER, returned_on TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'out', created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
-  await sql.unsafe(`ALTER TABLE laundry_batches ADD COLUMN IF NOT EXISTS sent_by TEXT, ADD COLUMN IF NOT EXISTS area TEXT`);
+  await sql.unsafe(`ALTER TABLE laundry_batches ADD COLUMN IF NOT EXISTS sent_by TEXT, ADD COLUMN IF NOT EXISTS area TEXT, ADD COLUMN IF NOT EXISTS lines_json TEXT`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS lost_items (
     id SERIAL PRIMARY KEY, item TEXT NOT NULL, place TEXT NOT NULL, found_on TEXT NOT NULL, found_by TEXT, kept_at TEXT, guest TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'kept', closed_on TEXT, given_to TEXT, created_by TEXT, created_at BIGINT NOT NULL, closed_by TEXT)`);
