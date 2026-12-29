@@ -4,6 +4,7 @@
 import { useMemo } from "react";
 import { ClipboardPaste, CheckCircle2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseMpesaMessage, type ParsedMpesa } from "@shared/mpesa";
@@ -39,8 +40,8 @@ export function bankFromSmsAccount<T extends { id: number; accountNumber?: strin
   return hits.length === 1 ? hits[0] : null;
 }
 
-export function PaymentSmsPaste({ value, onChange, onRead, testId = "payment-sms" }: {
-  value: string; onChange: (v: string) => void; onRead: (d: PaymentSmsDetails) => void; testId?: string;
+export function PaymentSmsPaste({ value, onChange, onRead, testId = "payment-sms", compact }: {
+  value: string; onChange: (v: string) => void; onRead: (d: PaymentSmsDetails) => void; testId?: string; /** One line high. */ compact?: boolean;
 }) {
   const d = useMemo(() => readPaymentSms(value), [value]);
   const canPaste = typeof navigator !== "undefined" && !!navigator.clipboard?.readText;
@@ -53,6 +54,14 @@ export function PaymentSmsPaste({ value, onChange, onRead, testId = "payment-sms
     d.payerName && `from ${d.payerName}`,
     d.account && `account ${d.account}`,
   ].filter(Boolean) as string[];
+  if (compact) return (
+    <div className="space-y-1">
+      <Label htmlFor={`${testId}-text`}>Paste M-Pesa message</Label>
+      <div className="flex gap-2"><Input id={`${testId}-text`} value={value} onChange={(e) => take(e.target.value)} placeholder="Fills in the phone, name and code" className="min-w-0 flex-1" data-testid={`input-${testId}`} />
+        {canPaste && <Button type="button" variant="outline" size="icon" aria-label="Paste M-Pesa message" title="Paste" className="shrink-0" onClick={fromClipboard} data-testid={`button-${testId}-paste`}><ClipboardPaste className="h-4 w-4" /></Button>}</div>
+      {value.trim() && <p className={`text-xs ${d.code && d.amount != null ? "text-muted-foreground" : "text-destructive"}`} data-testid={`text-${testId}-read`}>{d.code && d.amount != null ? `Read: ${found.join(" · ")}` : "The code or amount is missing. Paste the full message."}</p>}
+    </div>
+  );
   return (
     <div className="space-y-1.5 rounded-md border border-dashed p-3">
       <div className="flex items-end justify-between gap-2">

@@ -1104,6 +1104,11 @@ export async function registerRoutes(
         sales[leg.showId] = await seatSale(show, leg.seats);
       }
 
+      // Reception sells a seat for exactly what is due. Guests who pay online go through the public booking page.
+      const due = legs.reduce((sum, l) => sum + sales[l.showId].reduce((x, y) => x + y.price, 0), 0);
+      if (due > 0 && !["cash", "mpesa", "card", "bank_transfer"].includes(body.paymentMethod ?? "")) return res.status(400).json({ error: "Choose how the guest paid." });
+      if (due > 0 && body.paymentMethod !== "cash" && !String(body.paymentReference ?? "").trim()) return res.status(400).json({ error: "Enter the payment reference." });
+
       // Check for seat conflicts against existing active bookings.
       const existing = await storage.listMovieSeatBookings();
       for (const leg of legs) {
@@ -1119,7 +1124,6 @@ export async function registerRoutes(
 
       const bookingRef = `MOV-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
       const createdAt = Date.now();
-      let remainingPaid = Math.max(0, Number(body.amountPaid) || 0);
       const created: Awaited<ReturnType<typeof storage.createMovieSeatBooking>>[] = [];
       const lineItems: { label: string; detail?: string; amount: number }[] = [];
       const smsLegLines: string[] = [];
@@ -1129,8 +1133,7 @@ export async function registerRoutes(
         const seatCodes = leg.seats.map((s) => `${s.row}${s.number}`).sort();
         smsLegLines.push(`${show.name} \u2014 ${show.showDate} ${show.startTime}${show.endTime ? `-${show.endTime}` : ""} \u2014 Seat(s): ${seatCodes.join(", ")}`);
         for (const seat of sales[leg.showId]) {
-          const pay = Math.min(remainingPaid, seat.price);
-          remainingPaid -= pay;
+          const pay = seat.price;
           const row = await storage.createMovieSeatBooking({
             showId: leg.showId,
             seatRow: seat.row,

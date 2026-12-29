@@ -1,4 +1,5 @@
 import { WaitingChanges } from "@/components/waiting-changes";
+import { PaymentSmsPaste } from "@/components/payment-sms-paste";
 import { GuestHint } from "@/components/guest-hint";
 import { SeatPlan } from "@/components/seat-plan";
 import { QrCode } from "@/components/qr-code";
@@ -227,10 +228,9 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
-  const [amountPaid, setAmountPaid] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<string>("");
   const [paymentReference, setPaymentReference] = useState<string>("");
-  const [notes, setNotes] = useState("");
+  const [sms, setSms] = useState(""), [smsAmount, setSmsAmount] = useState<number | null>(null);
   const [lastConfirmation, setLastConfirmation] = useState<{ message: string; phone: string; tickets: { b: MovieSeatBooking; show: MovieShow }[] } | null>(null);
   const plan = useSetup()?.setup, [kinds1, setKinds1] = useState<Kinds>({}), [kinds2, setKinds2] = useState<Kinds>({});
 
@@ -243,7 +243,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
 
   const resetForm = () => {
     setShowId1(null); setSeats1(new Set()); setAddSecond(false); setShowId2(null); setSeats2(new Set()); setKinds1({}); setKinds2({});
-    setGuestName(""); setGuestPhone(""); setGuestEmail(""); setAmountPaid(""); setPaymentMethod(""); setPaymentReference(""); setNotes("");
+    setGuestName(""); setGuestPhone(""); setGuestEmail(""); setPaymentMethod(""); setPaymentReference(""); setSms(""); setSmsAmount(null);
   };
 
   const mutation = useMutation({
@@ -254,8 +254,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
       ];
       const res = await apiRequest("POST", "/api/movie-seat-bookings", {
         guestName, guestPhone: guestPhone || null, guestEmail: guestEmail || null,
-        amountPaid: Number(amountPaid) || 0, paymentMethod: paymentMethod || null, paymentReference: paymentReference || null,
-        notes: notes || null, legs,
+        amountPaid: total, paymentMethod: paymentMethod || null, paymentReference: (paymentMethod !== "cash" && paymentReference.trim()) || null, legs,
       });
       return res.json();
     },
@@ -281,20 +280,21 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
       if (paymentMethod || paymentReference) {
         message += ` Payment: ${[paymentMethod, paymentReference].filter(Boolean).join(" / ")}.`;
       }
-      const paidUp = (Number(amountPaid) || 0) + 0.5 >= total;
-      if (paidUp && data.ticketUrl) message += `\n\nYour ticket: ${data.ticketUrl}`;
+
+      if (data.ticketUrl) message += `\n\nYour ticket: ${data.ticketUrl}`;
       message += "\n\nSee you there!";
       if (doc?.id && doc?.publicToken) {
         message += `\n\nView/download your invoice/receipt: ${buildDocumentPdfUrl(doc.id, doc.publicToken)}`;
       }
-      setLastConfirmation({ message, phone: guestPhone, tickets: paidUp ? (data.bookings as MovieSeatBooking[]).flatMap((b) => { const show = shows.find((s) => s.id === b.showId); return show && b.ticketCode ? [{ b, show }] : []; }) : [] });
+      setLastConfirmation({ message, phone: guestPhone, tickets: (data.bookings as MovieSeatBooking[]).flatMap((b) => { const show = shows.find((s) => s.id === b.showId); return show && b.ticketCode ? [{ b, show }] : []; }) });
       queryClient.invalidateQueries({ queryKey: ["/api/movie-holds"] });
       resetForm();
     },
     onError: (err: Error) => toast({ title: "Booking failed", description: err.message, variant: "destructive" }),
   });
 
-  const canSubmit = guestName.trim().length > 0 && seatCount1 > 0 && (!addSecond || seatCount2 > 0) && !mutation.isPending;
+  const short = paymentMethod === "mpesa" && smsAmount !== null && smsAmount + 0.5 < total;
+  const canSubmit = (total <= 0 || (!!paymentMethod && (paymentMethod === "cash" || paymentReference.trim().length > 3) && !short)) && guestName.trim().length > 0 && seatCount1 > 0 && (!addSecond || seatCount2 > 0) && !mutation.isPending;
 
   return (
     <div className="space-y-6">
@@ -309,7 +309,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
           placeholder="Filter shows by name or date (YYYY-MM-DD)"
           data-testid="input-filter-shows"
         />
-        <Select onValueChange={(v) => { setShowId1(Number(v)); setSeats1(new Set()); }} value={showId1 ? String(showId1) : undefined}>
+        <Select onValueChange={(v) => { setShowId1(Number(v)); setSeats1(new Set()); }} value={showId1 ? String(showId1) : ""}>
           <SelectTrigger data-testid="select-booking-show-1"><SelectValue placeholder="Choose a movie / event" /></SelectTrigger>
           <SelectContent>
             {filteredShows.length === 0 ? (
@@ -338,7 +338,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
             <Ticket className="h-4 w-4 text-primary" />
             <h3 className="font-semibold">Show 2</h3>
           </div>
-          <Select onValueChange={(v) => { setShowId2(Number(v)); setSeats2(new Set()); }} value={showId2 ? String(showId2) : undefined}>
+          <Select onValueChange={(v) => { setShowId2(Number(v)); setSeats2(new Set()); }} value={showId2 ? String(showId2) : ""}>
             <SelectTrigger data-testid="select-booking-show-2"><SelectValue placeholder="Choose a second movie / event" /></SelectTrigger>
             <SelectContent>
               {filteredShows.filter((s) => s.id !== showId1).length === 0 ? (
@@ -354,38 +354,20 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
         </Card>
       )}
 
-      <Card className="p-4 space-y-4">
+      <Card className="space-y-3 p-4">
         <h3 className="font-semibold">Guest details & payment</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label>Phone (optional)</Label>
-            <Input value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} placeholder="07XXXXXXXX" data-testid="input-guest-phone" />
-            <GuestHint phone={guestPhone} name={guestName} email={guestEmail} onFill={(v) => { if (v.name !== undefined) setGuestName(v.name); if (v.email !== undefined) setGuestEmail(v.email); }} />
+        <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-4">
+          <div className="col-span-2">
+            <PaymentSmsPaste compact value={sms} testId="movie-sms" onChange={(v) => { setSms(v); if (!v.trim()) setSmsAmount(null); }} onRead={(d) => {
+              setPaymentMethod("mpesa"); setSmsAmount(d.amount); if (d.code) setPaymentReference(d.code);
+              if (d.payerPhone && !guestPhone) setGuestPhone(d.payerPhone.replace(/^254/, "0"));
+              if (d.payerName && !guestName) setGuestName(d.payerName.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
+            }} />
           </div>
-          <div className="space-y-1.5">
-            <Label>Guest name<Req /></Label>
-            <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-guest-name" />
-          </div>
-        </div>
-        <div className="space-y-1.5">
-          <Label>Email (optional — invoice is emailed here)</Label>
-          <Input type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} placeholder="guest@example.com" data-testid="input-guest-email" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-          <div className="space-y-1.5">
-            <Label>Amount paid now (KES)</Label>
-            <Input type="number" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} data-testid="input-booking-amount-paid" />
-          </div>
-          <div className="rounded-md bg-muted p-3 text-sm flex items-center justify-between h-10">
-            <span className="text-muted-foreground">Total due</span>
-            <span className="font-semibold tabular-nums">{formatKES(total)}</span>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label>Payment method</Label>
+          <div className="space-y-1">
+            <Label htmlFor="movie-method">Paid by{total > 0 && <Req />}</Label>
             <Select onValueChange={setPaymentMethod} value={paymentMethod}>
-              <SelectTrigger data-testid="select-booking-payment-method"><SelectValue placeholder="Select method" /></SelectTrigger>
+              <SelectTrigger id="movie-method" data-testid="select-booking-payment-method"><SelectValue placeholder="Choose" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="cash">Cash</SelectItem>
                 <SelectItem value="mpesa">M-Pesa</SelectItem>
@@ -394,19 +376,28 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
-            <Label>Payment reference (optional)</Label>
-            <Input placeholder="M-Pesa code, slip #, etc." value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} data-testid="input-booking-payment-reference" />
+          <div className="space-y-1">
+            <Label htmlFor="movie-ref">Payment reference{!!paymentMethod && paymentMethod !== "cash" && total > 0 && <Req />}</Label>
+            <Input id="movie-ref" disabled={paymentMethod === "cash"} value={paymentMethod === "cash" ? "" : paymentReference} onChange={(e) => setPaymentReference(e.target.value.toUpperCase())} data-testid="input-booking-payment-reference" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="movie-phone">Phone</Label>
+            <Input id="movie-phone" inputMode="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} placeholder="07XXXXXXXX" data-testid="input-guest-phone" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="movie-name">Guest name<Req /></Label>
+            <Input id="movie-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} data-testid="input-guest-name" />
+          </div>
+          <div className="col-span-2 space-y-1">
+            <Label htmlFor="movie-email">Email for the invoice</Label>
+            <Input id="movie-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} data-testid="input-guest-email" />
           </div>
         </div>
-        <div className="space-y-1.5">
-          <Label>Notes (optional)</Label>
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="input-booking-notes" />
-        </div>
-        <div className="flex justify-end">
-          <Button disabled={!canSubmit} onClick={() => mutation.mutate()} data-testid="button-confirm-booking">
-            {mutation.isPending ? "Booking..." : `Confirm booking — ${formatKES(total)}`}
-          </Button>
+        <GuestHint phone={guestPhone} name={guestName} email={guestEmail} onFill={(v) => { if (v.name !== undefined) setGuestName(v.name); if (v.email !== undefined) setGuestEmail(v.email); }} />
+        {short && <p className="text-sm text-destructive" data-testid="text-sms-short">The message is for {formatKES(smsAmount!)}, and {formatKES(total)} is due.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>To pay <b className="tabular-nums" data-testid="text-booking-total">{formatKES(total)}</b></p>
+          <Button disabled={!canSubmit} onClick={() => mutation.mutate()} data-testid="button-confirm-booking">{mutation.isPending ? "Booking…" : "Confirm booking"}</Button>
         </div>
       </Card>
 
@@ -514,9 +505,9 @@ function EditBookingDialog({ booking, show, trigger }: { booking: MovieSeatBooki
             <FormField control={form.control} name="guestEmail" render={({ field }) => (
               <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} value={field.value ?? ""} data-testid="input-edit-guest-email" /></FormControl><FormMessage /></FormItem>
             )} />
-            <FormField control={form.control} name="notes" render={({ field }) => (
+            {booking.notes && <FormField control={form.control} name="notes" render={({ field }) => (
               <FormItem><FormLabel>Notes</FormLabel><FormControl><Textarea {...field} value={field.value ?? ""} data-testid="input-edit-booking-notes" /></FormControl><FormMessage /></FormItem>
-            )} />
+            )} />}
             <DialogFooter className="gap-2 sm:justify-between">
               <Button
                 type="button"

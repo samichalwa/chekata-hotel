@@ -2,8 +2,9 @@
 export type PlanRow = { row: string; seats: number; aisleAfter: number; area: string };
 export type MovieArea = { name: string; extra: number };
 export type TicketKind = { name: string; off: number };
-export type MovieSetup = { rows: PlanRow[]; closed: string[]; areas: MovieArea[]; kinds: TicketKind[]; holdMinutes: number; opensBefore: number; ticketWidth: 58 | 80; snackIds: number[] };
-export const MOVIE_START: MovieSetup = { rows: ["A", "B", "C", "D", "E", "F", "G"].map((row) => ({ row, seats: 7, aisleAfter: 0, area: "" })), closed: [], areas: [], kinds: [{ name: "Adult", off: 0 }], holdMinutes: 10, opensBefore: 60, ticketWidth: 80, snackIds: [] };
+export type MovieSetup = { rows: PlanRow[]; closed: string[]; areas: MovieArea[]; kinds: TicketKind[]; holdMinutes: number; opensBefore: number; ticketWidth: 58 | 80; snackIds: number[]; /** The entrance, beside the first or last seat of a row. */ door: MovieEntrance | null };
+export type MovieEntrance = { row: string; side: "left" | "right" };
+export const MOVIE_START: MovieSetup = { rows: ["A", "B", "C", "D", "E", "F", "G"].map((row) => ({ row, seats: 7, aisleAfter: 0, area: "" })), closed: [], areas: [], kinds: [{ name: "Adult", off: 0 }], holdMinutes: 10, opensBefore: 60, ticketWidth: 80, snackIds: [], door: { row: "F", side: "left" } };
 export type Snack = { id: number; name: string; price: number };
 export type SnackLine = { menuItemId: number; name: string; price: number; quantity: number };
 export type MovieSetupHome = { setup: MovieSetup; snacks: Snack[]; dishes: Snack[]; /** The standard price a new show takes. */ ticketPrice?: number };
