@@ -20,7 +20,7 @@ import { eventMoved } from "./event-sheets";
 import { creditAndSettle, moneyDate } from "./settlements";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
 import { sendSms } from "./sms";
-import { nextPage } from "./stamp";
+import { drawReportEnd, nextPage, stampFor } from "./stamp";
 import { parseReceiptPosting } from "@shared/receipt-posting";
 import { PAYERS, linesTotal, type BookingLine, type ExtraLine, type Group, type Payer } from "@shared/booking-lines";
 import { firstName } from "@shared/names";
@@ -300,7 +300,8 @@ export function registerGroupRoutes(app: Express, { checkRecordPayment }: { chec
     }
     if (!list.length) doc.font("Helvetica").fontSize(10).fillColor(muted).text("This group has no rooms.", 58, y + 10);
     const others = [...g.halls.filter((h) => h.status !== "cancelled").map((h) => `${h.hall}, ${day(h.date)}${h.startTime ? `, ${h.startTime}${h.endTime ? ` to ${h.endTime}` : ""}` : ""}`), ...g.extras.filter((e) => e.status !== "cancelled").map((e) => `${e.description}, ${day(e.date)}, ${e.quantity}`)];
-    if (others.length) { y += 20; if (y + 20 + others.length * 14 > 760) y = nextPage(doc, `Room list, ${g.name}`); doc.font("Helvetica-Bold").fontSize(10).fillColor(dark).text("Also booked", 50, y, { width: 495 }).font("Helvetica").fontSize(9.5); for (const o of others) doc.text(o, { width: 495 }); }
+    if (others.length) { y += 20; if (y + 20 + others.length * 14 > 760) y = nextPage(doc, `Room list, ${g.name}`); doc.font("Helvetica-Bold").fontSize(10).fillColor(dark).text("Also booked", 50, y, { width: 495 }).font("Helvetica").fontSize(9.5); for (const o of others) doc.text(o, { width: 495 }); y = doc.y; } else if (!list.length) y += 26;
+    drawReportEnd(doc, y, await stampFor("room_list"), () => nextPage(doc, `Room list, ${g.name}`));
     doc.end();
     res.setHeader("Content-Type", "application/pdf"); res.setHeader("Content-Disposition", `inline; filename="room-list-${g.number}.pdf"`); res.send(await ended);
   }));

@@ -7,6 +7,15 @@ export const STAMP_DOCS = [
   { key: "picking_slip", label: "Picking slips", when: "Once the requisition is approved" },
   { key: "quotation", label: "Quotations", when: "When the quotation is printed or sent" },
   { key: "return_note", label: "Goods return notes", when: "When the return is recorded" },
+  { key: "daily_report", label: "Daily close reports", when: "Every copy" },
+  { key: "shift_report", label: "Shift reports", when: "Once the cashier has closed the shift" },
+  { key: "bank_matching", label: "Bank matching reports", when: "Once the month is completed" },
+  { key: "water_statement", label: "Water statements", when: "Every copy" },
+  { key: "company_statement", label: "Company statements", when: "Every copy" },
+  { key: "maintenance_report", label: "Maintenance reports", when: "Every copy" },
+  { key: "event_sheet", label: "Event work sheets", when: "Unless the event is cancelled" },
+  { key: "room_list", label: "Group room lists", when: "Every copy" },
+  { key: "stock_take", label: "Stock take sheets", when: "Every copy" },
 ] as const;
 export type StampDoc = (typeof STAMP_DOCS)[number]["key"];
 export type StampSettings = { docs: StampDoc[]; custom: boolean; preview: string; updatedBy: string | null; updatedAt: number | null };

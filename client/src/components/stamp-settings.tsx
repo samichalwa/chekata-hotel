@@ -36,7 +36,7 @@ export function StampSettingsCard() {
     <Card className="mt-4 space-y-4 p-4" data-testid="card-document-stamp">
       <div>
         <h3 className="flex items-center gap-2 font-semibold"><Stamp className="h-4 w-4" />Document stamp</h3>
-        <p className="text-sm text-muted-foreground">Printed with signature lines at the end of the documents ticked here. Drafts, rejected and cancelled documents never carry it.</p>
+        <p className="text-sm text-muted-foreground">Printed with signature lines at the end of the documents ticked here. Drafts, rejected and cancelled documents, receipts and payslips never carry it.</p>
       </div>
       <div className="flex flex-wrap gap-6">
         <div className="w-44 space-y-2">
@@ -47,7 +47,7 @@ export function StampSettingsCard() {
           <Button size="sm" variant="outline" className="w-full" onClick={() => file.current?.click()} data-testid="button-replace-stamp"><Upload className="mr-1 h-4 w-4" />Replace picture</Button>
           {(image ? true : image === undefined && data.custom) && <Button size="sm" variant="ghost" className="w-full" onClick={() => setImage(data.custom ? null : undefined)} data-testid="button-reset-stamp"><RotateCcw className="mr-1 h-4 w-4" />Use Chekata stamp</Button>}
         </div>
-        <div className="min-w-0 flex-1 basis-64 space-y-3">
+        <div className="grid min-w-0 flex-1 basis-64 content-start gap-x-6 gap-y-3 sm:grid-cols-2">
           {STAMP_DOCS.map((d) => (
             <label key={d.key} className="flex items-start gap-2 text-sm">
               <Checkbox className="mt-0.5" checked={docs.includes(d.key)} onCheckedChange={(c) => setDocs(c === true ? [...docs, d.key] : docs.filter((k) => k !== d.key))} data-testid={`checkbox-stamp-${d.key}`} />

@@ -18,7 +18,7 @@ import { inFlight } from "./payment-refs";
 import { invoicePaymentLines } from "./pdf";
 import { applyCustomerPayment, closeBill, customerBill, getCustomer, hasPendingCustomerPayment } from "./pos";
 import { ShopError, kes, n, r2, str, who, wrap } from "./shop";
-import { stampDate } from "./stamp";
+import { stampDate, stampFor } from "./stamp";
 import { LINK_KINDS, statementOf, type Company, type CompanyCharge, type LinkKind, type PartKind } from "@shared/companies";
 import { firstName } from "@shared/names";
 
@@ -97,7 +97,7 @@ const setStatus = (kind: LinkKind, id: number, from: string, to: string) => {
 };
 
 async function statementPdf(c: Company, month: string) {
-  const s = statementOf(c, month, hotelToday()), settings = await storage.getSettings(), num = (v: number) => (v ? r2(v).toLocaleString("en-KE", { maximumFractionDigits: 2 }) : "");
+  const s = statementOf(c, month, hotelToday()), settings = await storage.getSettings(), stamp = await stampFor("company_statement"), num = (v: number) => (v ? r2(v).toLocaleString("en-KE", { maximumFractionDigits: 2 }) : "");
   const label = new Date(`${month}-15`).toLocaleDateString("en-GB", { month: "long", year: "numeric" }), pay: string[] = []; let head = "";
   for (const l of invoicePaymentLines(settings, c.number)) if (l.heading) { head = l.text; pay.push(`${head}: `); } else pay[pay.length - 1] += `${pay[pay.length - 1].endsWith(": ") ? "" : ", "}${l.label} ${l.text}`;
   const pdf = await sheetPdf({
@@ -107,7 +107,7 @@ async function statementPdf(c: Company, month: string) {
     rows: [[day(s.from), "Balance brought forward", "", "", num(s.opening) || "0"], ...s.lines.map((l) => [day(l.date), l.what, num(l.charge), num(l.paid), num(l.balance) || "0"])],
     total: [s.closing < 0 ? "Paid ahead" : "Balance due", Math.abs(s.closing)],
     notes: [...(s.closing > 0.5 ? [s.overdue > 0.5 ? `Overdue: ${kes(s.overdue)}. Not yet due: ${kes(s.closing - s.overdue)}.` : "Nothing is overdue.", ...pay] : [])],
-    sign: [], stamp: null, stampDate: "",
+    ...(stamp ? { sign: [{ label: "Authorised signature" }, { label: "Name and date" }], stamp, stampDate: stampDate(Date.now()) } : { sign: [], stamp: null, stampDate: "" }),
   });
   return { pdf, s, label, name: `Statement-${c.number}-${month}.pdf` };
 }

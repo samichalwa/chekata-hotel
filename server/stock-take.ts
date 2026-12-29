@@ -1,4 +1,5 @@
 // Stock take sheets: what the records say each store holds, with a blank column for what is counted. One store or all of them, as a PDF or an Excel file.
+import { SIGN_H, drawSignBlock, stampDate, stampFor } from "./stamp";
 import type { Express, Request } from "express";
 import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
@@ -30,7 +31,7 @@ const HEAD = ["No.", "Code", "Item", "Shelf / bin", "Unit", "Stock at Hand", "Ph
 const stamp = () => new Date().toLocaleString("en-GB", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 async function pdf(list: Sheet[], by: string): Promise<Buffer> {
-  const name = companyDisplayName(await storage.getSettings() as any), at = stamp();
+  const name = companyDisplayName(await storage.getSettings() as any), at = stamp(), seal = await stampFor("stock_take");
   return new Promise((resolve, reject) => {
     // The bottom margin is 0 so the page number can sit in it; rows stop at END.
     const doc = new PDFDocument({ size: "A4", margins: { top: 40, left: 40, right: 40, bottom: 0 }, autoFirstPage: false, bufferPages: true, info: { Title: "Stock take sheets" } }), chunks: Buffer[] = [];
@@ -61,10 +62,11 @@ async function pdf(list: Sheet[], by: string): Promise<Buffer> {
         y += h;
       };
       s.lines.forEach((l, i) => row([String(i + 1), l.code, l.name, l.place, l.unit, l.stock.toLocaleString("en-KE"), ""]));
-      if (y + 96 + COUNT_LINES * 22 > END) { newPage(s); head(); }
+      if (y + (seal ? SIGN_H + 26 : 96) + COUNT_LINES * 22 > END) { newPage(s); head(); }
       const title = s.lines.length ? "Found but not listed" : emptyText(s);
       doc.lineWidth(0.6).strokeColor(rule).rect(L, y, R - L, 18).stroke(); doc.font("Helvetica-Oblique").fontSize(8.5).fillColor(muted).text(title, L + 4, y + 5); y += 18;
       for (let i = 0; i < COUNT_LINES; i++) row(["", "", "", "", "", "", ""]);
+      if (seal) { drawSignBlock(doc, y + 8, ["Counted by", "Checked by"].map((t) => ({ label: `${t}: name, signature, date` })), seal, stampDate(Date.now())); continue; }
       y += 34;
       ["Counted by", "Checked by"].forEach((t, i) => { const sx = i ? 310 : L; doc.moveTo(sx, y).lineTo(sx + 245, y).lineWidth(0.6).strokeColor(dark).stroke(); doc.font("Helvetica").fontSize(8.5).fillColor(muted).text(`${t}: name, signature, date`, sx, y + 5); });
     }

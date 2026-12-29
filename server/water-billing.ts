@@ -2,6 +2,7 @@
 // monthly readings, monthly bills (balance brought forward), payments with receipts, statements.
 // Bills are invoices in the documents table (category "water_bill") so they email as PDFs, show in
 // Invoices & Receipts, carry the water tax from Settings, and receipts post via Receipts to Finance.
+import { drawReportEnd, nextPage, stampFor } from "./stamp";
 import { holdPrices } from "./changes";
 import { deniedMessage } from "@shared/access-map";
 import { may } from "./access-store";
@@ -405,6 +406,7 @@ async function statementPdf(st: NonNullable<Awaited<ReturnType<typeof statement>
   doc.font("Helvetica-Bold").fontSize(11).fillColor(st.balance > 0.5 ? brand : dark)
     .text(st.balance >= -0.5 ? `Balance due: ${kesExact(Math.max(0, st.balance))}` : `In credit: ${kesExact(-st.balance)}`, 300, y + 32, { width: 247, align: "right" });
   doc.font("Helvetica").fontSize(8).fillColor(muted).text("All amounts in Kenya Shillings (KES), tax inclusive.", 48, y + 36, { width: 240 });
+  drawReportEnd(doc, y + 50, await stampFor("water_statement"), () => nextPage(doc, `Water statement, ${c.name}`));
   doc.end();
   return done;
 }

@@ -11,7 +11,7 @@ import { companyDisplayName, drawCompanyHeaderName } from "./pdf";
 import { idOf, postJournal, signed } from "./payables";
 import { NOT_SELF_POSTED, ORIGINAL_DOC, receivedOn } from "./receipt-posting";
 import { ShopError, kes, n, r2, who, wrap } from "./shop";
-import { nextPage } from "./stamp";
+import { SIGN_H, drawSignBlock, nextPage, stampDate, stampFor } from "./stamp";
 import { RECEIPT_CATEGORIES, RECEIPT_METHODS, parseReceiptPosting } from "@shared/receipt-posting";
 import { SHIFT_STATUS, type Shift, type ShiftLine } from "@shared/cash-shifts";
 
@@ -219,7 +219,7 @@ export function registerCashShiftRoutes(app: Express) {
 }
 
 async function shiftPdf(s: Shift): Promise<Buffer> {
-  const settings = await storage.getSettings();
+  const settings = await storage.getSettings(), stamp = s.closedAt ? await stampFor("shift_report") : null;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [];
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
@@ -252,6 +252,11 @@ async function shiftPdf(s: Shift): Promise<Buffer> {
       if (y + h > 740) { y = nextPage(doc, `SHIFT REPORT No. ${s.id}`); head(); doc.font("Helvetica").fontSize(9); }
       doc.fillColor(dark); cells.forEach((c, i) => doc.text(c, cols[i][1], y, { width: cols[i][2] - (i === 5 ? 0 : 4), align: cols[i][3] }));
       y += h;
+    }
+    if (stamp) {
+      if (y + 10 + SIGN_H > 780) y = nextPage(doc, `SHIFT REPORT No. ${s.id}`);
+      drawSignBlock(doc, Math.max(y + 10, 640), ["Cashier", "Received by"].map((t) => ({ label: `${t}: name, signature, date` })), stamp, stampDate(s.closedAt));
+      return doc.end();
     }
     if (y + 80 > 760) y = nextPage(doc, `SHIFT REPORT No. ${s.id}`);
     y = Math.max(y + 40, 640);

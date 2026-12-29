@@ -15,6 +15,7 @@ import type { Settings } from "@shared/schema";
 import { sql, storage } from "./storage";
 import { buildDirectorSummary, hotelToday, notifyUserIds } from "./director";
 import { companyDisplayName, drawCompanyHeaderName, LOGO_EXISTS, LOGO_PATH } from "./pdf";
+import { drawReportEnd, nextPage, stampFor } from "./stamp";
 import { sendTransactionalEmail } from "./email";
 import { sendSms } from "./sms";
 import { getCurrentEnvironment, runWithEnvironment, type DbEnvironment } from "./db-context";
@@ -83,7 +84,8 @@ export function dailyReportText(s: Summary, hotelName: string): string {
   return lines.join("\n");
 }
 
-export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buffer> {
+export async function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buffer> {
+  const stamp = await stampFor("daily_report");
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
     const chunks: Buffer[] = [];
@@ -248,6 +250,8 @@ export function buildDailyReportPdf(settings: Settings, s: Summary): Promise<Buf
       table([["Level", W * 0.12, "left"], ["Alert", W * 0.88, "left"]], s.alerts.map((a) => [sev[a.severity], a.detail ? `${a.title} — ${a.detail}` : a.title]));
     }
     }
+
+    drawReportEnd(doc, y, stamp, () => nextPage(doc, `Daily close report, ${longDate(s.date)}`), undefined, 790);
 
     // ---- Footer on every page ----
     const range = doc.bufferedPageRange();

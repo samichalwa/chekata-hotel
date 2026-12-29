@@ -14,11 +14,13 @@ export const createStampTable = (db: any) => db.unsafe(`CREATE TABLE IF NOT EXIS
   id INTEGER PRIMARY KEY CHECK (id = 1), docs TEXT NOT NULL, image TEXT, updated_by TEXT, updated_at BIGINT)`);
 
 const KEYS = STAMP_DOCS.map((d) => d.key) as StampDoc[];
+// What there was to choose from before each choice kept its own list.
+const FIRST = ["invoice", "purchase_order", "payment_voucher", "credit_note", "picking_slip", "return_note"];
 async function read() {
   const [r] = await sql`SELECT * FROM document_stamp WHERE id = 1` as any[];
   let docs = KEYS;
   // A kind added after the choice was made carries the stamp until it is switched off.
-  if (r) try { const on = JSON.parse(r.docs) as string[], known = r.known ? JSON.parse(r.known) as string[] : KEYS.filter((k) => k !== "quotation"); docs = KEYS.filter((k) => on.includes(k) || !known.includes(k)); } catch { /* keep them all */ }
+  if (r) try { const on = JSON.parse(r.docs) as string[], known = r.known ? JSON.parse(r.known) as string[] : FIRST; docs = KEYS.filter((k) => on.includes(k) || !known.includes(k)); } catch { /* keep them all */ }
   return { docs, image: (r?.image ?? null) as string | null, updatedBy: (r?.updated_by ?? null) as string | null, updatedAt: r?.updated_at ? Number(r.updated_at) : null };
 }
 const bytes = (url: string) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
@@ -94,6 +96,17 @@ export function drawSignBeside(doc: PDFKit.PDFDocument, y: number, stamp: Stamp,
   drawStamp(doc, stamp, 445, y + 46, 92, date);
   doc.moveTo(350, y + 119).lineTo(545, y + 119).lineWidth(0.7).strokeColor("#2a2118").stroke();
   doc.font("Helvetica").fontSize(9).fillColor("#6b6157").text("Authorised signature, name and date", 350, y + 124, { width: 195, align: "center", lineBreak: false });
+}
+
+/** Signature lines and the stamp at the end of a report. They shrink to fit what is left of the page before `fresh` starts another. */
+export function drawReportEnd(doc: PDFKit.PDFDocument, y: number, stamp: Stamp | null, fresh: () => number, date = stampDate(Date.now()), bottom = 780) {
+  if (!stamp) return;
+  y += 10;
+  if (bottom - y < 76) y = fresh() + 6;
+  if (bottom - y >= SIGN_H) return drawSignBlock(doc, y, [{ label: "Authorised signature" }, { label: "Name and date" }], stamp, date);
+  doc.moveTo(50, y + 44).lineTo(290, y + 44).lineWidth(0.7).strokeColor("#2a2118").stroke();
+  doc.font("Helvetica").fontSize(9).fillColor("#6b6157").text("Authorised signature, name and date", 50, y + 49, { width: 240, lineBreak: false });
+  drawStamp(doc, stamp, 480, y + 38, 74, date);
 }
 
 export const stampDate = (t: number | string | null | undefined) => new Date(typeof t === "string" ? `${t}T12:00:00+03:00` : t ?? Date.now()).toLocaleDateString("en-GB", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric" });

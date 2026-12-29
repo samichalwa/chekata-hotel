@@ -12,7 +12,7 @@ import { duplicateRefMessage, findReferenceUse, isRealRef, normalizeRef } from "
 import { idOf, isDate, postJournal, signed } from "./payables";
 import { companyDisplayName, drawCompanyHeaderName } from "./pdf";
 import { ShopError, kes, n, r2, who, wrap } from "./shop";
-import { nextPage } from "./stamp";
+import { drawReportEnd, nextPage, stampDate, stampFor } from "./stamp";
 import type { AppEntry, BankLine, Matching, StatementColumn, StatementMap, StatementPreview } from "@shared/bank-matching";
 
 const P = "/api/finance/bank-accounts/:id/matching";
@@ -330,7 +330,7 @@ export function registerBankMatchingRoutes(app: Express) {
 }
 
 async function reportPdf(m: Matching): Promise<Buffer> {
-  const settings = await storage.getSettings();
+  const settings = await storage.getSettings(), stamp = m.complete ? await stampFor("bank_matching") : null;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 }), chunks: Buffer[] = [], dark = "#2a2118", muted = "#6b6157", rule = "#d9d0c4", title = `BANK MATCHING ${m.account.name}, ${monthName(m.month!)}`;
     doc.on("data", (c) => chunks.push(c)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
@@ -356,6 +356,7 @@ async function reportPdf(m: Matching): Promise<Buffer> {
     list("In the app but not at the bank yet", m.missingInBank.map((e) => [e.date, e.text, e.amount]));
     list("At the bank but not in the app", m.lines.filter((l) => !l.how).map((l) => [l.date, [l.reference, l.details].filter(Boolean).join("  "), l.amount]));
     list("Matched in the month", m.lines.filter((l) => l.how).map((l) => [l.date, [l.reference, l.details].filter(Boolean).join("  "), l.amount]));
+    drawReportEnd(doc, y, stamp, () => nextPage(doc, title), stampDate(m.complete && Number(m.complete.at)));
     doc.end();
   });
 }

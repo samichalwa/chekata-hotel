@@ -1,4 +1,4 @@
-import { SIGN_H, drawSignBeside, drawSignBlock, nextPage, type Stamp } from "./stamp";
+import { SIGN_H, drawReportEnd, drawSignBeside, drawSignBlock, nextPage, stampFor, type Stamp } from "./stamp";
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
@@ -573,7 +573,8 @@ const MAINT_STATUS_LABEL: Record<string, string> = {
 
 // Lightweight, non-billing report for a maintenance issue (deliberately kept separate from
 // buildDocumentPdf/DocPayload, which is billing-specific — an issue has no amount/tax concept).
-export function buildMaintenanceReportPdf(settings: Settings, issue: MaintenanceIssue): Promise<Buffer> {
+export async function buildMaintenanceReportPdf(settings: Settings, issue: MaintenanceIssue): Promise<Buffer> {
+  const stamp = await stampFor("maintenance_report");
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     const chunks: Buffer[] = [];
@@ -639,15 +640,18 @@ export function buildMaintenanceReportPdf(settings: Settings, issue: Maintenance
       doc.fillColor(dark).fontSize(10).font("Helvetica-Bold").text("Description", 50, y);
       y += 14;
       doc.fillColor(dark).fontSize(10).font("Helvetica").text(issue.description, 50, y, { width: 495 });
-      y += doc.heightOfString(issue.description, { width: 495 }) + 16;
+      y = doc.y + 16; // it may have run on to another page
     }
 
+    const more = () => nextPage(doc, `Maintenance report MNT-${String(issue.id).padStart(5, "0")}`);
     if (issue.notes) {
+      if (y > 700) y = more();
       doc.fillColor(dark).fontSize(10).font("Helvetica-Bold").text("Notes", 50, y);
       y += 14;
       doc.fillColor(dark).fontSize(10).font("Helvetica").text(issue.notes, 50, y, { width: 495 });
-      y += doc.heightOfString(issue.notes, { width: 495 }) + 16;
+      y = doc.y + 16;
     }
+    drawReportEnd(doc, y, stamp, more, undefined, 750);
 
     doc.font("Helvetica").fontSize(8).fillColor(muted)
       .text(`${companyDisplayName(settings)} — Maintenance & Facilities`, 50, 760, { width: 495, align: "center" });

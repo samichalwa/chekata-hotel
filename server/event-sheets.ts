@@ -8,7 +8,7 @@ import { hotelToday, notifyHolders, notifyUserByFullName } from "./director";
 import { idOf } from "./payables";
 import { companyDisplayName, drawCompanyHeaderName } from "./pdf";
 import { ShopError, n, str, who, wrap } from "./shop";
-import { nextPage } from "./stamp";
+import { drawReportEnd, nextPage, stampFor } from "./stamp";
 import { EMPTY_SHEET, type EventSheet, type SheetChoices, type SheetData } from "@shared/event-sheets";
 
 const P = "/api/event-sheets", LINK = "/event-sheets";
@@ -54,6 +54,7 @@ export async function eventMoved(id: number, by: string) {
 }
 
 async function pdf(s: EventSheet): Promise<Buffer> {
+  const stamp = s.status === "cancelled" ? null : await stampFor("event_sheet");
   const settings = await storage.getSettings(), d = s.data, doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true, info: { Title: `Event work sheet, ${s.client}` } }), chunks: Buffer[] = [], ended = new Promise<Buffer>((ok) => { doc.on("data", (c) => chunks.push(c)); doc.on("end", () => ok(Buffer.concat(chunks))); });
   const accent = "#b5502f", dark = "#2a2118", muted = "#6b6157", rule = "#d9d0c4";
   let y = 92;
@@ -83,7 +84,8 @@ async function pdf(s: EventSheet): Promise<Buffer> {
   table("Food and drinks", [["Serve at", 58, 50], ["What", 115, 205], ["Quantity", 328, 60], ["Note", 392, 148]], d.meals.map((m) => [m.time, m.what, m.quantity, m.note]));
   table("What to do", [["Time", 58, 50], ["Task", 115, 270], ["Team", 392, 148]], d.tasks.map((t) => [t.time, t.what, t.team]));
   table("Equipment", [["Quantity", 58, 50], ["Item", 115, 425]], d.equipment.map((e) => [e.quantity, e.item]));
-  if (d.notes) { doc.font("Helvetica").fontSize(10); const h = doc.heightOfString(d.notes, { width: 495 }); y += 6; room(h + 20); doc.font("Helvetica-Bold").fontSize(11).fillColor(dark).text("Special requests", 50, y); doc.font("Helvetica").fontSize(10).text(d.notes, 50, y + 16, { width: 495 }); }
+  if (d.notes) { doc.font("Helvetica").fontSize(10); const h = doc.heightOfString(d.notes, { width: 495 }); y += 6; room(h + 20); doc.font("Helvetica-Bold").fontSize(11).fillColor(dark).text("Special requests", 50, y); doc.font("Helvetica").fontSize(10).text(d.notes, 50, y + 16, { width: 495 }); y += h + 16; }
+  drawReportEnd(doc, y, stamp, () => nextPage(doc, `Event work sheet, ${s.client}`));
   doc.end(); return ended;
 }
 
