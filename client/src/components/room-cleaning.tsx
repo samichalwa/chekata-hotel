@@ -66,7 +66,9 @@ export function StartButton({ job, room, cleaners }: { job: Job; room: CleanRoom
 }
 
 type Entry = { done?: boolean; note: string; used: string; replacing: boolean; replace: string; replaceWhy: string };
-/** The cleaner's checklist. Each line is Done, or Not done with a reason. */
+/** Equipment is Working or Not working; everything else is Done or Not done. */
+const doneWord = (g: CleanGroup, ok: boolean) => g === "working" ? (ok ? "Working" : "Not working") : ok ? "Done" : "Not done";
+/** The cleaner's checklist. Each line is marked, with a reason when it is not done or not working. */
 export function FinishDialog({ job, room, board, onClose }: { job: Job; room: CleanRoom; board: CleanBoard; onClose: () => void }) {
   const items = linesFor(board.checklist, job.kind, job.linenDue), before = new Map(job.lines.map((l) => [l.id, l])), again = job.lines.length > 0, asked = job.kind === "request";
   const [v, setV] = useState<Record<string, Entry>>(() => Object.fromEntries(items.map((i) => {
@@ -85,7 +87,7 @@ export function FinishDialog({ job, room, board, onClose }: { job: Job; room: Cl
   });
   return <Dialog open onOpenChange={(o) => !o && onClose()}><DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
     <DialogHeader><DialogTitle>{asked ? `Finish the request for ${room.name}` : `Checklist for ${room.name}`}</DialogTitle>
-      <DialogDescription>{job.request ? `Guest asked: ${job.request}` : "Mark each item Done, or Not done with the reason."}</DialogDescription></DialogHeader>
+      <DialogDescription>{job.request ? `Guest asked: ${job.request}` : "Mark every item. If one is not done or not working, say why."}</DialogDescription></DialogHeader>
     {job.returnReason && <p className="rounded-md border border-destructive/40 p-2 text-sm" data-testid="text-return-reason"><span className="font-medium">Sent back:</span> {job.returnReason}</p>}
     <div className="space-y-4">
       {(Object.keys(CLEAN_GROUPS) as CleanGroup[]).map((g) => {
@@ -93,14 +95,14 @@ export function FinishDialog({ job, room, board, onClose }: { job: Job; room: Cl
         if (!list.length) return null;
         return <section key={g}>
           <div className="mb-1 flex min-h-8 items-center justify-between"><h3 className="text-sm font-semibold">{CLEAN_GROUPS[g]}{asked && <span className="font-normal text-muted-foreground"> given to the guest</span>}</h3>
-            {!asked && list.length > 1 && <Button type="button" size="sm" variant="ghost" onClick={() => list.forEach((i) => set(i.id, { done: true }))} data-testid={`button-all-${g}`}>All done</Button>}</div>
+            {!asked && list.length > 1 && <Button type="button" size="sm" variant="ghost" onClick={() => list.forEach((i) => set(i.id, { done: true }))} data-testid={`button-all-${g}`}>{g === "working" ? "All working" : "All done"}</Button>}</div>
           <ul className="divide-y divide-border rounded-md border border-border">
             {list.map((i) => { const e = v[i.id], n = left(i.itemId); return <li key={i.id} className="space-y-2 px-3 py-2">
               <div className="flex items-center justify-between gap-2"><span className="min-w-0 text-sm">{i.name}{g === "linen" ? ` (${i.pieces})` : ""}</span>
                 {!asked && <span className="flex shrink-0 gap-1">
-                  <Button type="button" size="sm" variant={e.done === true ? "default" : "outline"} aria-pressed={e.done === true} onClick={() => set(i.id, { done: true })} data-testid={`button-done-${i.id}`}>Done</Button>
-                  <Button type="button" size="sm" variant={e.done === false ? "destructive" : "outline"} aria-pressed={e.done === false} onClick={() => set(i.id, { done: false })} data-testid={`button-notdone-${i.id}`}>Not done</Button></span>}</div>
-              {e.done === false && <Input aria-label={`Reason ${i.name} was not done (required)`} placeholder={g === "working" ? "What is wrong *" : "Reason *"} maxLength={200} value={e.note} onChange={(x) => set(i.id, { note: x.target.value })} data-testid={`input-reason-${i.id}`} />}
+                  <Button type="button" size="sm" variant={e.done === true ? "default" : "outline"} aria-pressed={e.done === true} onClick={() => set(i.id, { done: true })} data-testid={`button-done-${i.id}`}>{doneWord(g, true)}</Button>
+                  <Button type="button" size="sm" variant={e.done === false ? "destructive" : "outline"} aria-pressed={e.done === false} onClick={() => set(i.id, { done: false })} data-testid={`button-notdone-${i.id}`}>{doneWord(g, false)}</Button></span>}</div>
+              {e.done === false && <Input aria-label={g === "working" ? `What is wrong with ${i.name} (required)` : `Reason ${i.name} was not done (required)`} placeholder={g === "working" ? "What is wrong *" : "Reason *"} maxLength={200} value={e.note} onChange={(x) => set(i.id, { note: x.target.value })} data-testid={`input-reason-${i.id}`} />}
               {g === "toiletries" && (i.itemId || asked) && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Label htmlFor={`used-${i.id}`} className="text-xs font-normal">{again ? "Extra used" : "Used"}</Label>
                 <Input id={`used-${i.id}`} type="number" min={0} max={50} inputMode="numeric" className="h-8 w-16" value={e.used} onChange={(x) => set(i.id, { used: x.target.value })} data-testid={`input-used-${i.id}`} />{n !== null && <span>{n} available in the store</span>}</div>}
               {g === "linen" && (e.replacing
@@ -131,7 +133,7 @@ export function CleanLines({ lines }: { lines: CleanResult[] }) {
     return list.length ? <section key={g}><h3 className="mb-1 text-sm font-semibold">{CLEAN_GROUPS[g]}</h3><ul className="divide-y divide-border rounded-md border border-border">
       {list.map((l) => <li key={l.id} className="flex items-start justify-between gap-3 px-3 py-1.5 text-sm"><span className="min-w-0">{l.name}{l.used > 0 && ` (${l.used} used)`}
         {(l.note || l.replace > 0) && <span className="block text-xs text-muted-foreground">{[l.note, l.replace > 0 && `${l.replace} torn or missing: ${l.replaceWhy}`, l.issueId && `Fault reported, job ${l.issueId}`].filter(Boolean).join(". ")}</span>}</span>
-        <span className={l.done ? "shrink-0 text-muted-foreground" : "shrink-0 font-medium text-destructive"}>{l.done ? "Done" : "Not done"}</span></li>)}</ul></section> : null;
+        <span className={l.done ? "shrink-0 text-muted-foreground" : "shrink-0 font-medium text-destructive"}>{doneWord(g, l.done)}</span></li>)}</ul></section> : null;
   })}</div>;
 }
 

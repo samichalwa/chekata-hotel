@@ -20,7 +20,7 @@ import { CLEAN_GROUPS, type CleanGroup, type CleanItem, type CleaningSetup } fro
 type SetupData = { setup: CleaningSetup; on: boolean; stores: { id: number; name: string }[]; accounts: { id: number; code: string; name: string }[]; items: { id: number; code: string; name: string; unit: string }[] };
 const HELP: Record<CleanGroup, string> = {
   linen: "The number is the pieces in the room. Changed after check-out, and for a guest staying on as set above. It goes to Laundry, not to the store. New linen is requested on an internal requisition, with the reason.",
-  toiletries: "The number is the pieces put in the room. The stock item is requested from the store each time it is used in a room.", cleaning: "", tidiness: "", working: "Marked Not done, it is reported to maintenance.",
+  toiletries: "The number is the pieces put in the room. The stock item is requested from the store each time it is used in a room.", cleaning: "", tidiness: "", working: "If the cleaner marks an item Not working, a maintenance job is opened.",
 };
 
 export function HousekeepingSetup() {
@@ -91,7 +91,7 @@ export function CleaningReport() {
       <div className="grid gap-4 lg:grid-cols-2">
         {box("Cleaners", !r.people.length && "No rooms were cleaned in these dates.", ["Cleaner", "Rooms", "Average time", "Sent back"], r.people.map((p) => [p.name, p.rooms, `${p.minutes} min`, p.back]))}
         {box("Rooms", !r.rooms.length && "No rooms were cleaned in these dates.", ["Room", "Cleans", "Cost of items issued"], r.rooms.map((x) => [x.name, x.cleans, formatKES(x.cost)]))}
-        {box("Often not done", !r.misses.length && "Every checklist item was done.", ["Item", "Times"], r.misses.map((m) => [<>{m.name}<span className="block text-xs font-normal text-muted-foreground">{m.why}</span></>, m.times]))}
+        {box("Often not done or not working", !r.misses.length && "Nothing was marked not done or not working.", ["Item", "Times"], r.misses.map((m) => [<>{m.name}<span className="block text-xs font-normal text-muted-foreground">{m.why}</span></>, m.times]))}
         {box("Sent back", !r.back.length && "No room was sent back.", ["Room and reason", "When"], r.back.map((b) => [<>{b.room}, {b.cleaner}<span className="block text-xs font-normal text-muted-foreground">{b.reason} ({b.by})</span></>, formatDate(new Date(b.at).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }))]))}
       </div></>}
   </div>;

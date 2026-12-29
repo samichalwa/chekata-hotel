@@ -284,8 +284,8 @@ export function registerCleaningRoutes(app: Express) {
     const want: { itemId: number; qty: number; note: string }[] = [], results: CleanResult[] = [];
     for (const i of linesFor(a.hkChecklist, kind, !!c.linen_due)) {
       const l = sent.get(i.id), old = before.get(i.id);
-      if (kind !== "request" && l?.done === undefined) throw new ShopError(`Mark ${i.name} Done or Not done.`);
-      if (kind !== "request" && !l!.done && !l!.note) throw new ShopError(`Give the reason ${i.name} was not done.`);
+      if (kind !== "request" && l?.done === undefined) throw new ShopError(`Mark ${i.name} ${i.group === "working" ? "Working or Not working" : "Done or Not done"}.`);
+      if (kind !== "request" && !l!.done && !l!.note) throw new ShopError(i.group === "working" ? `Enter what is wrong with ${i.name}.` : `Give the reason ${i.name} was not done.`);
       const used = i.group === "toiletries" ? l?.used ?? 0 : 0, replace = i.group === "linen" ? l?.replace ?? 0 : 0;
       if (replace > i.pieces) throw new ShopError(`${i.name}: there are only ${i.pieces} in the room.`);
       if (replace && !l?.replaceWhy) throw new ShopError(`${i.name}: enter what happened to the piece.`);
