@@ -32,6 +32,8 @@ const FILE_URL_COLUMNS: { table: string; columns: string[] }[] = [
   { table: "shop_products", columns: ["image_url"] },
   { table: "meter_readings", columns: ["photo_url"] },
   { table: "water_readings", columns: ["photo_url"] },
+  { table: "vehicle_readings", columns: ["photo_url"] },
+  { table: "record_files", columns: ["url"] },
 ];
 
 const ROW_BATCH_SIZE = 300;

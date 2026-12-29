@@ -109,7 +109,7 @@ export const mayOpen = (user: SafeUser | null | undefined, location: string): bo
 const FIRST_TABS: Record<string, string[]> = {
   "/accommodation": ["bookings"], "/housekeeping": ["rooms"], "/cashier-shift": ["mine"], "/waste": ["records"], "/quotations": ["list"], "/bar-restaurant": ["open", "closed"], "/lists": ["tables"], "/guest-reviews": ["reviews"], "/inspections": ["new"], "/shop": ["till"],
   "/wifi": ["sessions"], "/internal-requisitions": ["requisitions"], "/purchasing": ["requisitions"], "/inventory": ["balances"], "/finance-daily": ["receipts"], "/documents": ["invoices"], "/finance": ["accounts"],
-  "/leave": ["requests"], "/water-sales": ["history"], "/maintenance": ["issues"], "/reports": ["overview"], "/system-admin": ["approval"], "/assets": ["register"], "/online-bookings": ["verify", "history"],
+  "/leave": ["requests"], "/water-sales": ["history"], "/maintenance": ["issues"], "/reports": ["overview"], "/system-admin": ["approval"], "/assets": ["register"], "/vehicles": ["list"], "/online-bookings": ["verify", "history"],
 };
 /** The tabs of the page at this address that a person may open; null when they hold all of them. */
 export function allowedTabs(user: SafeUser | null | undefined, location: string): string[] | null {

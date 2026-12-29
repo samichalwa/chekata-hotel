@@ -17,7 +17,7 @@ import { formatDate } from "@/lib/format";
 import { errText } from "@/lib/api-error";
 import { EXPIRY_KINDS } from "@shared/automations";
 
-type Row = { source: "item" | "lease"; id: number; name: string; kind: string; reference: string | null; expiresOn: string; notes: string | null; daysLeft: number };
+type Row = { source: "item" | "lease" | "vehicle"; id: number; name: string; kind: string; reference: string | null; expiresOn: string; notes: string | null; daysLeft: number };
 const blank = { id: 0, name: "", kind: "permit", reference: "", expiresOn: "", notes: "" };
 
 const left = (r: Row) => r.daysLeft < 0 ? <Badge variant="destructive">Expired</Badge> : r.daysLeft === 0 ? <Badge variant="destructive">Today</Badge>
@@ -53,7 +53,7 @@ export default function ExpiryPage() {
               <li key={`${r.source}${r.id}`} className="flex items-center justify-between gap-3 px-4 py-1.5" data-testid={`row-expiry-${r.source}-${r.id}`}>
                 <div className="min-w-0">
                   <p className="font-medium break-words">{r.name}</p>
-                  <p className="text-xs text-muted-foreground">{r.source === "lease" ? "Shop lease" : EXPIRY_KINDS[r.kind] ?? r.kind}{r.reference ? ` · ${r.reference}` : ""} · {formatDate(r.expiresOn)}</p>
+                  <p className="text-xs text-muted-foreground">{r.source === "vehicle" ? "Vehicles" : r.source === "lease" ? "Shop lease" : EXPIRY_KINDS[r.kind] ?? r.kind}{r.reference ? ` · ${r.reference}` : ""} · {formatDate(r.expiresOn)}</p>
                   {r.notes && <p className="text-xs text-muted-foreground break-words">{r.notes}</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

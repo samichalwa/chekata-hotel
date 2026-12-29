@@ -38,6 +38,7 @@ import { registerCashForecastRoutes } from "./cash-forecast";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
 import { registerWasteRoutes } from "./waste";
+import { registerVehicleRoutes } from "./vehicles";
 import { registerBookingSiteRoutes, registerSiteCalendar } from "./booking-sites";
 import { companyOf, companyRefusal, registerCompanyLink, registerCompanyRoutes } from "./companies";
 import { recordCancel, registerCancellationRoutes, undoCancel } from "./cancellations";
@@ -3770,6 +3771,7 @@ export async function registerRoutes(
   registerEventSheetRoutes(app);
   registerCancellationRoutes(app);
   registerWasteRoutes(app);
+  registerVehicleRoutes(app);
   registerBookingSiteRoutes(app);
   registerCompanyRoutes(app, { checkRecordPayment });
   registerGuestRoutes(app);

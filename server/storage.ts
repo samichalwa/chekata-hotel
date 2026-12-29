@@ -1621,6 +1621,31 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
     submitted_by TEXT NOT NULL, submitted_at BIGINT NOT NULL, reviewed_by TEXT, reviewed_at BIGINT, review_note TEXT, payment_id INTEGER, posted_amount REAL
   )`);
   await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_water_claim_ref ON water_payment_claims (payment_reference)`);
+  // Hotel vehicles: cards, drivers, odometer photos, trips, the shuttle, costs and accidents.
+  await sql.unsafe(`
+CREATE TABLE IF NOT EXISTS record_files (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, record_id INTEGER NOT NULL, label TEXT NOT NULL, url TEXT NOT NULL, added_by TEXT NOT NULL, added_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_record_files ON record_files (kind, record_id);
+CREATE TABLE IF NOT EXISTS vehicle_settings (id INTEGER PRIMARY KEY, fuel_drop INTEGER NOT NULL, service_km INTEGER NOT NULL, service_days INTEGER NOT NULL, max_jump INTEGER NOT NULL, late_minutes INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS vehicles (
+  id SERIAL PRIMARY KEY, plate TEXT NOT NULL UNIQUE, make TEXT NOT NULL, ownership TEXT NOT NULL, owner TEXT, asset_id INTEGER, driver_staff_id INTEGER, seats INTEGER, last_km DOUBLE PRECISION NOT NULL DEFAULT 0, last_km_at BIGINT,
+  expected_kml DOUBLE PRECISION, insurance_on TEXT, inspection_on TEXT, licence_on TEXT, every_km INTEGER, every_months INTEGER, serviced_km DOUBLE PRECISION, serviced_on TEXT, job_id INTEGER, active INTEGER NOT NULL DEFAULT 1, notes TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS vehicle_drivers (id SERIAL PRIMARY KEY, staff_id INTEGER NOT NULL UNIQUE, licence_no TEXT NOT NULL, licence_on TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS vehicle_readings (
+  id SERIAL PRIMARY KEY, vehicle_id INTEGER NOT NULL, day TEXT NOT NULL, km DOUBLE PRECISION NOT NULL, delta DOUBLE PRECISION NOT NULL, photo_url TEXT NOT NULL, photo_km DOUBLE PRECISION, source TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_vehicle_readings ON vehicle_readings (vehicle_id, day);
+CREATE TABLE IF NOT EXISTS shuttle_times (
+  id SERIAL PRIMARY KEY, vehicle_id INTEGER NOT NULL, driver_staff_id INTEGER, from_place TEXT NOT NULL, to_place TEXT NOT NULL, depart TEXT NOT NULL, days TEXT NOT NULL, seats INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, UNIQUE (vehicle_id, depart, from_place));
+CREATE TABLE IF NOT EXISTS vehicle_trips (
+  id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, vehicle_id INTEGER NOT NULL, driver_staff_id INTEGER, driver_name TEXT NOT NULL, purpose TEXT NOT NULL, from_place TEXT NOT NULL, to_place TEXT NOT NULL, day TEXT NOT NULL, time TEXT, passengers INTEGER, status TEXT NOT NULL, note TEXT,
+  out_km DOUBLE PRECISION, out_at BIGINT, out_reading_id INTEGER, back_km DOUBLE PRECISION, back_at BIGINT, back_reading_id INTEGER, gap DOUBLE PRECISION NOT NULL DEFAULT 0, shuttle_time_id INTEGER, change_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (shuttle_time_id, day));
+CREATE TABLE IF NOT EXISTS shuttle_seats (
+  id SERIAL PRIMARY KEY, time_id INTEGER NOT NULL, day TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, seats INTEGER NOT NULL, note TEXT, boarded INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at BIGINT NOT NULL, cancelled_at BIGINT, cancelled_by TEXT);
+CREATE INDEX IF NOT EXISTS ix_shuttle_seats ON shuttle_seats (day, time_id);
+CREATE TABLE IF NOT EXISTS vehicle_costs (
+  id SERIAL PRIMARY KEY, vehicle_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, amount NUMERIC(14,2) NOT NULL, supplier TEXT, km DOUBLE PRECISION, run_km DOUBLE PRECISION, reading_id INTEGER, litres DOUBLE PRECISION, full_tank INTEGER NOT NULL DEFAULT 0, voucher_id INTEGER, created_by TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS vehicle_accidents (
+  id SERIAL PRIMARY KEY, number TEXT NOT NULL UNIQUE, vehicle_id INTEGER NOT NULL, driver_name TEXT, day TEXT NOT NULL, place TEXT NOT NULL, what TEXT NOT NULL, others TEXT, police_ref TEXT, claim_status TEXT NOT NULL, claim_no TEXT, cost NUMERIC(14,2), issue_id INTEGER, outcome TEXT, closed_at BIGINT, closed_by TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL);
+INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) VALUES ('vehicle_trip', 'TR', 1, 5), ('vehicle_accident', 'VA', 1, 4) ON CONFLICT (sequence_key) DO NOTHING;`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS water_reminder_log (
     run_date TEXT NOT NULL, customer_id INTEGER NOT NULL, balance REAL NOT NULL DEFAULT 0, sms_status TEXT, email_status TEXT, sent_at BIGINT NOT NULL,
     PRIMARY KEY (run_date, customer_id)

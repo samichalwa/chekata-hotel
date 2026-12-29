@@ -1,6 +1,7 @@
 // Automations: guest stay messages, housekeeping, stock reordering, planned maintenance, expiry reminders.
 // Every rule is off until switched on in the Automations screen. Anything sent or created first claims a row in
 // automation_log (unique rule + ref) or moves its own due date, so restarts and overlapping runs never repeat it.
+import { lateShuttles, openServiceJobs, vehicleExpiry } from "./vehicles";
 import type { Express, Request } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
@@ -211,7 +212,7 @@ async function runMaintenance(today: string): Promise<number> {
 }
 
 // ---------- expiry reminders ----------
-type ExpiryRow = { source: "item" | "lease"; id: number; name: string; kind: string; reference: string | null; expiresOn: string; notes: string | null; daysLeft: number };
+type ExpiryRow = { source: "item" | "lease" | "vehicle"; id: number; name: string; kind: string; reference: string | null; expiresOn: string; notes: string | null; daysLeft: number };
 
 async function expiryRows(today: string): Promise<ExpiryRow[]> {
   const items = await sql`SELECT * FROM expiry_items` as any[];
@@ -220,6 +221,7 @@ async function expiryRows(today: string): Promise<ExpiryRow[]> {
   return [
     ...items.map((i) => ({ source: "item" as const, id: i.id, name: i.name, kind: i.kind, reference: i.reference, expiresOn: i.expires_on, notes: i.notes })),
     ...leases.filter((l) => isDate(String(l.lease_end).slice(0, 10))).map((l) => ({ source: "lease" as const, id: l.id, name: `Shop ${l.shop ?? ""} – ${l.tenant ?? "tenant"}`, kind: "lease", reference: null, expiresOn: String(l.lease_end).slice(0, 10), notes: null })),
+    ...await vehicleExpiry(),
   ].map((r) => ({ ...r, daysLeft: daysBetween(today, r.expiresOn) })).sort((x, y) => x.expiresOn.localeCompare(y.expiresOn));
 }
 
@@ -257,6 +259,8 @@ export async function runAutomations(log: (m: string) => void = () => {}): Promi
   await step("daily cleans", a.housekeepingOn && a.hkDailyOn && hhmm >= a.hkDailyTime, () => runDailyCleans(a, today, claim));
   await step("purchase requests", a.reorderOn && daily, () => runReorder(a, today));
   await step("job cards", a.maintenanceOn && daily, () => runMaintenance(today));
+  await step("vehicle service", daily, openServiceJobs);
+  await step("shuttle", true, () => lateShuttles(claim));
   await step("expiry alerts", a.expiryOn && daily, () => runExpiry(a, today));
   await step("loan reminders", a.loanOn && daily, () => remindLoans(a, today, claim, BASE()));
   await step("bill reminders", a.billOn && daily, () => remindBills(a, today, claim, BASE()));

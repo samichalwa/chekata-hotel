@@ -846,7 +846,7 @@ export const MODULE_CATEGORY_GROUPS: { label: string; keys: ModuleKey[] }[] = [
 ];
 
 // Document types the Approval Matrix can route. Grows in later phases
-export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition", "payroll", "salary_advance", "stock_adjustment", "price_change", "supplier_payment_details", "room_without_payment", "event_without_payment", "checkin_without_id", "checkout_with_balance"] as const;
+export const APPROVAL_DOCUMENT_TYPES = ["payment_voucher", "supplier_bill", "purchase_requisition", "purchase_order", "internal_requisition", "leave_request", "temporary_labor_requisition", "payroll", "salary_advance", "stock_adjustment", "price_change", "supplier_payment_details", "room_without_payment", "event_without_payment", "checkin_without_id", "checkout_with_balance", "vehicle_trip"] as const;
 export type ApprovalDocumentType = typeof APPROVAL_DOCUMENT_TYPES[number];
 export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   payment_voucher: "Payment Voucher",
@@ -865,9 +865,10 @@ export const APPROVAL_DOCUMENT_TYPE_LABELS: Record<ApprovalDocumentType, string>
   event_without_payment: "Event Without Payment",
   checkin_without_id: "Check In Without ID",
   checkout_with_balance: "Check Out With Balance",
+  vehicle_trip: "Vehicle Trip",
 };
 /** These carry no amount, so any active rule for them applies. */
-export const APPROVAL_NO_AMOUNT_TYPES: string[] = ["supplier_payment_details", "checkin_without_id"];
+export const APPROVAL_NO_AMOUNT_TYPES: string[] = ["supplier_payment_details", "checkin_without_id", "vehicle_trip"];
 // Document types that route by KES amount band (minAmount/maxAmount on the
 // rule). internal_requisition is the one exception — it has no monetary
 // value and instead routes by the requisitioned item(s)' category, matched

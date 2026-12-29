@@ -138,6 +138,10 @@ const WRITES: Record<string, string | Case[]> = {
   "POST maintenance-issues": "MNT002", "PATCH maintenance-issues/:id": by("status", "MNT003", { closed: "MNT004" }), "DELETE maintenance-issues/:id": "MNT005",
   "POST maintenance-plans": "MNT007", "PUT maintenance-plans/:id": "MNT007", "DELETE maintenance-plans/:id": "MNT007", "POST expiry": "MNT009", "PUT expiry/:id": "MNT009", "DELETE expiry/:id": "MNT009",
   "POST assets": "AST002", "PATCH assets/:id": "AST002", "POST assets/run-depreciation": "AST003", "POST assets/:id/dispose": "AST004", "POST assets/:id/undo-disposal": "AST004", "DELETE assets/:id": "AST005", "DELETE asset-categories/:id": "AST005",
+  "POST vehicles": "VEH002", "PUT vehicles/:id": "VEH002", "PUT vehicles/settings": "VEH002", "POST vehicles/drivers": "VEH002", "POST vehicles/:id/odometer": "VEH002|VEH005|VEH007|VEH010", "POST vehicles/:id/reading": "VEH002|VEH005|VEH010",
+  "POST vehicles/trips": "VEH005", "POST vehicles/trips/:id/start": "VEH005", "POST vehicles/trips/:id/end": "VEH005|VEH007", "POST vehicles/trips/:id/cancel": "VEH005",
+  "POST vehicles/shuttle/times": "VEH008", "PUT vehicles/shuttle/times/:id": "VEH008", "POST vehicles/shuttle/:id/seats": "VEH007", "POST vehicles/shuttle/:id/start": "VEH007", "POST vehicles/shuttle/seats/:id/cancel": "VEH007",
+  "POST vehicles/costs": "VEH010", "PUT vehicles/costs/:id/voucher": "VEH010", "POST vehicles/accidents": "VEH012", "PUT vehicles/accidents/:id": "VEH012",
   "POST asset-categories": "DEF036", "PATCH asset-categories/:id": "DEF036",
   // System
   "POST taxes": "DEF026", "PATCH taxes/:id": "DEF026", "DELETE taxes/:id": "DEF026",
@@ -169,6 +173,7 @@ const READS: Record<string, string> = {
   "admin/people": "SYS011",
   "asset-categories": "RPT009|AST001",
   "assets": "RPT009|AST001",
+  "vehicles": "VEH001|VEH004|VEH006|VEH009|VEH011|VEH013", "vehicles/choices": "VEH002", "vehicles/:id/card": "VEH001", "vehicles/trips": "VEH004", "vehicles/shuttle": "VEH006", "vehicles/costs": "VEH009", "vehicles/accidents": "VEH011", "vehicles/report": "VEH013",
   "assets/:id": "AST001",
   "assets/:id/book-value": "AST001",
   "assets/:id/depreciation-schedule": "AST001",

@@ -34,8 +34,16 @@ const ELECTRIC_PROMPT = `You are reading a photo of an ELECTRICITY meter (kWh) f
 - notes: one short sentence on anything uncertain (e.g. which LCD screen was shown), else null.
 Never guess digits you cannot see.`;
 
-export async function readMeterPhoto(opts: { provider: string; apiKey: string; model?: string | null; imageBase64: string; mimeType: string; kind?: "water" | "electricity" }): Promise<MeterVisionResult> {
-  const PROMPT_USED = opts.kind === "electricity" ? ELECTRIC_PROMPT : PROMPT;
+const ODOMETER_PROMPT = `You are reading a photo of a vehicle's dashboard ODOMETER. Reply with JSON only:
+{"meterNumber": null, "reading": number|null, "readingText": string|null, "confidence": "high"|"medium"|"low", "notes": string|null}
+- reading: the TOTAL distance in km (often labelled ODO or km, usually the longest number). It is NOT the trip meter (TRIP, TRIP A/B, usually short and with a decimal), the speed, the engine revs, the clock, the temperature or the range left. Whole km only: leave out a last digit that is tenths (different colour, or after a point). Drop leading zeros. null if unreadable or if only the trip meter is shown.
+- readingText: the odometer exactly as shown.
+- confidence: low if blurry, at an angle, glare, partly hidden, or a digit is between positions.
+- notes: one short sentence on anything uncertain, else null.
+Never guess digits you cannot see.`;
+
+export async function readMeterPhoto(opts: { provider: string; apiKey: string; model?: string | null; imageBase64: string; mimeType: string; kind?: "water" | "electricity" | "odometer" }): Promise<MeterVisionResult> {
+  const PROMPT_USED = opts.kind === "electricity" ? ELECTRIC_PROMPT : opts.kind === "odometer" ? ODOMETER_PROMPT : PROMPT;
   const data = opts.imageBase64.replace(/^data:[^,]+,/, "");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);

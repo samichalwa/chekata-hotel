@@ -66,6 +66,7 @@ import BookingSitesPage from "@/pages/booking-sites";
 import CompaniesPage from "@/pages/companies";
 import CancellationRulesPage from "@/pages/cancellation-rules";
 import WastePage from "@/pages/waste";
+import VehiclesPage from "@/pages/vehicles";
 import EventSheetsPage from "@/pages/event-sheets";
 import QuotationsPage from "@/pages/quotations";
 import CashierShiftPage from "@/pages/cashier-shift";
@@ -177,6 +178,7 @@ function AppRouter() {
       <Route path="/booking-sites" component={() => <Guarded component={BookingSitesPage} />} />
       <Route path="/companies" component={() => <Guarded component={CompaniesPage} />} />
       <Route path="/cancellation-rules" component={() => <Guarded component={CancellationRulesPage} />} />
+      <Route path="/vehicles/:tab?" component={() => <Guarded component={VehiclesPage} />} />
       <Route path="/waste/:tab?" component={() => <Guarded component={WastePage} />} />
       <Route path="/event-sheets" component={() => <Guarded component={EventSheetsPage} />} />
       <Route path="/groups" component={() => <Guarded component={GroupsPage} />} />

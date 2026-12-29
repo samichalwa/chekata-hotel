@@ -4,7 +4,7 @@ import { ChartNoAxesCombined, Contact,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-  HandCoins, Scale, UsersRound, Trash2, RefreshCw } from "lucide-react";
+  HandCoins, Scale, UsersRound, Trash2, RefreshCw, Car, Route, Bus, Fuel } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -123,6 +123,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Maintenance", title: "Planned maintenance", url: "/maintenance/planned", icon: CalendarCog },
     { sub: "Maintenance", title: "Permits & expiry", url: "/expiry", icon: CalendarX2, page: "Expiry Reminders" },
     { sub: "Assets", title: "Asset register", url: "/assets", icon: Boxes, page: "Assets" },
+    { sub: "Vehicles", title: "Vehicles", url: "/vehicles", icon: Car, page: "Vehicles" },
+    { sub: "Vehicles", title: "Trips", url: "/vehicles/trips", icon: Route },
+    { sub: "Vehicles", title: "Shuttle", url: "/vehicles/shuttle", icon: Bus },
+    { sub: "Vehicles", title: "Fuel and costs", url: "/vehicles/costs", icon: Fuel },
+    { sub: "Vehicles", title: "Accidents and damage", url: "/vehicles/accidents", icon: TriangleAlert },
+    { sub: "Vehicles", title: "Vehicle report", url: "/vehicles/report", icon: FileBarChart },
   ] },
   { label: "Reports", block: "Reports", icon: FileBarChart, items: [
     { sub: "Department reports", title: "Summary", url: "/reports", icon: FileBarChart, page: "Reports" },

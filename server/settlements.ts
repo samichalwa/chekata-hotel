@@ -91,7 +91,7 @@ export async function creditAndSettle<T extends Issued>(req: Request, c: CreditO
 
 // ---------- assets sold or written off ----------
 async function accountByCode(code: string) { return (await sql`SELECT id FROM chart_of_accounts WHERE code = ${code}` as any[])[0]?.id as number | undefined; }
-async function assetBooks(id: number) {
+export async function assetBooks(id: number) {
   const [a] = await sql`SELECT a.*, c.asset_account_id, c.disposal_account_id, c.accumulated_depreciation_account_id AS accum_id, (SELECT MAX(accumulated_depreciation) FROM asset_depreciation_schedules s WHERE s.asset_id = a.id) AS accum
     FROM assets a LEFT JOIN asset_categories c ON c.id = a.category_id WHERE a.id = ${id}` as any[];
   if (!a) throw new ShopError("Asset not found", 404);
