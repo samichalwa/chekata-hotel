@@ -217,30 +217,47 @@ export function registerCleaningRoutes(app: Express) {
     });
   }));
 
-  // Asked for by the front desk or housekeeping: a clean, or something for the guest.
-  app.post("/api/housekeeping/request", H, h(async (req, res) => {
-    const v = z.object({ roomId: z.number({ error: "Choose the room" }).int().positive("Choose the room"), what: z.enum(["clean", "other"], { error: "Choose what is needed" }), text: text(200) }).parse(req.body);
-    if (v.what === "other" && !v.text) throw new ShopError("Enter what the guest needs.");
-    const room = await storage.getRoom(v.roomId);
+  // Asked for by the front desk or housekeeping: a clean, or something for the guest. One request can cover several rooms.
+  const ask = async (req: Request, roomId: number, what: "clean" | "other", note: string | null): Promise<{ id: number; name: string }> => {
+    const room = await storage.getRoom(roomId);
     if (!room) throw new ShopError("Choose the room.");
     if (room.status === "maintenance") throw new ShopError(`${room.name} is under maintenance.`, 409);
-    const a = await getAutomationSettings(), [open] = await sql`SELECT id, stage, kind FROM room_cleanings WHERE room_id = ${room.id} AND stage IN ${sql(OPEN)}` as any[];
+    const [open] = await sql`SELECT id, stage, kind FROM room_cleanings WHERE room_id = ${room.id} AND stage IN ${sql(OPEN)}` as any[];
     if (open?.stage === "to_check") throw new ShopError(`${room.name} is waiting to be checked. Pass it or send it back first.`, 409);
     if (room.status !== "occupied") {
-      if (v.what === "other") throw new ShopError(`No guest is staying in ${room.name}. Ask for a clean instead.`, 409);
+      if (what === "other") throw new ShopError(`No guest is staying in ${room.name}. Ask for a clean instead.`, 409);
       if (open) throw new ShopError(`${room.name} is already waiting to be cleaned.`, 409);
       await openFullClean(room.id, null, "vacant", who(req));
-      if (v.text) await sql`UPDATE room_cleanings SET request = ${v.text} WHERE room_id = ${room.id} AND stage = 'to_clean'`;
+      if (note) await sql`UPDATE room_cleanings SET request = ${note} WHERE room_id = ${room.id} AND stage = 'to_clean'`;
     } else if (open) {
       // One visit for both: the request is added to the clean already waiting. A guest asking for a clean turns a small request into one.
-      if (v.what === "clean" && !v.text && open.kind !== "request") throw new ShopError(`${room.name} is already waiting to be cleaned.`, 409);
-      await sql`UPDATE room_cleanings SET request = concat_ws('. ', request, ${v.text}::text), requested_by = ${who(req)}, kind = CASE WHEN kind = 'request' AND ${v.what} = 'clean' THEN 'daily' ELSE kind END WHERE id = ${open.id}`;
+      if (what === "clean" && !note && open.kind !== "request") throw new ShopError(`${room.name} is already waiting to be cleaned.`, 409);
+      await sql`UPDATE room_cleanings SET request = concat_ws('. ', request, ${note}::text), requested_by = ${who(req)}, kind = CASE WHEN kind = 'request' AND ${what} = 'clean' THEN 'daily' ELSE kind END WHERE id = ${open.id}`;
     } else {
       const [b] = await sql`SELECT id FROM accommodation_bookings WHERE room_id = ${room.id} AND status = 'checked_in' ORDER BY id DESC LIMIT 1` as any[];
-      await sql`INSERT INTO room_cleanings (room_id, booking_id, marked_at, kind, stage, day, request, requested_by) VALUES (${room.id}, ${b?.id ?? null}, ${Date.now()}, ${v.what === "clean" ? "daily" : "request"}, 'to_clean', ${hotelToday()}, ${v.text}, ${who(req)})`;
+      await sql`INSERT INTO room_cleanings (room_id, booking_id, marked_at, kind, stage, day, request, requested_by) VALUES (${room.id}, ${b?.id ?? null}, ${Date.now()}, ${what === "clean" ? "daily" : "request"}, 'to_clean', ${hotelToday()}, ${note}, ${who(req)})`;
     }
-    void alertCleaners(a, room.id, v.what === "clean" ? `${room.name} needs cleaning` : `${room.name}: guest request`, v.text ? `${v.text}.` : `Asked for by ${who(req)}.`, me(req)?.id);
-    res.status(201).json({ ok: true });
+    return { id: room.id, name: room.name };
+  };
+  app.post("/api/housekeeping/request", H, h(async (req, res) => {
+    const one = z.number({ error: "Choose the room" }).int().positive("Choose the room");
+    const v = z.object({ roomId: one.optional(), roomIds: z.array(one).max(200).optional(), what: z.enum(["clean", "other"], { error: "Choose what is needed" }), text: text(200) }).parse(req.body);
+    const ids = Array.from(new Set(v.roomIds ?? (v.roomId ? [v.roomId] : [])));
+    if (!ids.length) throw new ShopError("Choose the room.");
+    if (v.what === "other" && !v.text) throw new ShopError("Enter what the guest needs.");
+    const done: { id: number; name: string }[] = [], problems: string[] = []; let code = 409;
+    for (const id of ids) {
+      try { done.push(await ask(req, id, v.what, v.text ?? null)); }
+      catch (e) { if (!(e instanceof ShopError)) { if (!done.length) throw e; console.error("[cleaning] request:", e); problems.push("One room could not be saved. Try it again."); continue; } problems.push(e.message); code = e.status; }
+    }
+    if (!done.length) throw new ShopError(problems.join(" "), code);
+    const a = await getAutomationSettings(), note = v.text ? `${v.text}.` : `Asked for by ${who(req)}.`;
+    if (done.length === 1) void alertCleaners(a, done[0].id, v.what === "clean" ? `${done[0].name} needs cleaning` : `${done[0].name}: guest request`, note, me(req)?.id);
+    else {
+      const today = []; for (const r of done) if (await arrivesToday(r.id)) today.push(r.name);
+      void alertCleaners(a, null, v.what === "clean" ? `${done.length} rooms need cleaning` : `Guest request for ${done.length} rooms`, `${done.map((r) => r.name).join(", ")}. ${note}${today.length ? ` Guests arrive today in ${today.join(", ")}.` : ""}`, me(req)?.id);
+    }
+    res.status(201).json({ ok: true, sent: done.length, problems });
   }));
 
   app.post("/api/housekeeping/jobs/:id/assign", H, h(async (req, res) => {

@@ -166,17 +166,24 @@ export function CancelCleanDialog({ job, room, onClose }: { job: Job; room: Clea
 
 /** Asked for from Housekeeping or from a guest's booking. */
 export function RequestCleanDialog({ rooms, roomId, trigger }: { rooms?: { id: number; name: string; status: string }[]; roomId?: number; trigger: (open: () => void) => React.ReactNode }) {
-  const [open, setOpen] = useState(false), [room, setRoom] = useState(roomId ? String(roomId) : ""), [what, setWhat] = useState("clean"), [text, setText] = useState("");
-  const step = useCleanStep(() => { setOpen(false); setText(""); if (!roomId) setRoom(""); });
+  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>(roomId ? [roomId] : []), [what, setWhat] = useState("clean"), [text, setText] = useState("");
+  const step = useCleanStep(() => { setOpen(false); setText(""); setPicked(roomId ? [roomId] : []); });
   const q = useQuery<{ id: number; name: string; status: string }[]>({ queryKey: ["/api/rooms"], enabled: open && !rooms }), list = (rooms ?? q.data ?? []).filter((r) => r.status !== "maintenance");
-  const vacant = list.some((r) => String(r.id) === room && r.status !== "occupied"), kind = vacant ? "clean" : what;
+  const empty = list.filter((r) => picked.includes(r.id) && r.status !== "occupied"), vacant = empty.length > 0, kind = vacant ? "clean" : what;
+  // A room already waiting for a full clean can't be asked for again.
+  const free = list.filter((r) => r.status !== "to_clean"), all = free.length > 0 && free.every((r) => picked.includes(r.id));
+  const tick = (id: number) => setPicked((v) => v.includes(id) ? v.filter((x) => x !== id) : [...v, id]);
   return <>{trigger(() => setOpen(true))}
     {open && <Dialog open onOpenChange={setOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Ask housekeeping</DialogTitle><DialogDescription>Housekeeping is told straight away.</DialogDescription></DialogHeader>
       <div className="space-y-3">
-        <div className="space-y-1"><Label htmlFor="ask-room">Room<Req /></Label><Select value={room} onValueChange={setRoom} disabled={!!roomId}><SelectTrigger id="ask-room" data-testid="select-ask-room"><SelectValue placeholder="Choose the room" /></SelectTrigger><SelectContent>{list.map((r) => <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>)}</SelectContent></Select></div>
-        <div className="space-y-1"><Label htmlFor="ask-what">What is needed<Req /></Label><Select value={kind} onValueChange={setWhat} disabled={vacant}><SelectTrigger id="ask-what" data-testid="select-ask-what"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="clean">Clean the room</SelectItem><SelectItem value="other">Towels, toiletries or something else</SelectItem></SelectContent></Select>
-          {vacant && <p className="text-xs text-muted-foreground">No guest is in this room. It can't be given to a guest until the clean passes.</p>}</div>
+        <div className="space-y-1" role="group" aria-labelledby="ask-rooms"><div className="flex items-center justify-between gap-2"><Label id="ask-rooms">Rooms<Req /></Label><span className="text-xs text-muted-foreground" data-testid="text-ask-count">{picked.length} chosen</span></div>
+          <div className="rounded-md border border-border text-sm">
+            {free.length > 1 && <label className="flex cursor-pointer items-center gap-3 border-b border-border px-3 py-2 font-medium"><Checkbox checked={all ? true : picked.length ? "indeterminate" : false} onCheckedChange={() => setPicked(all ? [] : free.map((r) => r.id))} data-testid="check-ask-all" />All rooms</label>}
+            <div className="grid max-h-56 grid-cols-2 overflow-y-auto py-1">{list.map((r) => { const waits = r.status === "to_clean"; return <label key={r.id} className={`flex items-start gap-3 px-3 py-2 ${waits ? "opacity-60" : "cursor-pointer"}`}><Checkbox className="mt-0.5" checked={picked.includes(r.id)} disabled={waits} onCheckedChange={() => tick(r.id)} data-testid={`check-ask-room-${r.id}`} /><span className="min-w-0 break-words">{r.name}<span className="block text-xs text-muted-foreground">{waits ? "Waiting for a clean" : r.status === "occupied" ? "Guest staying" : "No guest"}</span></span></label>; })}</div>
+          </div></div>
+        <div className="space-y-1"><Label htmlFor="ask-what">What is needed<Req /></Label><Select value={kind} onValueChange={setWhat} disabled={vacant}><SelectTrigger id="ask-what" data-testid="select-ask-what"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="clean">{picked.length > 1 ? "Clean the rooms" : "Clean the room"}</SelectItem><SelectItem value="other">Towels, toiletries or something else</SelectItem></SelectContent></Select>
+          {vacant && <p className="text-xs text-muted-foreground">No guest is in {empty.map((r) => r.name).join(", ")}. {empty.length === 1 ? "It" : "They"} can't be given to a guest until the clean passes.</p>}</div>
         <div className="space-y-1"><Label htmlFor="ask-text">Details{kind === "other" ? <Req /> : " (optional)"}</Label><Input id="ask-text" maxLength={200} placeholder={kind === "other" ? "e.g. Two extra towels" : "e.g. After 11 AM"} value={text} onChange={(e) => setText(e.target.value)} data-testid="input-ask-text" /></div>
       </div>
-      <DialogFooter><Button disabled={step.isPending || !room || (kind === "other" && !text.trim())} onClick={() => step.mutate({ url: "request", body: { roomId: Number(room), what: kind, text }, done: "Housekeeping has been told" })} data-testid="button-ask-save">Send</Button></DialogFooter></DialogContent></Dialog>}</>;
+      <DialogFooter><Button disabled={step.isPending || !picked.length || (kind === "other" && !text.trim())} onClick={() => step.mutate({ url: "request", body: { roomIds: picked, what: kind, text }, done: "Housekeeping has been told" })} data-testid="button-ask-save">Send</Button></DialogFooter></DialogContent></Dialog>}</>;
 }
