@@ -125,7 +125,7 @@ import express from "express";
 import { buildReportsWorkbook, buildFinanceReportsWorkbook, REPORT_SHEET_LABELS, type ReportSheetKey, type FinanceReportKey } from "./reports-excel";
 import { buildAttendanceTemplateWorkbook } from "./attendance-template";
 import { parseAttendanceWorkbook } from "./attendance-import";
-import { requireAuth, requireModule, requireAdmin, requireAnyModule, requireAdminUsername, hashPassword, verifyPassword, toSafeUser, resolveUserIdFromHeaderToken } from "./auth";
+import { requireAuth, requireModule, requireAdmin, requireAnyModule, requireAdminUsername, hashPassword, verifyPassword, toSafeUser, resolveSessionFromHeaderToken, resolveUserIdFromHeaderToken } from "./auth";
 import { isTestDbConfigured } from "./storage";
 import { runWithEnvironment, getCurrentEnvironment, type DbEnvironment } from "./db-context";
 import { startCopyLiveToTest, getLatestCopyRun, getLastCopiedAt } from "./copy-live-to-test";
@@ -241,8 +241,46 @@ export async function registerRoutes(
       }
       req.session.userId = result.user.id;
       req.session.environment = wantsTest ? "test" : "live";
+      // One sign-in covers both when the same password opens the Live account of the same name, so Test can go to Live in one press.
+      req.session.liveUserId = undefined;
+      if (wantsTest) {
+        const live = await runWithEnvironment("live", () => storage.getUserByUsername(result.user.username));
+        if (live?.active && (live.isAdmin || live.canAccessLive) && await verifyPassword(password, live.passwordHash)) req.session.liveUserId = live.id;
+      }
       res.json({ ...toSafeUser(result.user), sessionToken: req.sessionID, environment: req.session.environment });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to sign in" }); }
+  });
+
+  // Live and Test keep separate accounts. Live decides who may go to Test; coming back uses only the Live account already proved in this
+  // sign-in, so nobody can reach Live through an account made in Test. Otherwise the person signs in once (signIn: true).
+  app.post("/api/auth/switch", async (req, res) => {
+    try {
+      const to = req.body?.to;
+      if (to !== "live" && to !== "test") return res.status(400).json({ error: "Choose Live or Test." });
+      const s = req.session.userId ? req.session : await resolveSessionFromHeaderToken(req);
+      if (!s?.userId) return res.status(401).json({ error: "Not signed in" });
+      const from = s.environment === "test" ? "test" : "live", liveId = from === "live" ? s.userId : s.liveUserId;
+      if (from === to) return res.json({ environment: to, sessionToken: req.sessionID });
+      if (!liveId) return res.json({ signIn: true });
+      if (to === "test" && !isTestDbConfigured()) return res.status(400).json({ error: "The Test database has not been configured on this server yet." });
+      const live = await runWithEnvironment("live", () => storage.getUser(liveId));
+      if (!live?.active) return res.status(401).json({ error: "Not signed in" });
+      if (to === "live" && !live.isAdmin && !live.canAccessLive) return res.status(403).json({ error: "You don't have Live environment access. Ask an administrator to grant it." });
+      let id = live.id;
+      if (to === "test") {
+        if (!live.isAdmin && !live.canAccessTest) return res.status(403).json({ error: "You don't have Test environment access. Ask an administrator to grant it." });
+        const test = await runWithEnvironment("test", () => storage.getUserByUsername(live.username));
+        if (!test?.active) return res.status(403).json({ error: `${live.username} has no active account in Test. Add it there, or copy Live to Test.` });
+        if (!test.isAdmin && !test.canAccessTest) return res.status(403).json({ error: "Your account in Test doesn't have Test environment access. Ask an administrator to grant it." });
+        id = test.id;
+      }
+      req.session.userId = id;
+      req.session.environment = to;
+      req.session.liveUserId = live.id;
+      // Saved before the answer, because the page reloads at once.
+      await new Promise<void>((ok, no) => req.session.save((e) => (e ? no(e) : ok())));
+      res.json({ environment: to, sessionToken: req.sessionID });
+    } catch (err) { console.error("[auth] switch:", err); res.status(500).json({ error: "Could not switch. Please try again." }); }
   });
 
   app.post("/api/auth/logout", (req, res) => {

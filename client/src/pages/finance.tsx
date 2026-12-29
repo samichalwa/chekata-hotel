@@ -27,7 +27,7 @@ import { GL_KINDS, glLabel, postable, postingProblem } from "@shared/gl-account"
 import { ReceiptsToPostTab } from "@/components/receipts-to-post";
 import { PAY_METHODS, SupplierBillsTab, refreshPayables } from "@/components/supplier-bills";
 import { errText } from "@/lib/api-error";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, authedFetch, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { titleCase, formatKES, formatDate, todayISO } from "@/lib/format";
 import {
@@ -799,7 +799,7 @@ export default function Finance() {
   const [pageTab, setPageTab] = usePageTab("/finance", "accounts");
   const { data: accounts = [] } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const { data: banks = [] } = useQuery<BankAccount[]>({ queryKey: ["/api/finance/bank-accounts"] });
-  const { data: pnl } = useQuery<any>({ queryKey: ["/api/finance/reports/profit-loss", "stat"], queryFn: () => fetch(`/api/finance/reports/profit-loss`, { credentials: "include" }).then((r) => r.json()) });
+  const { data: pnl } = useQuery<any>({ queryKey: ["/api/finance/reports/profit-loss", "stat"], queryFn: () => authedFetch(`/api/finance/reports/profit-loss`).then((r) => r.json()) });
 
   return (
   <div className="p-4 sm:p-6 space-y-6 w-full">

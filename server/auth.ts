@@ -15,6 +15,9 @@ declare module "express-session" {
     // carries "test" here. See requireAuth/environmentMiddleware below for
     // how this routes the rest of the request to the right database.
     environment?: DbEnvironment;
+    // The Live account this person has proved is theirs (signed in to Live, or gave a password that also
+    // opens Live). Going from Test to Live without a password uses this id only, never a Test user name.
+    liveUserId?: number;
   }
 }
 
@@ -136,14 +139,22 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
 // route-level auth check runs. Mounted once, directly after the session
 // middleware, in server/index.ts. Requests with no session (not yet signed
 // in) simply run in Live, same as before Phase 6 existed.
+const FREE_OF_ENVIRONMENT = /^\/api\/(auth\/(login|logout|switch|setup|setup-status|forgot-password|reset-password)$|public\/)/;
 export async function environmentMiddleware(req: Request, res: Response, next: NextFunction) {
-  let env: DbEnvironment = req.session?.environment === "test" ? "test" : "live";
+  let env: DbEnvironment = req.session?.environment === "test" ? "test" : "live", signedIn = !!req.session?.userId;
   // Cookie-less fallback (see resolveUserIdFromHeaderToken below): the real
   // session — and its environment — lives under the x-session-token the
   // client sends back, not under req.session, when Set-Cookie got stripped.
   if (env === "live" && !req.session?.userId) {
     const fallback = await resolveSessionFromHeaderToken(req);
     if (fallback?.environment === "test") env = "test";
+    signedIn = !!fallback?.userId;
+  }
+  // A page left open in Live must not save into Test (or the other way round) after a switch in another tab.
+  const page = req.headers["x-environment"];
+  if (signedIn && (page === "live" || page === "test") && page !== env && !FREE_OF_ENVIRONMENT.test(req.path)) {
+    res.setHeader("X-Environment-Now", env);
+    return res.status(409).json({ error: `Nothing was saved. This page is from ${page === "test" ? "Test" : "Live"}, but you have switched to ${env === "test" ? "Test" : "Live"}.` });
   }
   runWithEnvironment(env, next);
 }

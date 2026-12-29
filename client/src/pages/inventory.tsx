@@ -24,7 +24,7 @@ import { StoreCardDialog, StoreFormDialog } from "@/components/inventory/store-c
 import { StockTakeTab } from "@/components/inventory/stock-take";
 import { ItemFormDialog } from "@/components/inventory/item-form";
 import { ItemCardDialog } from "@/components/inventory/item-card";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, authedFetch, queryClient } from "@/lib/queryClient";
 import { money } from "@/components/inventory/card-parts";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser, may } from "@/hooks/use-auth";
@@ -280,7 +280,7 @@ function StockLedgerTab() {
   const qs = params.toString();
   const { data: entries = [], isLoading } = useQuery<StockLedgerEntry[]>({
     queryKey: ["/api/inventory/stock-ledger", itemFilter, storeFilter],
-    queryFn: () => fetch(`/api/inventory/stock-ledger${qs ? `?${qs}` : ""}`, { credentials: "include" }).then((r) => r.json()),
+    queryFn: () => authedFetch(`/api/inventory/stock-ledger${qs ? `?${qs}` : ""}`).then((r) => r.json()),
   });
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]), storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
   const itemName = (id: number) => itemById.get(id)?.name ?? `#${id}`;

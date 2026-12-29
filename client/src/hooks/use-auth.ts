@@ -2,7 +2,7 @@ import { SCREEN_CODES, screenAt } from "@shared/access-codes";
 import { areasOf } from "@shared/access-grants";
 import { codesNeeded, holdsCodes } from "@shared/access-map";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getQueryFn, apiRequest, queryClient, setSessionToken } from "@/lib/queryClient";
+import { getQueryFn, apiRequest, queryClient, setPageEnvironment, setSessionToken } from "@/lib/queryClient";
 import type { SafeUser } from "@shared/schema";
 
 // Which database a session is currently talking to (Phase 6: Test/Live split).
@@ -31,6 +31,7 @@ export function useLogin() {
       const res = await apiRequest("POST", "/api/auth/login", data);
       const body = (await res.json()) as AuthedUser & { sessionToken?: string };
       if (body.sessionToken) setSessionToken(body.sessionToken);
+      setPageEnvironment(body.environment);
       return body;
     },
     onSuccess: (user) => {
@@ -80,6 +81,7 @@ export function useLogout() {
     },
     onSuccess: () => {
       setSessionToken(null);
+      setPageEnvironment(null);
       qc.setQueryData(["/api/auth/me"], null);
       qc.clear();
     },

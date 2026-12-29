@@ -519,7 +519,7 @@ function EnvironmentTab() {
       </div>
       <p className="text-sm text-muted-foreground">
         Test is a separate, isolated copy of the database used for training and trying out changes safely. Real emails, SMS, and WhatsApp
-        messages are never sent from Test. Sign in to Test from the login page using the Live/Test switch (administrators only).
+        messages are never sent from Test. Move between them with the Live and Test buttons at the top of the screen.
       </p>
       {may(currentUser, "SYS022") && (
         <p className="text-sm" data-testid="text-last-copied">

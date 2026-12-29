@@ -12,12 +12,19 @@ let sessionToken: string | null = null;
 export function setSessionToken(token: string | null) {
   sessionToken = token;
 }
+/** Live or Test: what this page was opened in. Sent with every request, so a page left open never saves into the other one. */
+let pageEnvironment: "live" | "test" | null = null;
+export function setPageEnvironment(env: "live" | "test" | null) { pageEnvironment = env; }
+export const getPageEnvironment = () => pageEnvironment;
+export const SWITCHED_EVENT = "chekata:switched";
 function authHeaders(): Record<string, string> {
-  return sessionToken ? { "x-session-token": sessionToken } : {};
+  return { ...(sessionToken ? { "x-session-token": sessionToken } : {}), ...(pageEnvironment ? { "x-environment": pageEnvironment } : {}) };
 }
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
+    // Another tab has switched. The whole window is told, including screens opened side by side.
+    if (res.headers.get("X-Environment-Now")) (window.top ?? window).dispatchEvent(new Event(SWITCHED_EVENT));
     const text = (await res.text()) || res.statusText;
     throw new Error(`${res.status}: ${text}`);
   }
@@ -62,7 +69,9 @@ export const getQueryFn: <T>(options: {
     }
 
     await throwIfResNotOk(res);
-    return await res.json();
+    const body = await res.json();
+    if (queryKey[0] === "/api/auth/me" && !pageEnvironment) setPageEnvironment(body?.environment ?? null);
+    return body;
   };
 
 export const queryClient = new QueryClient({

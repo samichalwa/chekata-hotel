@@ -131,3 +131,9 @@ export function closeAllScreens(): void {
   const keep = d.screens.find((x) => x.id === d.focus) ?? d.screens[0];
   save({ screens: [{ ...MAIN, route: keep.route }], focus: "main", layout: "max" });
 }
+
+/** After moving between Live and Test: a screen showing one record goes to the start, because its number means something else there. */
+export function forgetRecords(): void {
+  const d = load();
+  if (d.screens.length > 1) save({ ...d, screens: d.screens.map((x) => (/\d/.test(x.route) ? { ...x, route: "#/" } : x)) });
+}

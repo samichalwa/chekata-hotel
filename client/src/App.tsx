@@ -20,6 +20,7 @@ import { screenAt } from "@shared/access-codes";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-bell";
+import { EnvironmentSwitch, SwitchedElsewhere } from "@/components/environment-switch";
 import ApprovalsPage from "@/pages/approvals";
 import DailyClosePage from "@/pages/daily-close";
 import AllBookingsPage from "@/pages/all-bookings";
@@ -284,6 +285,7 @@ function App() {
               <SidebarProvider style={style as React.CSSProperties}>
                 <div className="flex h-screen w-full flex-col overflow-hidden">
                   {!IN_PANE && <TestDatabaseBanner />}
+                  {!IN_PANE && <SwitchedElsewhere />}
                   <div className="flex flex-1 overflow-hidden">
                     {!IN_PANE && <AppSidebar />}
                     <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
@@ -302,6 +304,7 @@ function App() {
                           </Button>
                         </div>
                         <div className="flex items-center gap-1">
+                          <EnvironmentSwitch />
                           <NotificationBell />
                           <ThemeToggle />
                         </div>
