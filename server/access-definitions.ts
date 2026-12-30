@@ -307,7 +307,7 @@ SYS002|Adds a user or changes their details, password, stores and whether they a
 SYS003|Deletes a user.
 SYS004|Opens the list of roles. View only.
 SYS005|Adds, changes or deletes a role. Changing what a role allows also needs SYS007.
-SYS006|Opens the table of roles against permissions. View only.
+SYS006|No longer used. Permission codes are typed on Roles and User access.
 SYS007|Changes which permissions each role has.
 SYS008|Opens each person's roles and permissions. View only.
 SYS009|Gives a person roles, or gives or blocks single permissions for that person. Nobody can change their own access.
@@ -525,7 +525,6 @@ export const PLACES: Record<string, string> = {
   "/reports/assets": "Reports → Department reports → Assets report",
   "/settings/users": "Settings → Users → Users and access",
   "/access/roles": "System Administration → Users and roles → Roles",
-  "/access/matrix": "System Administration → Users and roles → Permission matrix",
   "/access/people": "System Administration → Users and roles → User access",
   "/access/log": "System Administration → Users and roles → Access log",
   "/system-admin": "System Administration → Controls → Approval matrix",
@@ -578,6 +577,7 @@ export const ELSEWHERE: Record<string, string> = {
   HSK002: "Housekeeping & Inspections → Housekeeping → Rooms to clean. Also on Rooms and Room bookings",
   MNT002: "Maintenance & Assets → Maintenance → Job cards. Also on the Housekeeping screens",
   PUR010: "Inventory & Procurement → Purchasing → Goods receipts. Also on Purchase orders",
+  SYS006: "No longer used",
   SYS018: "No page of its own",
   SYS019: "Bill settings on Supplier bills, Automatic billing settings on Meter readings, and the deposit accounts on Metered customers",
   SYS020: "Top of the menu → Daily close report, and Settings → Email and SMS → Daily report",

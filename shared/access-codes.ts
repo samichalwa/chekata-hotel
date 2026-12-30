@@ -212,8 +212,8 @@ const REGISTER: Entry[] = [
   ["DEF033", "SYSDF", "Attendance leave types", "/definitions/attendance-leave-types", [["DEF034", "Change attendance leave types"]]],
   ["DEF035", "SYSDF", "Asset categories", "/assets/categories", [["DEF036", "Change asset categories"]]],
   ["SYS001", "SYSAD", "Users and access", "/settings/users", [["SYS002", "Add or change a user"], ["SYS003", "Delete a user"], ["SYS043", "Change sign-in security"]]],
-  ["SYS004", "SYSAD", "Roles", "/access/roles", [["SYS005", "Add or change a role"]]],
-  ["SYS006", "SYSAD", "Permission matrix", "/access/matrix", [["SYS007", "Change role permissions"]]],
+  ["SYS004", "SYSAD", "Roles", "/access/roles", [["SYS005", "Add or change a role"], ["SYS007", "Change role permissions"]]],
+  ["SYS006", "SYSAD", "Permission matrix", null], // retired: codes are typed on Roles and User access
   ["SYS008", "SYSAD", "User access", "/access/people", [["SYS009", "Change user access"]]],
   ["SYS010", "SYSAD", "Access log", "/access/log"],
   ["SYS011", "SYSAD", "Approval matrix", "/system-admin", [["SYS012", "Change approval rules"]]],
@@ -236,6 +236,9 @@ const REGISTER: Entry[] = [
   ["SYS021", "SYSAD", "Test and Live", "/system-admin/environment", [["SYS022", "Copy Live to Test"]]],
   ["SYS023", "SYSAD", "Integrity Suspense", "/integrity/suspense", [["SYS024", "Correct or reverse suspense entries"]]],
 ];
+
+/** Codes kept only so their numbers are never used again. Not offered anywhere. */
+export const RETIRED_CODES: ReadonlySet<string> = new Set(["SYS006"]);
 
 export type ScreenCode = { code: string; area: AreaCode; name: string; url: string | null };
 export type ActionCode = { code: string; area: AreaCode; name: string; screen: string };

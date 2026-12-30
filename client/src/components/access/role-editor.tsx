@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { RETIRED_CODES } from "@shared/access-codes";
 import { SET_APART, give, take } from "@shared/access-grants";
 import type { AccessPerson, AccessRole } from "@shared/access-types";
-import { found, refreshAccess, useRegister, without } from "@/components/access/parts";
+import { CodeBox, codesIn, typeCodes, wrongCode } from "@/components/access/code-box";
+import { codeList, found, refreshAccess, useRegister, without } from "@/components/access/parts";
 import { Req } from "@/components/required";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,10 +29,10 @@ export function RoleEditor({ role, onClose }: { role: AccessRole | null; onClose
   const [name, setName] = useState(role?.name ?? ""), [code, setCode] = useState(role?.code ?? ""), [typedCode, setTyped] = useState(false), [about, setAbout] = useState(role?.description ?? ""), [active, setActive] = useState(role?.active ?? true);
   const [was] = useState(() => new Set(role?.codes ?? [])), [now, setNow] = useState(() => new Set(role?.codes ?? []));
   const [flips, setFlips] = useState<number[]>([]); // people whose tick differs from what is saved
-  const [open, setOpen] = useState<string[]>([]), [search, setSearch] = useState(""), [said, setSaid] = useState(""), [check, setCheck] = useState(false), [tab, setTab] = useState("details");
+  const [open, setOpen] = useState<string[]>([]), [search, setSearch] = useState(""), [said, setSaid] = useState(""), [check, setCheck] = useState(false), [tab, setTab] = useState(role ? "codes" : "details"), [typed, setTypedCodes] = useState(""), [typedSaid, setTypedSaid] = useState("");
 
-  const codes = register?.codes ?? [];
-  const label = (c: string) => names.get(c)?.name ?? c;
+  const codes = (register?.codes ?? []).filter((c) => !RETIRED_CODES.has(c.code)), typedWrong = codesIn(typed).some((c) => wrongCode(c, register));
+  const label = (c: string) => `${c} ${names.get(c)?.name ?? ""}`;
   const holds = (p: AccessPerson) => !!role && p.roles.includes(role.code);
   const has = (p: AccessPerson) => holds(p) !== flips.includes(p.id);
   const areas = useMemo(() => (register?.areas ?? []).map((a) => {
@@ -44,12 +46,16 @@ export function RoleEditor({ role, onClose }: { role: AccessRole | null; onClose
     setNow(after);
     setSaid(left.length ? `Tick these yourself if the role needs them: ${left.join(", ")}.` : "");
   };
+  const addTyped = (list: string[]) => { const r = typeCodes(now, list); setNow(r.after); setTypedSaid(r.said); return r.after.size > now.size; };
+  /** Codes still in the box count too, so Save never leaves one behind. */
+  const toCheck = () => { const more = !!typed.trim() && addTyped(codesIn(typed)); setTypedCodes(""); if (more || changedNow) setCheck(true); };
+  const remove = (c: string) => { const after = take(now, c), more = without(now, after).filter((x) => x !== c); setNow(after); setTypedSaid(more.length ? `Removing ${c} also removed ${codeList(more)}.` : ""); };
   const tickArea = (all: string[], full: boolean) => { let s = new Set(now); for (const c of all) s = full ? take(s, c) : give(s, c); setNow(s); setSaid(""); };
 
   const added = without(now, was), removed = without(was, now), changed = people.filter((p) => flips.includes(p.id)), given = changed.filter((p) => !holds(p)), taken = changed.filter(holds);
   const details = !role || name.trim() !== role.name || about.trim() !== role.description || active !== role.active;
-  const dirty = details || !!added.length || !!removed.length || !!flips.length;
-  const missing = name.trim().length < 2 ? "Give the role a name on Details." : !role && code.length < 3 ? "Give the role a code of 3 to 8 letters on Details." : "";
+  const changedNow = details || !!added.length || !!removed.length || !!flips.length, dirty = changedNow || !!typed.trim();
+  const missing = name.trim().length < 2 ? "Give the role a name on Details." : !role && code.length < 3 ? "Give the role a code of 3 to 8 letters on Details." : typedWrong ? "Correct the code on Type codes." : "";
   const count = people.filter(has).length;
 
   const save = useMutation({
@@ -82,12 +88,17 @@ export function RoleEditor({ role, onClose }: { role: AccessRole | null; onClose
           </div>
         ) : (
           <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-col">
-            <TabsList className="self-start"><TabsTrigger value="details" data-testid="tab-role-details">Details</TabsTrigger><TabsTrigger value="permissions" data-testid="tab-role-permissions">Permissions ({now.size})</TabsTrigger>{seePeople && <TabsTrigger value="people" data-testid="tab-role-people">People ({count})</TabsTrigger>}</TabsList>
+            <TabsList className="self-start"><TabsTrigger value="details" data-testid="tab-role-details">Details</TabsTrigger><TabsTrigger value="codes" data-testid="tab-role-codes">Type codes</TabsTrigger><TabsTrigger value="permissions" data-testid="tab-role-permissions">Permissions ({now.size})</TabsTrigger>{seePeople && <TabsTrigger value="people" data-testid="tab-role-people">People ({count})</TabsTrigger>}</TabsList>
             <TabsContent value="details" className="min-h-0 space-y-3 overflow-y-auto px-1 pb-1">
               <div><Label htmlFor="role-name">Name<Req /></Label><Input id="role-name" value={name} maxLength={60} disabled={!editDetails} onChange={(e) => { setName(e.target.value); if (!role && !typedCode) setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 8)); }} data-testid="input-role-name" /></div>
               {!role && <div><Label htmlFor="role-code">Code (3 to 8 letters)<Req /></Label><Input id="role-code" className="font-mono" value={code} maxLength={8} onChange={(e) => { setTyped(true); setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, "")); }} data-testid="input-role-code" /><p className="mt-1 text-xs text-muted-foreground">Can't be changed later.</p></div>}
               <div><Label htmlFor="role-about">Description (optional)</Label><Input id="role-about" value={about} maxLength={200} disabled={!editDetails} onChange={(e) => setAbout(e.target.value)} data-testid="input-role-description" /></div>
               {role && <label className="flex items-center gap-2 text-sm"><Switch checked={active} disabled={!editDetails} onCheckedChange={setActive} data-testid="switch-role-active" />Active. When off, it gives nobody anything.</label>}
+            </TabsContent>
+            <TabsContent value="codes" className="min-h-0 space-y-2 overflow-y-auto px-1 pb-1">
+              <CodeBox id="role-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTypedCodes} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!editPermissions} said={typedSaid} empty="No permission codes yet."
+                onAdd={addTyped} onRemove={remove} lines={Array.from(now, (c) => ({ code: c, name: names.get(c)?.name ?? "", isNew: !!role && !was.has(c) }))} />
+              <p className="text-xs text-muted-foreground">{editPermissions ? "People with this role get the user access codes it needs by themselves." : "You can see these but not change them."}</p>
             </TabsContent>
             <TabsContent value="permissions" className="flex min-h-0 flex-col gap-2 data-[state=inactive]:hidden">
               <Input placeholder="Search, for example kitchen" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-role-permissions" />
@@ -122,7 +133,7 @@ export function RoleEditor({ role, onClose }: { role: AccessRole | null; onClose
           {!check && missing && dirty && <p className="mr-auto text-sm text-muted-foreground">{missing}</p>}
           {!check && !missing && dirty && <Badge variant="outline" className="mr-auto">Not saved yet</Badge>}
           {check ? <Button variant="outline" onClick={() => setCheck(false)}>Go back</Button> : <Button variant="outline" onClick={onClose}>{dirty ? "Cancel" : "Close"}</Button>}
-          {editDetails && <Button disabled={!dirty || !!missing || save.isPending} onClick={() => (check ? save.mutate() : setCheck(true))} data-testid="button-save-role">{check ? "Save changes" : "Save"}</Button>}
+          {editDetails && <Button disabled={!dirty || !!missing || save.isPending} onClick={() => (check ? save.mutate() : toCheck())} data-testid="button-save-role">{check ? "Save changes" : "Save"}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

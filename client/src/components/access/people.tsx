@@ -2,8 +2,10 @@ import { Req } from "@/components/required";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Minus } from "lucide-react";
+import { RETIRED_CODES } from "@shared/access-codes";
 import { SET_APART, areasOf, give, take } from "@shared/access-grants";
 import type { AccessPerson, AccessRole, OwnPermission } from "@shared/access-types";
+import { CodeBox, codesIn, typeCodes, wrongCode } from "@/components/access/code-box";
 import { CodeNames, PrefixPicker, codeList, found, refreshAccess, useColumns, useRegister, whatCame, without } from "@/components/access/parts";
 import { DownloadExcel } from "@/components/report-period";
 import { Badge } from "@/components/ui/badge";
@@ -55,26 +57,48 @@ export function UserAccess() {
 function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: AccessPerson; roles: AccessRole[]; canEdit: boolean; mine: boolean; onClose: () => void }) {
   const { register, names } = useRegister(), { toast } = useToast();
   const [mineRoles, setRoles] = useState(person.roles), [own, setOwn] = useState<OwnPermission[]>(person.own), [reason, setReason] = useState(""), [said, setSaid] = useState(""), [check, setCheck] = useState(false);
+  const [typed, setTyped] = useState(""), [typedSaid, setTypedSaid] = useState(""), [typedArea, setTypedArea] = useState(""), [areaSaid, setAreaSaid] = useState(""), [tab, setTab] = useState("codes");
   const roleCodes = useMemo(() => (list: string[]) => new Set(roles.filter((r) => r.active && list.includes(r.code)).flatMap((r) => r.codes)), [roles]);
   const total = (list: string[], o: OwnPermission[]) => { const s = roleCodes(list); for (const x of o) if (x.effect === "allow") s.add(x.code); else s.delete(x.code); return s; };
   const fromRoles = roleCodes(mineRoles), now = total(mineRoles, own), was = total(person.roles, person.own);
   const [areasOff, setOff] = useState(() => new Set(without(areasOf(was), new Set(person.areas))));
   const needed = areasOf(now), [prefix, setPrefix] = useState(() => Array.from(was)[0]?.slice(0, 3) ?? "GEN");
-  const codes = register?.codes ?? [], screens = codes.filter((c) => !c.screen && c.code.startsWith(prefix));
+  const codes = (register?.codes ?? []).filter((c) => !RETIRED_CODES.has(c.code)), screens = codes.filter((c) => !c.screen && c.code.startsWith(prefix));
   const fresh = own.filter((o) => !person.own.some((x) => x.code === o.code && x.effect === o.effect));
 
-  const tick = (code: string) => {
-    const on = now.has(code), want = on ? take(now, code) : give(now, code);
+  /** Makes the permissions these: what the roles don't give is given to the person, what they give and isn't wanted is blocked. */
+  const setWanted = (want: ReadonlySet<string>) => {
     const next: OwnPermission[] = own.filter((o) => (o.effect === "allow" ? want.has(o.code) : !want.has(o.code)));
     const has = new Set(next.map((o) => o.code));
     for (const c of Array.from(want)) if (!fromRoles.has(c) && !has.has(c)) next.push({ code: c, effect: "allow", reason: null });
     for (const c of Array.from(fromRoles)) if (!want.has(c) && !has.has(c)) next.push({ code: c, effect: "block", reason: null });
     setOwn(next);
+  };
+  const tick = (code: string) => {
+    const on = now.has(code), want = on ? take(now, code) : give(now, code);
+    setWanted(want);
     setSaid(on ? (now.size - want.size > 1 ? `Taking away ${code} also took ${codeList(without(now, want).filter((c) => c !== code))}.` : "") : whatCame(code, now, want, codes.filter((c) => c.screen === code && SET_APART.has(c.code)).map((c) => c.code)));
   };
+  const removeCode = (code: string) => { const want = take(now, code), more = without(now, want).filter((c) => c !== code); setWanted(want); setTypedSaid(more.length ? `Removing ${code} also removed ${codeList(more)}.` : ""); };
+  const addTyped = (list: string[]) => { const r = typeCodes(now, list); setWanted(r.after); setTypedSaid(r.said); return r.after; };
+  const wrongArea = (c: string) => (register?.areas.some((a) => a.code === c) ? "" : register?.codes.some((x) => x.code === c) ? `${c} is a permission code. Type it in the first box.` : `${c} is not a user access code.`);
+  const addAreas = (list: string[], need: ReadonlySet<string> = needed) => {
+    const idle = list.filter((c) => !need.has(c)), on = list.filter((c) => needed.has(c) && !areasOff.has(c));
+    setOff((o) => new Set(Array.from(o).filter((c) => !list.includes(c))));
+    setAreaSaid([idle.length && `${codeList(idle)} not added: it opens nothing until a permission in it is given, and then switches on by itself.`, on.length && `Already on: ${codeList(on)}.`].filter(Boolean).join(" "));
+    return !idle.length && list.some((c) => areasOff.has(c)) ? "changed" : idle.length ? "idle" : "same";
+  };
+  /** Codes still in the boxes count too, so Save never leaves one behind. An access code that opens nothing is explained first. */
+  const toCheck = () => {
+    const after = typed.trim() ? addTyped(codesIn(typed)) : now, areas = typedArea.trim() ? addAreas(codesIn(typedArea), areasOf(after)) : "same";
+    setTyped(""); setTypedArea("");
+    if (areas === "idle") setTab("codes"); else if (changedNow || after.size > now.size || areas === "changed") setCheck(true);
+  };
+  const pending = !!typed.trim() || !!typedArea.trim(), badCode = codesIn(typed).some((c) => wrongCode(c, register)) || codesIn(typedArea).some(wrongArea);
+  const blocked = own.filter((o) => o.effect === "block" && fromRoles.has(o.code)).map((o) => o.code), areasDown = Array.from(needed).filter((a) => areasOff.has(a)).sort();
   const added = without(now, was).sort(), removed = without(was, now).sort(), newRoles = mineRoles.filter((r) => !person.roles.includes(r)), oldRoles = person.roles.filter((r) => !mineRoles.includes(r));
   const areasWere = new Set(person.areas), areasNow = new Set(without(needed, areasOff)), areasOn = without(areasNow, areasWere).sort(), areasGone = without(areasWere, areasNow).sort();
-  const dirty = !!(added.length || removed.length || newRoles.length || oldRoles.length || areasOn.length || areasGone.length || fresh.length || own.length !== person.own.length);
+  const changedNow = !!(added.length || removed.length || newRoles.length || oldRoles.length || areasOn.length || areasGone.length || fresh.length || own.length !== person.own.length), dirty = changedNow || pending;
   const save = useMutation({
     mutationFn: async () => { await apiRequest("PUT", `/api/access/people/${person.id}`, { stamp: person.stamp, roles: mineRoles, areasOff: Array.from(areasOff), own: own.map((o) => (fresh.includes(o) ? { ...o, reason: reason.trim() } : person.own.find((x) => x.code === o.code) ?? o)) }); },
     onSuccess: async () => { await refreshAccess(); onClose(); toast({ title: "Access saved", description: person.fullName }); },
@@ -97,8 +121,16 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
             {fresh.length > 0 && <div className="space-y-2 pt-1"><Label htmlFor="access-reason">Reason for {codeList(fresh.map((f) => f.code), 4)}<Req /></Label><Input id="access-reason" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-testid="input-access-reason" /></div>}
           </div>
         ) : (
-          <Tabs defaultValue="roles" className="min-h-0 overflow-y-auto">
-            <TabsList><TabsTrigger value="roles" data-testid="tab-person-roles">Roles</TabsTrigger><TabsTrigger value="permissions" data-testid="tab-person-permissions">Permissions</TabsTrigger><TabsTrigger value="areas" data-testid="tab-person-areas">User access</TabsTrigger></TabsList>
+          <Tabs value={tab} onValueChange={setTab} className="min-h-0 overflow-y-auto px-1">
+            <TabsList><TabsTrigger value="codes" data-testid="tab-person-codes">Type codes</TabsTrigger><TabsTrigger value="roles" data-testid="tab-person-roles">Roles</TabsTrigger><TabsTrigger value="permissions" data-testid="tab-person-permissions">Permissions</TabsTrigger><TabsTrigger value="areas" data-testid="tab-person-areas">User access</TabsTrigger></TabsList>
+            <TabsContent value="codes" className="space-y-4">
+              <CodeBox id="permission-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTyped} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={typedSaid} empty="No permission codes yet."
+                onAdd={addTyped} onRemove={removeCode} off={blocked.length ? `Blocked for this person: ${blocked.join(", ")}` : ""}
+                lines={Array.from(now, (c) => ({ code: c, name: names.get(c)?.name ?? "", isNew: !was.has(c), note: fromRoles.has(c) ? "From a role" : "" }))} />
+              <CodeBox id="access-codes" label="User access codes" example="ACCOM" text={typedArea} onText={setTypedArea} wrong={wrongArea} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={areaSaid} empty="No user access codes on."
+                onAdd={addAreas} onRemove={(c) => { setOff((o) => new Set(o).add(c)); setAreaSaid(`${c} is off. Its permissions are kept but don't work.`); }} off={areasDown.length ? `Needed but off: ${areasDown.join(", ")}` : ""}
+                lines={Array.from(needed).filter((a) => !areasOff.has(a)).map((a) => ({ code: a, name: names.get(a)?.name ?? "", isNew: !person.areas.includes(a) }))} />
+            </TabsContent>
             <TabsContent value="roles"><div className="flex flex-wrap gap-2">
               {roles.filter((r) => r.active || mineRoles.includes(r.code)).map((r) => { const on = mineRoles.includes(r.code); return <button key={r.code} type="button" role="checkbox" aria-checked={on} disabled={!canEdit} onClick={() => setRoles(on ? mineRoles.filter((x) => x !== r.code) : [...mineRoles, r.code])} data-testid={`role-${r.code}`}
                 className={cn("min-h-10 rounded-md border px-3 text-left text-sm", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card")}><span className="font-mono text-xs">{r.code}</span> · {r.name}</button>; })}
@@ -118,9 +150,9 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
           </Tabs>
         ))}
         <DialogFooter className="items-center gap-2">
-          {canEdit && !check && dirty && <Badge variant="outline" className="mr-auto">{added.length} added, {removed.length} removed</Badge>}
+          {canEdit && !check && dirty && (badCode ? <p className="mr-auto text-sm text-muted-foreground">Correct the code on Type codes.</p> : <Badge variant="outline" className="mr-auto">{added.length} added, {removed.length} removed</Badge>)}
           {check && <Button variant="outline" onClick={() => setCheck(false)}>Go back</Button>}
-          {canEdit ? <Button disabled={!dirty || save.isPending || (check && fresh.length > 0 && !reason.trim())} onClick={() => (check ? save.mutate() : setCheck(true))} data-testid="button-save-person">{check ? "Save changes" : "Save"}</Button> : <Button variant="outline" onClick={onClose}>Close</Button>}
+          {canEdit ? <Button disabled={!dirty || badCode || save.isPending || (check && fresh.length > 0 && !reason.trim())} onClick={() => (check ? save.mutate() : toCheck())} data-testid="button-save-person">{check ? "Save changes" : "Save"}</Button> : <Button variant="outline" onClick={onClose}>Close</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -40,7 +40,7 @@ function HotelDetails() {
   );
 }
 
-const RIGHTS = [["Roles", "/access/roles"], ["Permission matrix", "/access/matrix"], ["User access", "/access/people"], ["Access log", "/access/log"]];
+const RIGHTS = [["Roles", "/access/roles"], ["User access", "/access/people"], ["Access log", "/access/log"]];
 function UsersScreen() {
   const { data: user } = useCurrentUser(), open = RIGHTS.filter(([, url]) => mayOpen(user, url));
   return (

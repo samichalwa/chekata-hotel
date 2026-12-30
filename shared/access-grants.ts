@@ -10,7 +10,7 @@ import { ACTION_CODES, SCREEN_CODES } from "./access-codes";
 export const SET_APART = new Set(`
 ACC006 ACC007 ACC008 ACC009 ACC012 ACC013 ACC017 ACC020 ACC023 ACC025 ACC026 EVT004 EVT005 EVT006 EVT010 EVT011 EVT014 EVT015 EVT019 CSH004 HSK008 INS004 FNB005 FNB006 HSH002 HSH008 TEN008 TEN012 TEN020
 WAT003 WAT004 WAT008 WAT010 WAT011 REQ003 REQ006 REQ009 PUR003 PUR004 PUR007 PUR008 PUR011 PUR012 PUR015 PUR017 INV010 INV011
-FIN003 FIN015 FIN016 FIN020 FIN021 FIN022 FIN025 FIN031 FIN034 FIN035 HRM003 HRM008 HRM013 HRM016 HRM017 HRM021 MNT004 MNT005 AST004 AST005 VEH002 VEH008 HRM023 LOG003 LOG004 LOG006 FNB023 ACC034 SYS003 SYS022 SYS024 SYS026 SYS028 SYS030 SYS032 SYS034 SYS036 SYS038 SYS040 SYS042 SYS043 SYS045 SYS047 SYS049`.trim().split(/\s+/));
+FIN003 FIN015 FIN016 FIN020 FIN021 FIN022 FIN025 FIN031 FIN034 FIN035 HRM003 HRM008 HRM013 HRM016 HRM017 HRM021 MNT004 MNT005 AST004 AST005 VEH002 VEH008 HRM023 LOG003 LOG004 LOG006 FNB023 ACC034 SYS003 SYS007 SYS022 SYS024 SYS026 SYS028 SYS030 SYS032 SYS034 SYS036 SYS038 SYS040 SYS042 SYS043 SYS045 SYS047 SYS049`.trim().split(/\s+/));
 
 /** Work a screen needs from another one. Only that one permission comes along, not the other screen. */
 const FROM_ELSEWHERE: Record<string, string[]> = {
@@ -22,13 +22,14 @@ const FROM_ELSEWHERE: Record<string, string[]> = {
 /** Permissions that may stand without their own screen. */
 export const BROUGHT = new Set(Object.values(FROM_ELSEWHERE).flat());
 
-const SCREEN = new Map(ACTION_CODES.map((a) => [a.code, a.screen]));
+/** The screen each action is on. */
+export const ACTION_SCREEN = new Map(ACTION_CODES.map((a) => [a.code, a.screen]));
 const ACTIONS = new Map(SCREEN_CODES.map((s) => [s.code, ACTION_CODES.filter((a) => a.screen === s.code).map((a) => a.code)]));
 const AREA = new Map([...SCREEN_CODES, ...ACTION_CODES].map((c) => [c.code, c.area as string]));
 
 /** What comes with a code. A screen brings its daily actions; an action brings its screen, so it can be used. */
 export function comesWith(code: string): string[] {
-  const screen = SCREEN.get(code);
+  const screen = ACTION_SCREEN.get(code);
   if (screen) return [code, screen];
   return [code, ...(ACTIONS.get(code) ?? []).filter((a) => !SET_APART.has(a)), ...(FROM_ELSEWHERE[code] ?? [])];
 }
@@ -39,7 +40,7 @@ export function take(held: Iterable<string>, code: string): Set<string> {
   const left = new Set(held);
   left.delete(code);
   for (const a of ACTIONS.get(code) ?? []) left.delete(a);
-  for (const a of FROM_ELSEWHERE[code] ?? []) if (!left.has(SCREEN.get(a)!) && !Object.entries(FROM_ELSEWHERE).some(([s, list]) => left.has(s) && list.includes(a))) left.delete(a);
+  for (const a of FROM_ELSEWHERE[code] ?? []) if (!left.has(ACTION_SCREEN.get(a)!) && !Object.entries(FROM_ELSEWHERE).some(([s, list]) => left.has(s) && list.includes(a))) left.delete(a);
   return left;
 }
 /** The User Access codes that a set of permissions needs. */

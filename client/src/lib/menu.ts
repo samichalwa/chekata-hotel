@@ -194,7 +194,6 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { label: "System Administration", block: "System", icon: ShieldCheck, items: [
     { sub: "Users and roles", title: "Roles", url: "/access/roles", icon: Users },
-    { sub: "Users and roles", title: "Permission matrix", url: "/access/matrix", icon: Table2 },
     { sub: "Users and roles", title: "User access", url: "/access/people", icon: KeyRound },
     { sub: "Users and roles", title: "Access log", url: "/access/log", icon: History },
     { sub: "Controls", title: "Approval matrix", url: "/system-admin", icon: ShieldCheck },

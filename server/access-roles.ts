@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { ACCESS_AREAS, ACTION_CODES, CODE_PREFIXES, SCREEN_CODES } from "@shared/access-codes";
+import { ACCESS_AREAS, ACTION_CODES, CODE_PREFIXES, RETIRED_CODES, SCREEN_CODES } from "@shared/access-codes";
 import { BROUGHT, areasOf } from "@shared/access-grants";
 import { AREA_OF, SCREEN_OF } from "@shared/access-map";
 import type { AccessLog, AccessPerson, AccessRegister, AccessRole } from "@shared/access-types";
@@ -31,6 +31,11 @@ async function change<T>(work: (tx: Tx, a: Access) => Promise<T>): Promise<T> {
 }
 export const logChange = (tx: Tx, by: string, target: string, code: string, what: string) => tx`INSERT INTO access_changes (at, changed_by, target, code, change) VALUES (${Date.now()}, ${by}, ${target}, ${code}, ${what})`;
 
+/** A code that is no longer used can be taken away, but not given. */
+function notRetired(given: Iterable<string>) {
+  const old = Array.from(given).filter((c) => RETIRED_CODES.has(c));
+  if (old.length) fail(`No longer used: ${old.join(", ")}`);
+}
 /** People give only what they hold themselves. Administrators hold everything. */
 function mustHold(req: Request, given: Iterable<string>) {
   const u = me(req);
@@ -127,6 +132,7 @@ export function registerAccessRoles(app: Express) {
   app.put(`${A}/roles/:code/all`, wrap(async (req, res) => {
     const code = String(req.params.code).toUpperCase(), by = me(req).username, target = `role:${code}`, ids = z.array(z.number().int()).max(500).default([]);
     const b = parse(z.object({ ...text, isNew: z.boolean().default(false), active: z.boolean().default(true), add: knownCodes.default([]), remove: knownCodes.default([]), give: ids, take: ids }), req.body);
+    notRetired(b.add);
     if ((b.add.length || b.remove.length) && !can(req, "SYS007")) fail("You don't have the right to change role permissions (SYS007).", 403);
     if ((b.give.length || b.take.length) && !can(req, "SYS009")) fail("You don't have the right to give roles to people (SYS009).", 403);
     if (b.isNew && (!/^[A-Z]{3,8}$/.test(code) || code === "ADMIN" || code in ACCESS_AREAS)) fail("The role code must be 3 to 8 capital letters, and not one already used.");
@@ -175,26 +181,6 @@ export function registerAccessRoles(app: Express) {
     res.json({ ok: true });
   }));
 
-  // The matrix sends only what was ticked and unticked, so a second person's work on other boxes is kept.
-  app.put(`${A}/matrix`, wrap(async (req, res) => {
-    const { changes } = parse(z.object({ changes: z.array(z.object({ role: z.string(), add: knownCodes, remove: knownCodes })).min(1, "Nothing to save.").max(100) }), req.body), by = me(req).username;
-    await change(async (tx, start) => {
-      let a = start;
-      for (const c of changes) {
-        const r = a.roles.get(c.role) ?? fail(`Role ${c.role} not found.`, 404), add = c.add.filter((x) => !r.codes.has(x)), remove = c.remove.filter((x) => r.codes.has(x));
-        notOwnRole(req, a, c.role); mustHold(req, add);
-        const codes = new Set([...minus(r.codes, new Set(remove)), ...add]);
-        const alone = add.find((x) => SCREEN_OF.has(x) && !codes.has(SCREEN_OF.get(x)!) && !BROUGHT.has(x));
-        if (alone) fail(`${alone} needs ${SCREEN_OF.get(alone)}, the screen it is on.`);
-        for (const x of add) { await tx`INSERT INTO role_permissions (role_code, permission_code) VALUES (${c.role}, ${x}) ON CONFLICT DO NOTHING`; await logChange(tx, by, `role:${c.role}`, x, "added"); }
-        for (const x of remove) { await tx`DELETE FROM role_permissions WHERE role_code = ${c.role} AND permission_code = ${x}`; await logChange(tx, by, `role:${c.role}`, x, "removed"); }
-        a = withRole(a, c.role, { codes });
-      }
-      await syncAreas(tx, start, a, by, Array.from(new Set(changes.flatMap((c) => holdersOf(start, c.role)))));
-    });
-    res.json({ ok: true });
-  }));
-
   app.get(`${A}/people`, wrap(async (_req, res) => {
     const a = await loadAccess();
     res.json((await storage.listUsers()).map((u): AccessPerson => ({
@@ -220,6 +206,7 @@ export function registerAccessRoles(app: Express) {
       if (stamp(a, id) !== b.stamp) fail("Someone else has just changed this person's access. Close this window and open it again.", 409);
       const old = a.own.get(id) ?? [], roles = Array.from(new Set(b.roles)), hadRoles = a.rolesOf.get(id) ?? [];
       for (const r of roles) if (!a.roles.has(r)) fail(`Role ${r} not found.`, 404);
+      notRetired(b.own.filter((o) => o.effect === "allow" && !old.some((x) => x.code === o.code && x.effect === o.effect)).map((o) => o.code));
       const fresh = b.own.find((o) => !o.reason && old.every((x) => x.code !== o.code || x.effect !== o.effect));
       if (fresh) fail(`Write a short reason for ${fresh.code}.`);
       const after: Access = { ...a, rolesOf: new Map(a.rolesOf).set(id, roles), own: new Map(a.own).set(id, b.own) };
