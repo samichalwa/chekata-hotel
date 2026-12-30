@@ -1,4 +1,5 @@
 import { ACTION_CODES, SCREEN_CODES } from "./access-codes";
+import type { OwnPermission } from "./access-types";
 
 /**
  * Giving one permission gives everything needed to do that job: choose "Meter readings" and the person can open
@@ -42,6 +43,13 @@ export function take(held: Iterable<string>, code: string): Set<string> {
   for (const a of ACTIONS.get(code) ?? []) left.delete(a);
   for (const a of FROM_ELSEWHERE[code] ?? []) if (!left.has(ACTION_SCREEN.get(a)!) && !Object.entries(FROM_ELSEWHERE).some(([s, list]) => left.has(s) && list.includes(a))) left.delete(a);
   return left;
+}
+/** The person's own entries that turn what their roles give into what is wanted: extras are given, the rest of the roles' codes blocked. Entries that still fit are kept. */
+export function ownFor(want: ReadonlySet<string>, fromRoles: ReadonlySet<string>, own: OwnPermission[]): OwnPermission[] {
+  const next = own.filter((o) => (o.effect === "allow" ? want.has(o.code) : !want.has(o.code))), has = new Set(next.map((o) => o.code));
+  for (const c of Array.from(want)) if (!fromRoles.has(c) && !has.has(c)) next.push({ code: c, effect: "allow", reason: null });
+  for (const c of Array.from(fromRoles)) if (!want.has(c) && !has.has(c)) next.push({ code: c, effect: "block", reason: null });
+  return next;
 }
 /** The User Access codes that a set of permissions needs. */
 export const areasOf = (codes: Iterable<string>) => new Set(Array.from(codes, (c) => AREA.get(c)!).filter(Boolean));

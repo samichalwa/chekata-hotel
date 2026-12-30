@@ -223,7 +223,7 @@ export function AppSidebar() {
             <SidebarGroup key={group.label} className={`p-0 px-2 py-0.5 ${n === 0 || groupedMenu[n - 1].block !== group.block ? "mt-1 border-t border-sidebar-border pt-1.5" : ""}`}>
               <Collapsible open={isOpen} onOpenChange={() => toggleGroup(group.label)}>
                 <CollapsibleTrigger asChild>
-                  <SidebarMenuButton title={group.label} className={isOpen ? "font-semibold" : ""} data-testid={`button-group-toggle-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
+                  <SidebarMenuButton title={group.label} className={`h-auto min-h-8 [&>span]:whitespace-normal ${isOpen ? "font-semibold" : ""}`} data-testid={`button-group-toggle-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
                     <group.icon />
                     <span className="group-data-[collapsible=icon]:hidden">{group.label}</span>
                     {isOpen ? <Minus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" /> : <Plus className="ml-auto h-3.5 w-3.5 shrink-0 opacity-60 group-data-[collapsible=icon]:hidden" />}

@@ -1,9 +1,9 @@
 import { Req } from "@/components/required";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, Minus } from "lucide-react";
+import { Check, Copy, Minus } from "lucide-react";
 import { RETIRED_CODES } from "@shared/access-codes";
-import { SET_APART, areasOf, give, take } from "@shared/access-grants";
+import { SET_APART, areasOf, give, ownFor, take } from "@shared/access-grants";
 import type { AccessPerson, AccessRole, OwnPermission } from "@shared/access-types";
 import { CodeBox, codesIn, typeCodes, wrongCode } from "@/components/access/code-box";
 import { CodeNames, PrefixPicker, codeList, found, refreshAccess, useColumns, useRegister, whatCame, without } from "@/components/access/parts";
@@ -14,6 +14,8 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { may, useCurrentUser } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -49,15 +51,16 @@ export function UserAccess() {
           </table>
         </div>
       </CodeNames>
-      {open && <PersonDialog key={open.id + open.stamp} person={open} roles={roles} canEdit={may(user, "SYS009") && open.id !== user?.id && !open.isAdmin} mine={open.id === user?.id} onClose={() => setOpen(null)} />}
+      {open && <PersonDialog key={open.id + open.stamp} person={open} people={people} roles={roles} canEdit={may(user, "SYS009") && open.id !== user?.id && !open.isAdmin} mine={open.id === user?.id} onClose={() => setOpen(null)} />}
     </Card>
   );
 }
 
-function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: AccessPerson; roles: AccessRole[]; canEdit: boolean; mine: boolean; onClose: () => void }) {
+function PersonDialog({ person, people, roles, canEdit, mine, onClose }: { person: AccessPerson; people: AccessPerson[]; roles: AccessRole[]; canEdit: boolean; mine: boolean; onClose: () => void }) {
   const { register, names } = useRegister(), { toast } = useToast();
   const [mineRoles, setRoles] = useState(person.roles), [own, setOwn] = useState<OwnPermission[]>(person.own), [reason, setReason] = useState(""), [said, setSaid] = useState(""), [check, setCheck] = useState(false);
   const [typed, setTyped] = useState(""), [typedSaid, setTypedSaid] = useState(""), [typedArea, setTypedArea] = useState(""), [areaSaid, setAreaSaid] = useState(""), [tab, setTab] = useState("codes");
+  const [copying, setCopying] = useState(false), [fromId, setFromId] = useState(""), [how, setHow] = useState<"add" | "same">("add"), others = people.filter((p) => !p.isAdmin && p.id !== person.id);
   const roleCodes = useMemo(() => (list: string[]) => new Set(roles.filter((r) => r.active && list.includes(r.code)).flatMap((r) => r.codes)), [roles]);
   const total = (list: string[], o: OwnPermission[]) => { const s = roleCodes(list); for (const x of o) if (x.effect === "allow") s.add(x.code); else s.delete(x.code); return s; };
   const fromRoles = roleCodes(mineRoles), now = total(mineRoles, own), was = total(person.roles, person.own);
@@ -67,12 +70,22 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
   const fresh = own.filter((o) => !person.own.some((x) => x.code === o.code && x.effect === o.effect));
 
   /** Makes the permissions these: what the roles don't give is given to the person, what they give and isn't wanted is blocked. */
-  const setWanted = (want: ReadonlySet<string>) => {
-    const next: OwnPermission[] = own.filter((o) => (o.effect === "allow" ? want.has(o.code) : !want.has(o.code)));
-    const has = new Set(next.map((o) => o.code));
-    for (const c of Array.from(want)) if (!fromRoles.has(c) && !has.has(c)) next.push({ code: c, effect: "allow", reason: null });
-    for (const c of Array.from(fromRoles)) if (!want.has(c) && !has.has(c)) next.push({ code: c, effect: "block", reason: null });
-    setOwn(next);
+  const setWanted = (want: ReadonlySet<string>) => setOwn(ownFor(want, fromRoles, own));
+  /** Copies another person's roles, permissions, blocks and user access once. Nothing is saved until the changes are checked. */
+  const copyUser = () => {
+    const from = others.find((p) => String(p.id) === fromId);
+    if (!from) return;
+    const theirs = from.own.filter((o) => !RETIRED_CODES.has(o.code)), theirAreas = new Set(from.areas);
+    if (how === "same") {
+      setRoles(from.roles); setOwn(theirs.map((o) => ({ ...o, reason: null })));
+      setOff(new Set(without(areasOf(total(from.roles, theirs)), theirAreas)));
+    } else {
+      const list = Array.from(new Set([...mineRoles, ...from.roles])), want = new Set([...Array.from(now), ...Array.from(total(from.roles, theirs))]);
+      const next = ownFor(want, roleCodes(list), own), has = new Set(next.map((o) => o.code));
+      setRoles(list); setOwn([...next, ...theirs.filter((o) => o.effect === "block" && !want.has(o.code) && !has.has(o.code)).map((o) => ({ ...o, reason: null }))]);
+      setOff(new Set(without(areasOf(want), new Set([...without(needed, areasOff), ...from.areas]))));
+    }
+    setReason(`Copied from ${from.fullName}`.slice(0, 200)); setTypedSaid(""); setAreaSaid(""); setSaid(""); setCopying(false); setCheck(true);
   };
   const tick = (code: string) => {
     const on = now.has(code), want = on ? take(now, code) : give(now, code);
@@ -113,12 +126,22 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] max-w-3xl flex-col gap-3">
-        <DialogHeader><DialogTitle>{person.fullName}</DialogTitle><DialogDescription>{person.isAdmin ? "Administrator: has every permission." : mine ? "You can't change your own access." : check ? "Check the changes, then save." : person.username}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{person.fullName}</DialogTitle><DialogDescription>{person.isAdmin ? "Administrator: has every permission." : mine ? "You can't change your own access." : check ? "Check the changes, then save." : copying ? "Copy user" : person.username}</DialogDescription></DialogHeader>
         {!person.isAdmin && (check ? (
           <div className="-mx-1 min-h-0 space-y-2 overflow-y-auto px-1 pb-1 text-sm" data-testid="access-changes">
             {line("Roles given", newRoles)}{line("Roles taken away", oldRoles)}{line("Permissions added", added)}{line("Permissions removed", removed)}{line("User access on", areasOn)}{line("User access off", areasGone)}
             {!added.length && !removed.length && !areasOn.length && !areasGone.length && <p>What this person can do stays the same.</p>}
             {fresh.length > 0 && <div className="space-y-2 pt-1"><Label htmlFor="access-reason">Reason for {codeList(fresh.map((f) => f.code), 4)}<Req /></Label><Input id="access-reason" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-testid="input-access-reason" /></div>}
+          </div>
+        ) : copying ? (
+          <div className="min-h-0 space-y-4 overflow-y-auto px-1 pb-1" data-testid="copy-user">
+            <div className="space-y-1"><Label htmlFor="copy-from">Copy from<Req /></Label>
+              <Select value={fromId} onValueChange={setFromId}><SelectTrigger id="copy-from" data-testid="select-copy-from"><SelectValue placeholder="Choose a user" /></SelectTrigger>
+                <SelectContent>{others.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}{!p.active && " (not active)"}</SelectItem>)}</SelectContent></Select></div>
+            <RadioGroup value={how} onValueChange={(v) => setHow(v as "add" | "same")} aria-label="How to copy">
+              {([["add", "Add to what they have", `${person.fullName} keeps what they have now.`], ["same", "Make the same", `Also takes away what the other user doesn't have.`]] as const).map(([v, title, about]) => (
+                <label key={v} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3 text-sm"><RadioGroupItem value={v} className="mt-0.5" data-testid={`copy-${v}`} /><span><span className="block font-medium">{title}</span><span className="text-muted-foreground">{about}</span></span></label>))}
+            </RadioGroup>
           </div>
         ) : (
           <Tabs value={tab} onValueChange={setTab} className="min-h-0 overflow-y-auto px-1">
@@ -150,9 +173,10 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
           </Tabs>
         ))}
         <DialogFooter className="items-center gap-2">
-          {canEdit && !check && dirty && (badCode ? <p className="mr-auto text-sm text-muted-foreground">Correct the code on Type codes.</p> : <Badge variant="outline" className="mr-auto">{added.length} added, {removed.length} removed</Badge>)}
-          {check && <Button variant="outline" onClick={() => setCheck(false)}>Go back</Button>}
-          {canEdit ? <Button disabled={!dirty || badCode || save.isPending || (check && fresh.length > 0 && !reason.trim())} onClick={() => (check ? save.mutate() : toCheck())} data-testid="button-save-person">{check ? "Save changes" : "Save"}</Button> : <Button variant="outline" onClick={onClose}>Close</Button>}
+          {canEdit && !check && !copying && others.length > 0 && <Button variant="outline" disabled={pending} title={pending ? "Add or clear the typed codes first" : undefined} onClick={() => setCopying(true)} data-testid="button-copy-user"><Copy className="mr-1 h-4 w-4" />Copy user</Button>}
+          {canEdit && !check && !copying && dirty && (badCode ? <p className="mr-auto text-sm text-muted-foreground">Correct the code on Type codes.</p> : <Badge variant="outline" className="mr-auto">{added.length} added, {removed.length} removed</Badge>)}
+          {(check || copying) && <Button variant="outline" onClick={() => { setCheck(false); setCopying(false); }}>Go back</Button>}
+          {copying ? <Button disabled={!fromId} onClick={copyUser} data-testid="button-copy-next">Next</Button> : canEdit ? <Button disabled={!dirty || badCode || save.isPending || (check && fresh.length > 0 && !reason.trim())} onClick={() => (check ? save.mutate() : toCheck())} data-testid="button-save-person">{check ? "Save changes" : "Save"}</Button> : <Button variant="outline" onClick={onClose}>Close</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
