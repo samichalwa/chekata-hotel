@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Bell, Save } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { refreshSettings, sectionUrl, useSection } from "@/lib/settings-section";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Settings } from "@shared/schema";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const split = (v: string) => v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
@@ -15,18 +16,18 @@ const split = (v: string) => v.split(/[,;\n]/).map((x) => x.trim()).filter(Boole
 /** Who is emailed when staff send meter readings or pasted payments to the office (in-app and push alerts always go out). */
 export function OfficeAlertsCard() {
   const { toast } = useToast();
-  const { data } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data } = useSection("hotel");
   const [emails, setEmails] = useState("");
-  useEffect(() => { if (data) setEmails((data as any).officeAlertEmails ?? ""); }, [data]);
+  useEffect(() => { if (data) setEmails((data as any).officeAlertEmails ?? ""); }, [data?.officeAlertEmails]);
   const bad = split(emails).filter((e) => !EMAIL_RE.test(e));
   const dirty = !!data && split(emails).join(", ") !== split((data as any).officeAlertEmails ?? "").join(", ");
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PUT", "/api/settings", { officeAlertEmails: split(emails).join(", ") || null })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); toast({ title: "Office alerts saved" }); },
-    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+    mutationFn: async () => (await apiRequest("PUT", sectionUrl("hotel"), { officeAlertEmails: split(emails).join(", ") || null })).json(),
+    onSuccess: () => { void refreshSettings(); toast({ title: "Office alerts saved" }); },
+    onError: (e: any) => toast({ title: "Couldn't save", description: errText(e), variant: "destructive" }),
   });
   return (
-    <Card className="p-5 space-y-4 mt-4" data-testid="card-office-alerts">
+    <Card className="p-5 space-y-4" data-testid="card-office-alerts">
       <div>
         <h2 className="text-sm font-semibold flex items-center gap-2"><Bell className="h-4 w-4" /> Office alerts</h2>
         <p className="text-xs text-muted-foreground mt-1">When staff send meter readings or M-Pesa payments to the office from the Meter Readings screen, office users get an app alert and these addresses get an email.</p>

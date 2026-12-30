@@ -1,4 +1,4 @@
-// Settings → Stamps & signatures: the stamp printed on documents, and which documents carry it.
+// Settings → Stamps and signatures: the stamp printed on documents, and which documents carry it.
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RotateCcw, Save, Stamp, Upload } from "lucide-react";

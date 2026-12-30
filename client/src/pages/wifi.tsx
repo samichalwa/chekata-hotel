@@ -53,7 +53,7 @@ export default function WifiPage() {
   const soldToday = (vouchers.data ?? []).filter((v) => new Date(v.created_at).toDateString() === new Date().toDateString() && v.status === "active");
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <PageHeader title="Wi-Fi Hotspot" description="Who is on the guest Wi-Fi, data voucher sales and table QR codes. The price per MB, time limits and device limits are in Settings → Hotel & Email → Wi-Fi hotspot." />
+      <PageHeader title="Wi-Fi Hotspot" description="Who is on the guest Wi-Fi, data voucher sales and table QR codes. The price per MB, time limits and device limits are in Settings → Wi-Fi hotspot settings." />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Devices with access" value={String(live.length)} icon={Wifi} />
         <StatCard label="Online now" value={String(live.filter((s) => s.online).length)} icon={Wifi} />
@@ -251,7 +251,7 @@ function TableCodes() {
   };
   return (
     <div className="space-y-3">
-      {!portal && <Card className="p-3 text-sm border-amber-500/50">Set the <b>Login page address</b> in Settings → Hotel &amp; Email → Wi-Fi hotspot before printing table cards.</Card>}
+      {!portal && <Card className="p-3 text-sm border-amber-500/50">Set the <b>Login page address</b> in Settings → Wi-Fi hotspot settings before printing table cards.</Card>}
       <div className="flex justify-end"><Button disabled={!portal || !rows.length} onClick={() => print(rows)} data-testid="button-wifi-print-all"><Printer className="h-4 w-4 mr-1" />Print all table cards</Button></div>
       <Card className="p-0 overflow-x-auto">
         <Table>

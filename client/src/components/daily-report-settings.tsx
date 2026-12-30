@@ -2,14 +2,17 @@ import { Req } from "@/components/required";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Save, Send } from "lucide-react";
+import { ChangeWith } from "@/components/view-only";
+import { may, useCurrentUser } from "@/hooks/use-auth";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { refreshSettings, sectionUrl, useSection } from "@/lib/settings-section";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Settings } from "@shared/schema";
 
 interface LogRow { date: string; sentAt: number; result: { emails: { to: string; ok: boolean; error?: string }[]; sms: { to: string; ok: boolean; error?: string }[]; pushed: number } | null }
 
@@ -18,7 +21,8 @@ const split = (v: string) => v.split(/[,;\n]/).map((x) => x.trim()).filter(Boole
 
 export function DailyReportSettingsTab() {
   const { toast } = useToast();
-  const { data } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data: user } = useCurrentUser(), canSend = may(user, "SYS020", "SYS040"), can = may(user, "SYS040");
+  const { data } = useSection("daily-report");
   const { data: log } = useQuery<LogRow[]>({ queryKey: ["/api/director/daily-report/log"] });
   const [form, setForm] = useState({ enabled: false, time: "21:00", emails: "", sms: "", whatsapp: "", push: true });
 
@@ -38,7 +42,7 @@ export function DailyReportSettingsTab() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("PUT", "/api/settings", {
+      const res = await apiRequest("PUT", sectionUrl("daily-report"), {
         dailyReportEnabled: form.enabled ? 1 : 0,
         dailyReportTime: form.time,
         dailyReportEmails: split(form.emails).join(", ") || null,
@@ -49,10 +53,10 @@ export function DailyReportSettingsTab() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
+      void refreshSettings();
       toast({ title: "Daily close report settings saved" });
     },
-    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Couldn't save", description: errText(e), variant: "destructive" }),
   });
 
   const sendNow = useMutation({
@@ -62,7 +66,7 @@ export function DailyReportSettingsTab() {
       const okE = r?.emails.filter((x) => x.ok).length ?? 0;
       toast({ title: "Today's report sent", description: `Email ${okE}/${r?.emails.length ?? 0}${r?.sms.length ? ` · SMS ${r.sms.filter((x) => x.ok).length}/${r.sms.length}` : ""}` });
     },
-    onError: (e: any) => toast({ title: "Couldn't send", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Couldn't send", description: errText(e), variant: "destructive" }),
   });
 
   const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(form.time);
@@ -70,6 +74,7 @@ export function DailyReportSettingsTab() {
   return (
     <div className="space-y-4">
       <Card className="p-5 space-y-5" data-testid="card-daily-report">
+        <ChangeWith code="SYS040" className="space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="font-semibold">Daily close report</h3>
@@ -97,14 +102,14 @@ export function DailyReportSettingsTab() {
           {badEmails.length > 0 ? (
             <p className="text-xs text-destructive" data-testid="text-daily-bad-emails">Check: {badEmails.join(", ")}</p>
           ) : (
-            <p className="text-xs text-muted-foreground">Separate with commas. Uses the email provider set on the Hotel &amp; Email tab.</p>
+            <p className="text-xs text-muted-foreground">Separate with commas. Sent through the provider set under Email service.</p>
           )}
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="dr-sms">SMS numbers (optional)</Label>
           <Input id="dr-sms" inputMode="tel" placeholder="0722 000 000, 0733 000 000" value={form.sms} onChange={(e) => setForm((f) => ({ ...f, sms: e.target.value }))} data-testid="input-daily-sms" />
-          <p className="text-xs text-muted-foreground">A short summary with a secure PDF link, via Africa's Talking. Only sent when SMS is turned on.</p>
+          <p className="text-xs text-muted-foreground">A short summary with a secure PDF link, via Africa's Talking. Only sent when SMS is on under SMS confirmations.</p>
         </div>
 
         <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
@@ -115,13 +120,15 @@ export function DailyReportSettingsTab() {
           <Switch checked={form.push} onCheckedChange={(v) => setForm((f) => ({ ...f, push: v }))} aria-label="Alert administrators" data-testid="switch-daily-push" />
         </div>
 
+        </ChangeWith>
+
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => sendNow.mutate()} disabled={sendNow.isPending} data-testid="button-daily-send-now">
+          {canSend && <Button variant="outline" onClick={() => sendNow.mutate()} disabled={sendNow.isPending} data-testid="button-daily-send-now">
             <Send className="h-4 w-4 mr-1" />{sendNow.isPending ? "Sending…" : "Send today's report now"}
-          </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending || badEmails.length > 0 || !validTime} data-testid="button-daily-save">
+          </Button>}
+          {can && <Button onClick={() => save.mutate()} disabled={save.isPending || badEmails.length > 0 || !validTime} data-testid="button-daily-save">
             <Save className="h-4 w-4 mr-1" />{save.isPending ? "Saving…" : "Save"}
-          </Button>
+          </Button>}
         </div>
       </Card>
 

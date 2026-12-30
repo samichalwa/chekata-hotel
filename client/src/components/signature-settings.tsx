@@ -1,4 +1,4 @@
-// Settings → Stamps & signatures: each person's signature, and the logo on printed documents.
+// Settings → Stamps and signatures: each person's signature, and the logo on printed documents.
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Image as Picture, RotateCcw, Save, Signature, Trash2, Upload, UserPlus, X } from "lucide-react";

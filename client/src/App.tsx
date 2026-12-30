@@ -14,7 +14,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { firstAllowedUrl } from "@/lib/menu";
+import { firstAllowedUrl, NAV_GROUPS } from "@/lib/menu";
 import { deniedMessage } from "@shared/access-map";
 import { screenAt } from "@shared/access-codes";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -47,7 +47,7 @@ import Maintenance from "@/pages/maintenance";
 import ListsPage from "@/pages/lists";
 import Reports from "@/pages/reports";
 import Documents from "@/pages/documents";
-import SettingsPage from "@/pages/settings";
+import * as SettingsScreens from "@/pages/settings";
 import Finance, { FinanceDaily } from "@/pages/finance";
 import SystemAdmin from "@/pages/system-admin";
 import Integrity from "@/pages/integrity";
@@ -127,6 +127,14 @@ function Guarded({ component: Component }: { component: React.ComponentType }) {
   if (location === "/system-admin/permissions" && mayOpen(user, "/system-admin")) return <Redirect to="/system-admin" />; // an old bookmark: the page is gone
   if (!mayOpen(user, location)) return <AccessDenied key={location} />;
   return <LimitedTabs.Provider value={allowedTabs(user, location)}><Component /></LimitedTabs.Provider>;
+}
+
+/** Old Settings addresses open the screen that took their place, or the first one the person may open. */
+function SettingsHome() {
+  const { data: user } = useCurrentUser(), [location] = useLocation();
+  const moved = ({ "/settings/connections": "/settings/wifi", "/settings/images": "/settings/stamps" } as Record<string, string>)[location];
+  const to = [moved, ...NAV_GROUPS.find((g) => g.label === "Settings")!.items.map((i) => i.url)].find((u) => u && mayOpen(user, u));
+  return to ? <Redirect to={to} /> : <AccessDenied />;
 }
 
 // Landing page: the Today briefing, or, for users without it (e.g. meter readers),
@@ -212,7 +220,8 @@ function AppRouter() {
       <Route path="/definitions/:page" component={() => <Guarded component={DefinitionsPage} />} />
       <Route path="/integrity/:tab?" component={() => <Guarded component={Integrity} />} />
       <Route path="/message-log/:tab?" component={() => <Guarded component={MessageLogPage} />} />
-      <Route path="/settings/:tab?" component={() => <Guarded component={SettingsPage} />} />
+      {SettingsScreens.SCREENS.map(([url, Screen]) => <Route key={url} path={url} component={() => <Guarded component={Screen} />} />)}
+      <Route path="/settings/:tab?" component={SettingsHome} />
       <Route component={NotFound} />
     </Switch>
   );

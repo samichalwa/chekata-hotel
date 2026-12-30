@@ -1,4 +1,5 @@
 // The hotel stamp on documents: which documents carry it, the picture used, and the signature lines printed beside it.
+import { requireAdmin } from "./auth";
 import type { Express } from "express";
 import PDFDocument from "pdfkit";
 import { sql } from "./storage";
@@ -145,11 +146,10 @@ export function readImage(v: unknown, of = "the stamp", minWidth = 100, minHeigh
 }
 
 export function registerStampRoutes(app: Express) {
-  const admin = (req: any, res: any, next: any) => (req.user?.isAdmin ? next() : void res.status(403).json({ error: "Only an administrator can open stamps and signatures." }));
   const reply = async (): Promise<StampSettings> => { const s = await read(); return { docs: s.docs, custom: !!s.image, preview: s.image ?? `data:image/svg+xml;base64,${Buffer.from(svg()).toString("base64")}`, updatedBy: s.updatedBy, updatedAt: s.updatedAt }; };
-  app.get("/api/settings/document-stamp", admin, wrap(async (_req, res) => { res.json(await reply()); }));
+  app.get("/api/settings/document-stamp", requireAdmin, wrap(async (_req, res) => { res.json(await reply()); }));
   /** `image`: a picture replaces the stamp, null goes back to the hotel's own, left out keeps what is there. */
-  app.put("/api/settings/document-stamp", admin, wrap(async (req, res) => {
+  app.put("/api/settings/document-stamp", requireAdmin, wrap(async (req, res) => {
     const { docs, image } = req.body ?? {};
     if (!Array.isArray(docs) || docs.some((d) => !KEYS.includes(d))) throw new ShopError("Choose the documents that carry the stamp.");
     const next = image === undefined ? (await read()).image : image === null ? null : readImage(image);

@@ -1,6 +1,7 @@
-// Pictures kept in Settings → Stamps & signatures: each person's signature, and the logo on printed documents.
+// Pictures kept in Settings → Stamps and signatures: each person's signature, and the logo on printed documents.
 // A signature is tied to a document at the moment its owner approves it, so a later change never alters what was signed.
-import type { Express, NextFunction, Request, Response } from "express";
+import type { Express } from "express";
+import { requireAdmin } from "./auth";
 import { sql } from "./storage";
 import { idOf } from "./payables";
 import { ShopError, who, wrap } from "./shop";
@@ -22,8 +23,6 @@ export async function signatureOn(kind: SignedKind, id: number): Promise<Signed 
   return r ? { image: bytes(r.image), at: Number(r.signed_at) } : null;
 }
 
-const adminOnly = (req: Request, res: Response, next: NextFunction) => ((req as any).user?.isAdmin ? next() : void res.status(403).json({ error: "Only an administrator can open stamps and signatures." }));
-
 export function registerSignatureRoutes(app: Express) {
   const P = "/api/settings/signatures";
   const reply = async (): Promise<SignatureSettings> => {
@@ -34,9 +33,9 @@ export function registerSignatureRoutes(app: Express) {
       logo: logo ? { image: logo.image, by: logo.updated_by, at: Number(logo.updated_at) } : null,
     };
   };
-  app.get(P, adminOnly, wrap(async (_req, res) => { res.json(await reply()); }));
+  app.get(P, requireAdmin, wrap(async (_req, res) => { res.json(await reply()); }));
   /** A picture replaces the signature, null removes it. Documents already signed keep the old one. */
-  app.put(`${P}/:id`, adminOnly, wrap(async (req, res) => {
+  app.put(`${P}/:id`, requireAdmin, wrap(async (req, res) => {
     const id = idOf(req), image = req.body?.image === null ? null : readImage(req.body?.image, "the signature", SIGNATURE_MIN.width, SIGNATURE_MIN.height);
     await sql.begin(async (tx: any) => {
       const [u] = await tx`SELECT active FROM users WHERE id = ${id} FOR UPDATE`;
@@ -47,7 +46,7 @@ export function registerSignatureRoutes(app: Express) {
     });
     res.json(await reply());
   }));
-  app.put("/api/settings/document-logo", adminOnly, wrap(async (req, res) => {
+  app.put("/api/settings/document-logo", requireAdmin, wrap(async (req, res) => {
     if (req.body?.image === null) await sql`DELETE FROM hotel_images WHERE key = 'logo'`;
     else {
       const image = readImage(req.body?.image, "the logo");

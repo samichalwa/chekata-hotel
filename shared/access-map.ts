@@ -14,8 +14,10 @@ GET notifications|POST access/request|POST notifications/read|POST notifications
 GET roster/mine|GET approvals/mine|GET changes|POST changes/:id/review|POST changes/:id/approve|POST changes/:id/reject|POST changes/:id/cancel
 GET push/public-key|GET push/status|POST push/subscribe|POST push/unsubscribe|POST push/test`.trim().split(/[|\n]/));
 
-/** Settings stay with the account named "admin", on top of the code. */
-export const OWNER_ONLY = new Set(["GET settings", "PUT settings", "POST settings/test-email", "POST settings/test-sms"]);
+/** All settings at once stay with the account named "admin", on top of the code. */
+export const OWNER_ONLY = new Set(["GET settings", "PUT settings"]);
+/** The Settings screens follow the codes. Another administrator holds every code by default, so for them these stay with "admin". */
+export const OWNER_OR_CODE = new Set([...["company", "hotel", "sms", "wifi", "online-booking", "daily-report", "receipt-posting", "sign-in", "email-service", "transactional-email", "sms-confirmations"].flatMap((s) => [`GET settings/${s}`, `PUT settings/${s}`]), "POST settings/test-email", "POST settings/test-sms"]);
 
 /** One address can hold several actions; the first line that fits what was sent decides. */
 type Case = { when?: { field: string; is: string } | { only: string } | { has: string }; codes: string };
@@ -157,8 +159,9 @@ const WRITES: Record<string, string | Case[]> = {
   "POST admin/definitions": "DEF008", "PATCH admin/definitions/:id": "DEF008", "DELETE admin/definitions/:id": "DEF008", "POST admin/definitions/:listKey/items": "DEF008", "PATCH admin/definitions/items/:id": "DEF008", "DELETE admin/definitions/items/:id": "DEF008",
   "POST users": "SYS002", "PATCH users/:id": "SYS002", "DELETE users/:id": "SYS003",
   "POST admin/approval-matrix": "SYS012", "PATCH admin/approval-matrix/:id": "SYS012", "DELETE admin/approval-matrix/:id": "SYS012",
-  "POST integrity/run": "SYS014", "POST integrity/suspense/:id/clear": "SYS024", "POST integrity/suspense/:id/reverse": "SYS024", "PUT automations": "SYS017", "POST settings/copy-live-to-test": "SYS022", "POST director/daily-report/send": "SYS020",
-  "PUT settings": "SYS019", "PUT settings/document-stamp": "SYS019", "PUT settings/signatures/:id": "SYS019", "PUT settings/document-logo": "SYS019", "POST settings/test-email": "SYS019", "POST settings/test-sms": "SYS019",
+  "POST integrity/run": "SYS014", "POST integrity/suspense/:id/clear": "SYS024", "POST integrity/suspense/:id/reverse": "SYS024", "PUT automations": "SYS017", "POST settings/copy-live-to-test": "SYS022", "POST director/daily-report/send": "SYS020|SYS040",
+  "PUT settings": "SYS019", "PUT settings/document-stamp": "SYS036", "PUT settings/signatures/:id": "SYS036", "PUT settings/document-logo": "SYS036", "POST settings/test-email": "SYS045", "POST settings/test-sms": "SYS032",
+  "PUT settings/company": "SYS028", "PUT settings/hotel": "SYS030", "PUT settings/sms": "SYS032", "PUT settings/wifi": "SYS034", "PUT settings/online-booking": "SYS038", "PUT settings/daily-report": "SYS040", "PUT settings/receipt-posting": "SYS042", "PUT settings/sign-in": "SYS043", "PUT settings/email-service": "SYS045", "PUT settings/transactional-email": "SYS047", "PUT settings/sms-confirmations": "SYS049",
   "PUT finance/supplier-bills/settings": "SYS019", "PATCH meter-reader/settings": "SYS019", "POST meter-reader/run-auto-billing": "SYS019", "PATCH water-billing/deposit-accounts": "SYS019",
 };
 
@@ -206,7 +209,7 @@ const READS: Record<string, string> = {
   "budget-lines/variance": "RPT008|FIN009",
   "customer-invoices": "FIN026",
   "customer-invoices/excel": "FIN026",
-  "director/daily-report/log": "SYS018",
+  "director/daily-report/log": "SYS018|SYS039",
   "director/daily-report/share": "SYS018",
   "documents": "FIN027",
   "documents/:id/pdf": "FIN026|FIN027",
@@ -222,12 +225,12 @@ const READS: Record<string, string> = {
   "cancellations": "ACC001|EVT001|ACC014|ACC021", "cancellations/setup": "ACC021", "cancellations/check": "ACC006|EVT004|ACC017",
   "event-sheets": "EVT013", "event-sheets/:id/pdf": "EVT013",
   "facility-bookings": "RPT003|RPT001|EVT001",
-  "finance/accounts": "FIN023|FIN011|FIN018|FIN001|FIN006|FIN032",
+  "finance/accounts": "FIN023|FIN011|FIN018|FIN001|FIN006|FIN032|SYS041",
   "finance/accounts/:id/card": "FIN001",
   "finance/accounts/entries/:id": "FIN001",
   "finance/accounts/export.xlsx": "FIN001",
   "finance/accounts/options": "FIN001",
-  "finance/bank-accounts": "FIN013|FIN011|FIN018|FIN006",
+  "finance/bank-accounts": "FIN013|FIN011|FIN018|FIN006|SYS041",
   "finance/bank-accounts/:id/matching": "FIN006",
   "finance/bank-accounts/:id/matching/report": "FIN006",
   "finance/journal-entries": "FIN023|FIN006+FIN001+FIN004+FIN032",
@@ -296,7 +299,7 @@ const READS: Record<string, string> = {
   "inventory/stock-take/sheet.pdf": "INV007",
   "inventory/stock-take/sheet.xlsx": "INV007",
   "inventory/storekeepers": "INV004",
-  "inventory/stores": "REQ001|INV008|INV001|INV002|INV006|INV007|INV004|PUR005|PUR009|PUR001",
+  "inventory/stores": "REQ001|INV008|INV001|INV002|INV006|INV007|INV004|PUR005|PUR009|PUR001|SYS002",
   "inventory/stores/:id/card": "INV004",
   "kitchen/tickets": "FNB007|FNB001|FNB009",
   "leave-balances": "HRM009|HRM006",
@@ -372,8 +375,19 @@ const READS: Record<string, string> = {
   "reports/shop-income": "RPT001|HSH003+HSH001+HSH005+HSH009+HSH011+HSH015+HSH013",
   "reports/water-wifi-income": "RPT001|WAT001+WAT005+WAT012|WIF001+WIF003+WIF005+WIF007",
   "settings": "SYS018",
-  "settings/document-stamp": "SYS018",
-  "settings/signatures": "SYS018",
+  "settings/document-stamp": "SYS035",
+  "settings/signatures": "SYS035",
+  "settings/company": "SYS027",
+  "settings/hotel": "SYS029",
+  "settings/sms": "SYS031",
+  "settings/wifi": "SYS033",
+  "settings/online-booking": "SYS037",
+  "settings/daily-report": "SYS039",
+  "settings/receipt-posting": "SYS041",
+  "settings/sign-in": "SYS001",
+  "settings/email-service": "SYS044",
+  "settings/transactional-email": "SYS046",
+  "settings/sms-confirmations": "SYS048",
   "settings/test-copy-status": "SYS021",
   "shop/catalog": "HSH009|HSH003",
   "shop/files/:id": "HSH005",
@@ -408,6 +422,7 @@ const READS: Record<string, string> = {
   "tenants/gl-accounts": "TEN006",
   "tenants/overview": "TEN015|TEN001",
   "users": "SYS001",
+  "users/staff-options": "SYS002",
   "water-billing/bills": "WAT005",
   "water-billing/customers": "WAT005",
   "water-billing/customers/:id/closing": "WAT005",

@@ -42,7 +42,7 @@ export function drawCompanyHeaderName(doc: PDFKit.PDFDocument, text: string, x: 
 const moduleDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 const LOGO_PATH = path.join(moduleDir, "assets", "chekata-logo.jpg");
 const LOGO_EXISTS = fs.existsSync(LOGO_PATH);
-/** The logo to print: the one in Settings → Stamps & signatures, or the one that came with the system. */
+/** The logo to print: the one in Settings → Stamps and signatures, or the one that came with the system. */
 export const hotelLogo = async (): Promise<Buffer | string | null> => (await ownLogo()) ?? (LOGO_EXISTS ? LOGO_PATH : null);
 /** Drawn whole inside a square, whatever its shape. */
 export const drawLogo = (doc: PDFKit.PDFDocument, logo: Buffer | string | null, x: number, y: number, size = 46) => { if (logo) try { doc.image(logo, x, y, { fit: [size, size], align: "center", valign: "center" }); } catch { /* the name stands alone */ } };

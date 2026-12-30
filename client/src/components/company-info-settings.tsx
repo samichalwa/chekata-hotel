@@ -2,7 +2,8 @@
 // identifiers (KRA PIN, VAT, registration, business permit + any extra fields), the bank
 // account, and the "How to pay" details printed on invoices. Nothing here is hard-coded.
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { useMutation } from "@tanstack/react-query";
 import { Save, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
+import { refreshSettings, sectionUrl, useSection } from "@/lib/settings-section";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Settings } from "@shared/schema";
 
 const MPESA_TYPE: Record<string, string> = { till: "Buy Goods till", paybill: "Paybill", phone: "Send Money to" };
 type Extra = { label: string; value: string; showOnInvoice: boolean };
@@ -25,9 +27,9 @@ function parseExtras(raw?: string | null): Extra[] {
   } catch { return []; }
 }
 
-export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { onOpenOnlineBooking?: () => void; onOpenHotel?: () => void }) {
+export function CompanyInfoSettingsTab({ onlineBooking, hotel }: { onlineBooking: boolean; hotel: boolean }) {
   const { toast } = useToast();
-  const { data } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data } = useSection("company");
   const [f, setF] = useState({
     legal: "", reg: "", permit: "", kra: "", vat: "", showIds: true,
     showBank: true, bank: "", accName: "", accNo: "", branch: "", swift: "", showMpesa: true, note: "",
@@ -53,7 +55,7 @@ export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { o
   const badExtra = extras.some((e) => !e.label.trim() && e.value.trim());
 
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PUT", "/api/settings", {
+    mutationFn: async () => (await apiRequest("PUT", sectionUrl("company"), {
       companyLegalName: t(f.legal), companyRegistrationNumber: t(f.reg), companyBusinessPermitNumber: t(f.permit),
       companyKraPin: t(f.kra), companyVatNumber: t(f.vat), invoiceShowCompanyIds: f.showIds ? 1 : 0,
       companyExtraFields: JSON.stringify(extras.filter((e) => e.label.trim()).map((e) => ({ label: e.label.trim(), value: e.value.trim(), showOnInvoice: e.showOnInvoice }))),
@@ -61,8 +63,8 @@ export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { o
       invoiceBankAccountNumber: t(f.accNo), invoiceBankBranch: t(f.branch), invoiceBankSwift: t(f.swift),
       invoiceShowMpesa: f.showMpesa ? 1 : 0, invoicePaymentNote: t(f.note),
     })).json(),
-    onSuccess: () => { loaded.current = false; queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); toast({ title: "Company info saved" }); },
-    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+    onSuccess: () => { loaded.current = false; void refreshSettings(); toast({ title: "Company info saved" }); },
+    onError: (e: any) => toast({ title: "Couldn't save", description: errText(e), variant: "destructive" }),
   });
   const mpesaNo = data?.mpesaNumber?.trim();
   const mpType = data?.mpesaPaymentType || "till";
@@ -74,7 +76,7 @@ export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { o
     <div className="space-y-4 w-full">
       <p className="text-sm text-muted-foreground">
         The company's official details in one place. They print on invoices, receipts and credit notes, including those sent by email and WhatsApp.
-        {onOpenHotel && <> The trading name, address, phone and email are under <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={onOpenHotel} data-testid="button-open-hotel-tab">Hotel &amp; Email</button>.</>}
+         The trading name, address, phone and email are under {hotel ? <Link href="/settings/hotel" className="text-primary underline-offset-2 hover:underline" data-testid="link-hotel-settings">Hotel and email</Link> : "Hotel and email"}.
       </p>
 
       <Card className="p-4 space-y-4">
@@ -123,7 +125,7 @@ export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { o
 
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-4">
-          <div><h3 className="font-semibold">M-Pesa</h3><p className="text-xs text-muted-foreground">Taken from Settings → Online booking → M-Pesa payment details.</p></div>
+          <div><h3 className="font-semibold">M-Pesa</h3><p className="text-xs text-muted-foreground">Taken from M-Pesa payment details under Online booking.</p></div>
           <div className="flex items-center gap-2"><Label htmlFor="ci-show-mpesa" className="text-xs text-muted-foreground whitespace-nowrap">On invoices</Label><Switch id="ci-show-mpesa" checked={f.showMpesa} onCheckedChange={(v) => set("showMpesa", v)} data-testid="switch-invoice-mpesa" /></div>
         </div>
         <div className="rounded-md border border-border bg-muted/40 p-3 text-sm" data-testid="text-invoice-mpesa-summary">
@@ -135,7 +137,7 @@ export function CompanyInfoSettingsTab({ onOpenOnlineBooking, onOpenHotel }: { o
             </>
           ) : <span className="text-muted-foreground">No M-Pesa number set yet, so no M-Pesa section is printed.</span>}
         </div>
-        {onOpenOnlineBooking && <Button variant="outline" size="sm" onClick={onOpenOnlineBooking} data-testid="button-edit-mpesa">Edit M-Pesa details</Button>}
+        {onlineBooking && <Button variant="outline" size="sm" asChild><Link href="/settings/online-booking" data-testid="button-edit-mpesa">M-Pesa details</Link></Button>}
         <div className="space-y-1.5 border-t border-border pt-3">
           <Label htmlFor="ip-note">Payment note on invoices (optional)</Label>
           <Textarea id="ip-note" rows={2} value={f.note} onChange={(e) => set("note", e.target.value)} placeholder="e.g. Please send proof of payment to info@thechekata.com" data-testid="input-invoice-payment-note" />

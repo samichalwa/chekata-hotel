@@ -98,11 +98,11 @@ export function mayRead(user: SafeUser | null | undefined, path: string): boolea
   return !!user.isAdmin || holdsCodes({ codes, areas: areasOf(codes) }, codesNeeded({ method: "GET", path }));
 }
 
-/** The account settings belong to the main "admin" account alone. */
-const ownerOnly = (url: string) => /^\/settings(\/|$)/.test(url);
+/** Staff open a Settings screen with its code. Another administrator holds every code by default, so for them these stay with the main "admin" account. */
+const ownerOnly = (user: SafeUser | null | undefined, url: string) => /^\/settings(\/|$)/.test(url) && user?.username !== "admin" && (!!user?.isAdmin || url.startsWith("/settings/rates"));
 export const mayOpen = (user: SafeUser | null | undefined, location: string): boolean => {
   const screen = screenAt(location);
-  return !!screen && may(user, screen.code) && (!ownerOnly(location) || user?.username === "admin");
+  return !!screen && may(user, screen.code) && !ownerOnly(user, location);
 };
 
 /** The tabs at a page's own address; every other tab is the last part of its address. */

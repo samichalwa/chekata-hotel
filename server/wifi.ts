@@ -295,7 +295,7 @@ export function registerWifiRoutes(app: Express) {
       const b = req.body ?? {};
       const st = await storage.getSettings() as any;
       const rate = n(st.wifiPricePerMb);
-      if (!(rate > 0)) throw new WifiError("Set the Wi-Fi price per MB in Settings → Hotel & Email → Wi-Fi hotspot first.");
+      if (!(rate > 0)) throw new WifiError("Set the Wi-Fi price per MB in Settings → Wi-Fi hotspot settings first.");
       const price = Math.round(n(b.amount) * 100) / 100;
       if (!(price > 0)) throw new WifiError("Enter the amount paid.");
       const dataMb = Math.floor(price / rate);

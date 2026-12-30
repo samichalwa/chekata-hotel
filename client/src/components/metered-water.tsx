@@ -745,7 +745,7 @@ function RemindersCard({ settings }: { settings: any }) {
         <p className="text-xs text-muted-foreground" data-testid="text-reminder-last">{logLoading ? "" : latest ? `Last reminders ${prettyDate(latest)}: ${latestRows.length} customer${latestRows.length === 1 ? "" : "s"}${latestRows.length ? ` (${latestRows.slice(0, 4).map((l) => `${l.customer} ${formatKES(l.balance)}`).join(", ")}${latestRows.length > 4 ? ", …" : ""})` : ""}.` : "No reminders sent yet."}</p>
         <Button disabled={!dirty || save.isPending || !f.time || !f.ptime || !f.from} onClick={() => save.mutate({ waterReminderTime: f.time, waterPenaltyTime: f.ptime, waterPenaltyPercent: Number(f.pct), waterPenaltyDailyPercent: Number(f.daily), waterPenaltyGraceDays: Number(f.grace), waterPenaltyFrom: f.from })} data-testid="button-save-reminders"><Save className="h-4 w-4 mr-1" />Save</Button>
       </div>
-      {settings && !settings.smsEnabled && <p className="text-xs text-muted-foreground">SMS is turned off in Settings → SMS, so reminders will only be emailed.</p>}
+      {settings && !settings.smsEnabled && <p className="text-xs text-muted-foreground">SMS is turned off in Settings → SMS confirmations, so reminders will only be emailed.</p>}
     </Card>
   );
 }
@@ -773,7 +773,7 @@ function TariffsTab() {
         <div className="text-sm font-medium w-full sm:w-auto">Billing settings</div>
         <p className="text-sm text-muted-foreground" data-testid="text-water-due-rule">Bills are due on the 1st of the month after the reading month.</p>
         <label className="flex items-center gap-2 text-sm"><Switch checked={!!settings?.waterBillSms} onCheckedChange={(v) => saveSettings.mutate({ waterBillSms: v ? 1 : 0 })} data-testid="switch-water-sms" />SMS each bill to the customer</label>
-        {settings && !settings.smsEnabled && <p className="text-xs text-muted-foreground w-full">SMS is turned off in Settings → SMS, so bills will only be emailed.</p>}
+        {settings && !settings.smsEnabled && <p className="text-xs text-muted-foreground w-full">SMS is turned off in Settings → SMS confirmations, so bills will only be emailed.</p>}
       </Card>
       <RemindersCard settings={settings} />
       <DisconnectCard settings={settings} />

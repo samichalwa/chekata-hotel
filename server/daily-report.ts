@@ -7,7 +7,7 @@
 // - Shareable on WhatsApp: wa.me can only carry text, so the message carries a
 //   signed, no-login link to the PDF (and on phones that support it, the
 //   client shares the actual PDF file instead).
-// Everything is configured in Settings → Daily close report; nothing hardcoded.
+// Everything is configured in Settings → Daily report; nothing hardcoded.
 import type { Express, Request } from "express";
 import crypto from "crypto";
 import PDFDocument from "pdfkit";
@@ -286,7 +286,7 @@ export async function sendDailyReport(date: string, req?: Request): Promise<Dail
     <p>Good evening,</p>
     <p>Here is the close of ${longDate(date)} for <strong>${hotelName}</strong>. The full report is attached as a PDF.</p>
     <pre style="font-family:Arial,sans-serif;white-space:pre-wrap;background:#f7f2ea;padding:12px;border-radius:6px">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
-    <p style="color:#6b6157;font-size:12px">Sent automatically by CHAIMS. Change recipients or time in Settings → Daily close report.</p></div>`;
+    <p style="color:#6b6157;font-size:12px">Sent automatically by CHAIMS. Change recipients or time in Settings → Daily report.</p></div>`;
   for (const to of splitList(settings.dailyReportEmails)) {
     const r = await sendTransactionalEmail({ settings, to, subject: `${hotelName} — Daily close ${date}`, html, attachment: { filename: `daily-close-${date}.pdf`, content: pdf } });
     result.emails.push({ to, ok: r.ok, error: r.error });

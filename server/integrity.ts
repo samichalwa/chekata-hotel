@@ -71,7 +71,7 @@ async function checkReceiptsPosted(): Promise<CheckResult> {
     const settled = Number(d.created_at) < Date.now() - 10 * 60_000, bank = banks.get(Number(cfg.accounts[method]));
     const j = bySrc.get(Number(d.id)) ?? [];
     const label = `${d.doc_type === "receipt" ? "Receipt" : "Invoice"} #${d.id} · ${d.recipient_name ?? ""} · ${nairobiDate(Number(d.created_at))}`;
-    if (j.length === 0) items.push({ label, detail: `${kes(amt)} received but not posted to Finance.`, link: "/settings", issue: !settled ? undefined : { key: `A1:${d.id}:${amt.toFixed(2)}`, amount: amt, ...(bank ? { lines: [{ accountId: bank, amount: amt }] } : { why: method ? `no cash or bank account is chosen for ${method} in Settings, Receipts to Finance.` : "the receipt doesn't say how it was paid." }) } });
+    if (j.length === 0) items.push({ label, detail: `${kes(amt)} received but not posted to Finance.`, link: "/settings/receipt-posting", issue: !settled ? undefined : { key: `A1:${d.id}:${amt.toFixed(2)}`, amount: amt, ...(bank ? { lines: [{ accountId: bank, amount: amt }] } : { why: method ? `no cash or bank account is chosen for ${method} in Settings, Receipts to Finance.` : "the receipt doesn't say how it was paid." }) } });
     else if (Math.abs(j[0].dr - amt) > 0.5) items.push({ label, detail: `Receipt ${kes(amt)} but journal ${j[0].no} is ${kes(j[0].dr)}.`, link: "/finance-daily", issue: { key: `A1:${d.id}:${(amt - j[0].dr).toFixed(2)}`, lines: [{ accountId: j[0].bank, amount: r2(amt - j[0].dr) }] } });
   }
   return result(A, "A1", title, desc, items, "fail", `All receipts since ${cfg.startDate || "the start"} are posted.`, (k) => `${k} receipt${k === 1 ? "" : "s"} missing or wrong in Finance.`);
@@ -378,7 +378,7 @@ export async function runTaxCheck(month: string, ranBy: string, only?: string): 
     }
     const want = expected.lines.map((l) => `${l.name} ${l.ratePercent}%`).sort().join(", ");
     const got = (tb.lines ?? []).map((l: any) => `${l.name} ${l.ratePercent}%`).sort().join(", ");
-    if (want !== got) rates.push({ label, detail: `Charged ${got || "no tax"}; Settings now say ${want || "no tax"}.`, link: "/settings" });
+    if (want !== got) rates.push({ label, detail: `Charged ${got || "no tax"}; Settings now say ${want || "no tax"}.`, link: "/settings/taxes" });
   }
   // Bookings edited after invoicing: tax was declared on the invoice amount, not the current booking total.
   const cmp: [string, string][] = [["accommodation", "accommodation_bookings"], ["facility", "facility_bookings"]];

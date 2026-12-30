@@ -4,7 +4,7 @@ import { ChartNoAxesCombined, Contact,
   CalendarDays, Landmark, PiggyBank, Boxes, Droplets, Wifi, Gauge, UserCog, NotebookPen, CookingPot, MessagesSquare, Sparkles, CalendarX2, Workflow, Star,
   History, Shirt, PackageSearch, Ticket, QrCode, BookOpen, SlidersHorizontal, Truck, Warehouse, ScrollText, Tags, KeyRound, ConciergeBell, LineChart, DoorOpen,
   Table2, Building2, Banknote, CalendarCog, PackageCheck, PackageMinus, NotebookTabs, Download, BellRing, ClipboardPen, TriangleAlert, ShoppingBag, ScanBarcode, Percent, FlaskConical,
-  HandCoins, Scale, UsersRound, Trash2, RefreshCw, Car, Route, Bus, Fuel } from "lucide-react";
+  Mail, MailCheck, MessageSquare, MessageSquareText, Signature, HandCoins, Scale, UsersRound, Trash2, RefreshCw, Car, Route, Bus, Fuel } from "lucide-react";
 import type { SafeUser } from "@shared/schema";
 import { mayOpen } from "@/hooks/use-auth";
 import { favoriteUrls } from "@shared/favorites";
@@ -157,6 +157,22 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Specialist reports", title: "Shop reports", url: "/shop/reports", icon: FileBarChart },
     { sub: "Specialist reports", title: "Financial reports", url: "/finance/reports", icon: LineChart },
   ] },
+  // Each Settings screen has its own view and change permission.
+  { label: "Settings", block: "System", icon: SettingsIcon, items: [
+    { sub: "Hotel", title: "Company info", url: "/settings/company", icon: Landmark },
+    { sub: "Hotel", title: "Hotel and email", url: "/settings/hotel", icon: Building2 },
+    { sub: "Hotel", title: "Stamps and signatures", url: "/settings/stamps", icon: Signature },
+    { sub: "Hotel", title: "Online booking", url: "/settings/online-booking", icon: Globe, page: "Online booking settings" },
+    { sub: "Hotel", title: "Wi-Fi hotspot settings", url: "/settings/wifi", icon: Wifi },
+    { sub: "Email and SMS", title: "Email service", url: "/settings/email-service", icon: Mail },
+    { sub: "Email and SMS", title: "Transactional email", url: "/settings/transactional-email", icon: MailCheck },
+    { sub: "Email and SMS", title: "SMS configuration", url: "/settings/sms", icon: MessageSquare },
+    { sub: "Email and SMS", title: "SMS confirmations", url: "/settings/sms-confirmations", icon: MessageSquareText },
+    { sub: "Email and SMS", title: "Daily report", url: "/settings/daily-report", icon: FileBarChart, page: "Daily report settings" },
+    { sub: "Finance", title: "Taxes", url: "/settings/taxes", icon: Percent },
+    { sub: "Finance", title: "Receipts to Finance", url: "/settings/receipt-posting", icon: Receipt },
+    { sub: "Users", title: "Users and access", url: "/settings/users", icon: UserCog },
+  ] },
   { label: "System Definitions", block: "System", icon: ListChecks, items: [
     { sub: "Access codes", title: "User access codes", url: "/definitions/access-codes", icon: KeyRound },
     { sub: "Access codes", title: "Permission codes", url: "/definitions/permission-codes", icon: ShieldCheck },
@@ -170,7 +186,6 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Inventory & Procurement", title: "Supplier categories", url: "/definitions/supplier-categories", icon: Truck },
     { sub: "Finance", title: "Cost centres", url: "/definitions/cost-centres", icon: Building2 },
     { sub: "Finance", title: "Income streams", url: "/definitions/income-streams", icon: LineChart },
-    { sub: "Finance", title: "Taxes", url: "/settings/taxes", icon: Percent },
     { sub: "HR", title: "Attendance statuses", url: "/definitions/attendance-statuses", icon: CalendarClock },
     { sub: "HR", title: "Shift codes", url: "/definitions/shift-codes", icon: CalendarCog },
     { sub: "HR", title: "Attendance leave types", url: "/definitions/attendance-leave-types", icon: CalendarDays },
@@ -178,7 +193,6 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Assets", title: "Asset categories", url: "/assets/categories", icon: Tags },
   ] },
   { label: "System Administration", block: "System", icon: ShieldCheck, items: [
-    { sub: "Users and roles", title: "Users", url: "/settings/users", icon: UserCog },
     { sub: "Users and roles", title: "Roles", url: "/access/roles", icon: Users },
     { sub: "Users and roles", title: "Permission matrix", url: "/access/matrix", icon: Table2 },
     { sub: "Users and roles", title: "User access", url: "/access/people", icon: KeyRound },
@@ -189,7 +203,6 @@ export const NAV_GROUPS: NavGroup[] = [
     { sub: "Controls", title: "Message log", url: "/message-log", icon: MessagesSquare },
     { sub: "Set-up", title: "Rates", url: "/settings/rates", icon: Tags },
     { sub: "Set-up", title: "Automations", url: "/automations", icon: Workflow },
-    { sub: "Set-up", title: "Settings", url: "/settings", icon: SettingsIcon },
     { sub: "Set-up", title: "Test and Live", url: "/system-admin/environment", icon: FlaskConical },
   ] },
 ];
@@ -238,7 +251,7 @@ export function firstAllowedUrl(user: SafeUser | null | undefined): string | nul
 /** Pages whose name holds every word typed. Codes are not searched. */
 export function findPages(items: NavItem[], text: string): NavItem[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  return items.filter((i) => { const name = `${i.title} ${FULL_NAME[i.url] ?? ""}`.toLowerCase(); return words.every((w) => name.includes(w)); });
+  return items.filter((i) => { const name = `${i.title} ${FULL_NAME[i.url] ?? ""} ${i.url.startsWith("/settings/") ? "settings" : ""}`.toLowerCase(); return words.every((w) => name.includes(w)); });
 }
 
 export { LayoutDashboard, CalendarRange, Globe };

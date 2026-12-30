@@ -1,5 +1,5 @@
 // Sign-in protection: slows password guessing and reset-link flooding. Counts are kept in memory
-// (one server process), so a restart clears them. The limits are editable in Settings > Users & Access.
+// (one server process), so a restart clears them. The limits are editable in Settings > Users and access.
 import type { Response } from "express";
 import { storage } from "./storage";
 import { runWithEnvironment } from "./db-context";

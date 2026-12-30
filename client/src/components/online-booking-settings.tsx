@@ -1,7 +1,8 @@
 // Settings > Online booking: public booking page (#/book) and M-Pesa payment details.
 import { useEffect, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Save, Copy, ExternalLink } from "lucide-react";
+import { ChangeWith } from "@/components/view-only";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,13 +10,14 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { refreshSettings, sectionUrl, useSection } from "@/lib/settings-section";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Settings } from "@shared/schema";
 
 export function OnlineBookingSettingsTab() {
   const { toast } = useToast();
-  const { data } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data } = useSection("online-booking");
   const [f, setF] = useState({
     room: true, roomPct: "100", roomNights: "30", roomAdvance: "365", roomIn: "14:00", roomOut: "10:00",
     movie: true, table: true, type: "till", number: "", account: "", business: "", maxAge: "24", hold: "12", unpaid: "3",
@@ -40,7 +42,7 @@ export function OnlineBookingSettingsTab() {
     || num(f.roomPct, 0) < 10 || num(f.roomPct, 0) > 100 || num(f.roomNights, 0) < 1 || num(f.roomAdvance, 0) < 1 || !f.roomIn || !f.roomOut;
 
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PUT", "/api/settings", {
+    mutationFn: async () => (await apiRequest("PUT", sectionUrl("online-booking"), {
       publicRoomBookingEnabled: f.room ? 1 : 0, publicRoomPayPercent: num(f.roomPct, 100), publicRoomMaxNights: Math.round(num(f.roomNights, 30)),
       publicRoomAdvanceDays: Math.round(num(f.roomAdvance, 365)), publicRoomCheckInTime: f.roomIn, publicRoomCheckOutTime: f.roomOut,
       publicMovieBookingEnabled: f.movie ? 1 : 0, publicTableBookingEnabled: f.table ? 1 : 0,
@@ -50,8 +52,8 @@ export function OnlineBookingSettingsTab() {
       publicTableOpenTime: f.open, publicTableCloseTime: f.close, publicMovieMaxSeats: Math.round(num(f.maxSeats, 6)),
       publicBookingNote: f.note.trim() || null,
     })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); toast({ title: "Online booking settings saved" }); },
-    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+    onSuccess: () => { void refreshSettings(); toast({ title: "Online booking settings saved" }); },
+    onError: (e: any) => toast({ title: "Couldn't save", description: errText(e), variant: "destructive" }),
   });
   const url = `${window.location.origin}/#/book`;
 
@@ -69,6 +71,7 @@ export function OnlineBookingSettingsTab() {
         </div>
       </Card>
 
+      <ChangeWith code="SYS038">
       <Card className="p-4 space-y-4">
         <h3 className="font-semibold">What guests can book</h3>
         <div className="flex items-center justify-between gap-4"><div><Label>Rooms (accommodation)</Label><p className="text-xs text-muted-foreground">Guests pick dates and a room type; the first free room of that type is held and shows in Accommodation as Pending payment.</p></div><Switch checked={f.room} onCheckedChange={(v) => set("room", v)} data-testid="switch-public-room" /></div>
@@ -116,6 +119,7 @@ export function OnlineBookingSettingsTab() {
       </Card>
       <Button onClick={() => save.mutate()} disabled={!data || save.isPending || invalid} data-testid="button-save-online-booking"><Save className="h-4 w-4 mr-1" /> Save</Button>
       {invalid && <p className="text-sm text-destructive">Check the numbers (room payment 10–100%, booking hold 0–720 whole hours, unpaid bookings 0–50) and make sure opening time is before the last booking time.</p>}
+      </ChangeWith>
     </div>
   );
 }

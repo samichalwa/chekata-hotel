@@ -75,7 +75,7 @@ const PRICES: Record<string, Price> = {
   tariff: { table: "water_tariffs", name: "name", what: "Water tariff", page: "/water-sales/metered", module: "water-sales", cols: [["bands", "bands_json", "Rate per unit", "bands"], ["serviceCharge", "service_charge", "Service charge"], ["minimumCharge", "minimum_charge", "Minimum charge"]] },
   water: { table: "settings", name: null, what: "Bulk water", page: "/water-sales/pricing", module: "water-sales", key: "water", cols: [["waterRatePerLitre", "water_rate_per_litre", "Rate per litre"]] },
   electricity: { table: "settings", name: null, what: "Electricity", page: "/meter-readings", module: "tenants", key: "electricity", cols: [["electricityRate", "electricity_rate", "Rate per kWh"]] },
-  wifi: { table: "settings", name: null, what: "Wi-Fi", page: "/settings/connections", module: "settings", key: "wifi", cols: [["wifiPricePerMb", "wifi_price_per_mb", "Price per MB"]] },
+  wifi: { table: "settings", name: null, what: "Wi-Fi", page: "/settings/wifi", module: "settings", key: "wifi", cols: [["wifiPricePerMb", "wifi_price_per_mb", "Price per MB"]] },
   lease: { table: "tenancy_leases", name: null, what: "Lease electricity", page: "/tenants/leases", module: "tenants", cols: [["electricityRatePerUnit", "electricity_rate_per_unit", "Rate per kWh"]] },
 };
 const bandsOf = (v: unknown): any[] => { try { return typeof v === "string" ? JSON.parse(v) : Array.isArray(v) ? v : []; } catch { return []; } };

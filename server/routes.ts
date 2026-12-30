@@ -135,6 +135,7 @@ import express from "express";
 import { buildReportsWorkbook, buildFinanceReportsWorkbook, REPORT_SHEET_LABELS, type ReportSheetKey, type FinanceReportKey } from "./reports-excel";
 import { buildAttendanceTemplateWorkbook } from "./attendance-template";
 import { parseAttendanceWorkbook } from "./attendance-import";
+import { registerSettingsSections, settingsProblem } from "./settings-sections";
 import { requireAuth, requireModule, requireAdmin, requireAnyModule, requireAdminUsername, hashPassword, verifyPassword, toSafeUser, resolveSessionFromHeaderToken, resolveUserIdFromHeaderToken } from "./auth";
 import { isTestDbConfigured } from "./storage";
 import { runWithEnvironment, getCurrentEnvironment, type DbEnvironment } from "./db-context";
@@ -524,6 +525,10 @@ export async function registerRoutes(
   app.get("/api/users", requireAdmin, async (_req, res) => {
     const list = await storage.listUsers();
     res.json(list.map(toSafeUser));
+  });
+  /** Names for "Linked HR staff record", without the rest of the staff file. */
+  app.get("/api/users/staff-options", requireAdmin, async (_req, res) => {
+    res.json((await storage.listStaff()).map((s) => ({ id: s.id, name: s.name, role: s.role })));
   });
   app.post("/api/users", requireAdmin, async (req, res) => {
     try {
@@ -1780,17 +1785,15 @@ export async function registerRoutes(
   app.put("/api/settings", requireModule("settings"), requireAdminUsername, async (req, res) => {
     try {
       const data = insertSettingsSchema.partial().parse(req.body);
-      const outside = (v: unknown, min: number, max: number) => v !== undefined && !(Number.isInteger(v) && (v as number) >= min && (v as number) <= max);
-      if (outside(data.loginMaxAttempts, 3, 50)) return res.status(400).json({ error: "Wrong passwords allowed must be a whole number from 3 to 50." });
-      if (outside(data.loginLockMinutes, 1, 1440)) return res.status(400).json({ error: "Waiting time must be a whole number from 1 to 1440 minutes." });
-      if (outside(data.onlineHoldHours, 0, 720)) return res.status(400).json({ error: "Booking hold must be a whole number from 0 to 720 hours." });
-      if (outside(data.onlineMaxUnpaid, 0, 50)) return res.status(400).json({ error: "Unpaid bookings per phone number must be a whole number from 0 to 50." });
+      const no = settingsProblem(data as any);
+      if (no) return res.status(400).json({ error: no });
       const send = await holdSettingPrices(req, res, data);
       const saved = Object.keys(data).length ? await storage.updateSettings(data) : await storage.getSettings();
       await send();
       res.json(saved);
     } catch (err) { handleZodError(res, err); }
   });
+  registerSettingsSections(app);
   // Any isAdmin user (deliberately NOT requireAdminUsername — see Phase 6
   // decision log) may trigger a full Live → Test refresh, but only from a
   // session that is itself currently working in Live: this button lives on
@@ -1821,7 +1824,7 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to load copy status." }); }
   });
 
-  app.post("/api/settings/test-email", requireModule("settings"), requireAdminUsername, async (req, res) => {
+  app.post("/api/settings/test-email", requireAdmin, async (req, res) => {
     try {
       const { email } = req.body as { email?: string };
       if (!email) return res.status(400).json({ error: "Provide an email address to test." });
@@ -1836,7 +1839,7 @@ export async function registerRoutes(
       res.json({ ok: true });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed to send test email" }); }
   });
-  app.post("/api/settings/test-sms", requireModule("settings"), requireAdminUsername, async (req, res) => {
+  app.post("/api/settings/test-sms", requireAdmin, async (req, res) => {
     try {
       const { phone } = req.body as { phone?: string };
       if (!phone) return res.status(400).json({ error: "Provide a phone number to test." });

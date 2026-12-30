@@ -59,7 +59,7 @@ async function sendSmsCore(input: SendSmsInput): Promise<CoreResult> {
 
   const provider = (settings.smsProvider || "").toLowerCase();
 
-  if (!settings.smsEnabled) return { ok: false, error: "SMS is turned off in Settings." };
+  if (!settings.smsEnabled) return { ok: false, error: "SMS is turned off in Settings → SMS confirmations." };
   if (!provider) return { ok: false, error: "No SMS provider configured in Settings." };
 
   const phone = normalizeKenyanPhone(to);

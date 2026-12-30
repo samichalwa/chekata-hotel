@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, Response } from "express";
-import { OWNER_ONLY, codesNeeded, deniedReply, holdsCodes, lineFor, type Asked, type Held } from "@shared/access-map";
+import { OWNER_ONLY, OWNER_OR_CODE, codesNeeded, deniedReply, holdsCodes, lineFor, type Asked, type Held } from "@shared/access-map";
 import { areasOf } from "@shared/access-grants";
 import { loadAccess, permissionsOfUser } from "./access-store";
 import { sql } from "./storage";
@@ -14,6 +14,7 @@ export type Person = { username: string; isAdmin: number };
 export function codesAllow(p: Person, held: Held, a: Asked): boolean {
   const line = lineFor(a.method, a.path);
   if (line && OWNER_ONLY.has(line.key) && p.username !== "admin") return false;
+  if (line && OWNER_OR_CODE.has(line.key) && p.isAdmin && p.username !== "admin") return false;
   return holdsCodes(held, codesNeeded(a));
 }
 

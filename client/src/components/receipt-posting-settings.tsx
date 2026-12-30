@@ -10,10 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { refreshSettings, sectionUrl, useSection } from "@/lib/settings-section";
+import { errText } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 const formatKES = (v: number) => `KES ${Math.round(v || 0).toLocaleString("en-KE")}`;
-import type { BankAccount, ChartOfAccount, Settings } from "@shared/schema";
+import type { BankAccount, ChartOfAccount } from "@shared/schema";
 import { RECEIPT_CATEGORIES, RECEIPT_METHODS, parseReceiptPosting, type ReceiptPostingConfig } from "@shared/receipt-posting";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
@@ -32,7 +34,7 @@ function Pick({ value, onChange, options, placeholder, testId }: { value: number
 
 export function ReceiptPostingSettingsTab() {
   const { toast } = useToast();
-  const { data: settings, isLoading: l1 } = useQuery<Settings>({ queryKey: ["/api/settings"] });
+  const { data: settings, isLoading: l1 } = useSection("receipt-posting");
   const { data: banks = [], isLoading: l2 } = useQuery<BankAccount[]>({ queryKey: ["/api/finance/bank-accounts"] });
   const { data: coa = [], isLoading: l3 } = useQuery<ChartOfAccount[]>({ queryKey: ["/api/finance/accounts"] });
   const [cfg, setCfg] = useState<ReceiptPostingConfig>({ enabled: false, accounts: {}, income: {}, startDate: today() });
@@ -43,9 +45,9 @@ export function ReceiptPostingSettingsTab() {
   const missing = cfg.enabled && (RECEIPT_METHODS.some((m) => !cfg.accounts[m.key]) || (!cfg.income.default && RECEIPT_CATEGORIES.some((c) => !cfg.income[c.key])));
 
   const save = useMutation({
-    mutationFn: async () => (await apiRequest("PUT", "/api/settings", { receiptPosting: JSON.stringify(cfg) })).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/settings"] }); toast({ title: "Receipt posting saved" }); },
-    onError: (e: any) => toast({ title: "Couldn't save", description: e?.message, variant: "destructive" }),
+    mutationFn: async () => (await apiRequest("PUT", sectionUrl("receipt-posting"), { receiptPosting: JSON.stringify(cfg) })).json(),
+    onSuccess: () => { void refreshSettings(); toast({ title: "Receipt posting saved" }); },
+    onError: (e: any) => toast({ title: "Couldn't save", description: errText(e), variant: "destructive" }),
   });
 
   if (l1 || l2 || l3 || !settings) {

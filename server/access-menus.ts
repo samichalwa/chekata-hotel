@@ -26,6 +26,7 @@ const PAGES: Partial<Record<ModuleKey, Record<string, string>>> = {
   maintenance: { "/maintenance": "MNT001", "/maintenance/planned": "MNT006" },
   reports: { "/reports": "RPT001", "/reports/accommodation": "RPT002", "/reports/facilities": "RPT003", "/reports/bar-restaurant": "RPT004", "/reports/staff": "RPT005", "/reports/expenses": "RPT006", "/reports/maintenance": "RPT007", "/reports/budgeting": "RPT008", "/reports/assets": "RPT009" },
   payroll: { "/payroll": "HRM014", "/payroll/advances": "HRM019" },
+  settings: { "/settings/wifi": "SYS033" },
   integrity: { "/integrity": "SYS013", "/integrity/suspense": "SYS023" },
   "system-admin": { "/system-admin": "SYS011", "/system-admin/definitions": "DEF007" },
 };

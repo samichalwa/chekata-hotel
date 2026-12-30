@@ -17,7 +17,7 @@ import { EXTRA_KINDS } from "@shared/booking-lines";
 import { HALL_RATES, type RatesHome } from "@shared/rates";
 
 type Edit = { kind: "room" | "hall" | "ticket" | "show" | "extra"; id: number; name: string; rate: number; rateType?: string };
-const OTHERS = [["Movie seat areas and ticket types", "/movie-setup"], ["Menu items", "/lists/menu-items"], ["Shop items", "/shop/products"], ["Water by the bucket", "/water-sales/pricing"], ["Wi-Fi", "/settings/connections"]];
+const OTHERS = [["Movie seat areas and ticket types", "/movie-setup"], ["Menu items", "/lists/menu-items"], ["Shop items", "/shop/products"], ["Water by the bucket", "/water-sales/pricing"], ["Wi-Fi", "/settings/wifi"]];
 const options = (o: Record<string, string>) => Object.entries(o).map(([v, t]) => ({ v, t }));
 
 export default function RatesPage() {
