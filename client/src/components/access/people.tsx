@@ -124,10 +124,10 @@ function PersonDialog({ person, roles, canEdit, mine, onClose }: { person: Acces
           <Tabs value={tab} onValueChange={setTab} className="min-h-0 overflow-y-auto px-1">
             <TabsList><TabsTrigger value="codes" data-testid="tab-person-codes">Type codes</TabsTrigger><TabsTrigger value="roles" data-testid="tab-person-roles">Roles</TabsTrigger><TabsTrigger value="permissions" data-testid="tab-person-permissions">Permissions</TabsTrigger><TabsTrigger value="areas" data-testid="tab-person-areas">User access</TabsTrigger></TabsList>
             <TabsContent value="codes" className="space-y-4">
-              <CodeBox id="permission-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTyped} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={typedSaid} empty="No permission codes yet."
+              <CodeBox ready={!!register} id="permission-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTyped} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={typedSaid} empty="No permission codes yet."
                 onAdd={addTyped} onRemove={removeCode} off={blocked.length ? `Blocked for this person: ${blocked.join(", ")}` : ""}
                 lines={Array.from(now, (c) => ({ code: c, name: names.get(c)?.name ?? "", isNew: !was.has(c), note: fromRoles.has(c) ? "From a role" : "" }))} />
-              <CodeBox id="access-codes" label="User access codes" example="ACCOM" text={typedArea} onText={setTypedArea} wrong={wrongArea} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={areaSaid} empty="No user access codes on."
+              <CodeBox ready={!!register} id="access-codes" label="User access codes" example="ACCOM" text={typedArea} onText={setTypedArea} wrong={wrongArea} nameOf={(c) => names.get(c)?.name} disabled={!canEdit} said={areaSaid} empty="No user access codes on."
                 onAdd={addAreas} onRemove={(c) => { setOff((o) => new Set(o).add(c)); setAreaSaid(`${c} is off. Its permissions are kept but don't work.`); }} off={areasDown.length ? `Needed but off: ${areasDown.join(", ")}` : ""}
                 lines={Array.from(needed).filter((a) => !areasOff.has(a)).map((a) => ({ code: a, name: names.get(a)?.name ?? "", isNew: !person.areas.includes(a) }))} />
             </TabsContent>

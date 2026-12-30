@@ -29,9 +29,9 @@ export function wrongCode(code: string, register: AccessRegister | undefined): s
 
 export type CodeLine = { code: string; name: string; isNew?: boolean; note?: string };
 /** A box to type or paste codes in, and the codes held under it. Right codes move to the list; wrong ones stay in the box and are named. */
-export function CodeBox({ id, label, example, text, onText, wrong, nameOf, onAdd, onRemove, lines, said, off, disabled, empty }: {
+export function CodeBox({ id, label, example, text, onText, wrong, nameOf, onAdd, onRemove, lines, said, off, disabled, empty, ready }: {
   id: string; label: string; example: string; text: string; onText: (t: string) => void; wrong: (code: string) => string; nameOf: (code: string) => string | undefined;
-  onAdd: (codes: string[]) => void; onRemove: (code: string) => void; lines: CodeLine[]; said?: string; off?: string; disabled?: boolean; empty: string;
+  onAdd: (codes: string[]) => void; onRemove: (code: string) => void; lines: CodeLine[]; said?: string; off?: string; disabled?: boolean; empty: string; ready: boolean;
 }) {
   const enter = (value: string) => {
     const all = codesIn(value), bad = all.filter(wrong), good = all.filter((c) => !wrong(c));
@@ -42,6 +42,8 @@ export function CodeBox({ id, label, example, text, onText, wrong, nameOf, onAdd
   // While a code is still being typed it isn't called wrong; its name shows as soon as it is complete.
   const parts = codesIn(text), last = parts[parts.length - 1], bad = parts.map(wrong).filter(Boolean), typing = parts.length === 1 && !!last && last.length < 6 && !/[\s,;]$/.test(text), next = last && !wrong(last) ? nameOf(last) : undefined;
   const list = [...lines].sort((a, b) => Number(!!b.isNew) - Number(!!a.isNew) || a.code.localeCompare(b.code));
+  // Nothing can be checked or named until the list of codes is here.
+  if (!ready) return <div className="space-y-2"><p className="text-sm font-medium">{label}</p><p className="rounded-md border border-border p-3 text-center text-sm text-muted-foreground" role="status" data-testid={`loading-${id}`}>Loading codes…</p></div>;
   return (
     <div className="space-y-2" data-testid={`box-${id}`}>
       {!disabled && <div className="space-y-1">

@@ -96,7 +96,7 @@ export function RoleEditor({ role, onClose }: { role: AccessRole | null; onClose
               {role && <label className="flex items-center gap-2 text-sm"><Switch checked={active} disabled={!editDetails} onCheckedChange={setActive} data-testid="switch-role-active" />Active. When off, it gives nobody anything.</label>}
             </TabsContent>
             <TabsContent value="codes" className="min-h-0 space-y-2 overflow-y-auto px-1 pb-1">
-              <CodeBox id="role-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTypedCodes} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!editPermissions} said={typedSaid} empty="No permission codes yet."
+              <CodeBox ready={!!register} id="role-codes" label="Permission codes" example="ACC001, ACC011" text={typed} onText={setTypedCodes} wrong={(c) => wrongCode(c, register)} nameOf={(c) => names.get(c)?.name} disabled={!editPermissions} said={typedSaid} empty="No permission codes yet."
                 onAdd={addTyped} onRemove={remove} lines={Array.from(now, (c) => ({ code: c, name: names.get(c)?.name ?? "", isNew: !!role && !was.has(c) }))} />
               <p className="text-xs text-muted-foreground">{editPermissions ? "People with this role get the user access codes it needs by themselves." : "You can see these but not change them."}</p>
             </TabsContent>
