@@ -28,8 +28,8 @@ function Check({ h }: { h: DoorHome }) {
   const [camera, setCamera] = useState(false), [showId, setShowId] = useState(""), [code, setCode] = useState(""), [r, setR] = useState<ScanReply | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [snacks, setSnacks] = useState<MovieSnacks | null>(null);
   const scan = async (text: string) => {
     setBusy(true); setError("");
-    try { const x: ScanReply = await (await apiRequest("POST", `${P}/scan`, { code: text, showId: Number(showId) || null })).json(); setR(x); setCode(""); navigator.vibrate?.(x.ok ? 120 : [120, 80, 120]); void queryClient.invalidateQueries({ queryKey: [P] }); }
-    catch (e) { setError(errText(e)); }
+    try { const x: ScanReply = await (await apiRequest("POST", `${P}/scan`, { code: text, showId: Number(showId) || null })).json(); setR(x); navigator.vibrate?.(x.ok ? 120 : [120, 80, 120]); void queryClient.invalidateQueries({ queryKey: [P] }); }
+    catch (e) { setR(null); setError(e instanceof TypeError ? "No connection, so the ticket was not checked. Scan it again." : errText(e)); if (!/ticket\//i.test(text)) setCode((c) => c || text); }
     setBusy(false); return null;
   };
   return (
@@ -42,7 +42,8 @@ function Check({ h }: { h: DoorHome }) {
             <div className="flex flex-wrap justify-center gap-2">{r.snacks && <Button variant="secondary" onClick={() => setSnacks(r.snacks)}><Popcorn className="mr-1 h-4 w-4" />Send snacks</Button>}<Button variant="secondary" onClick={() => setR(null)} data-testid="button-next-ticket">Next ticket</Button></div></div>
           : camera ? <><QrCamera onText={scan} paused={busy} instead="Type the ticket number below." /><Button variant="outline" onClick={() => setCamera(false)}>Close the camera</Button></>
           : <Button className="h-14 w-full text-base" onClick={() => setCamera(true)} data-testid="button-open-camera">Scan a ticket</Button>}
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void scan(code); }}><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Or type the ticket number" aria-label="Ticket number" autoCapitalize="characters" autoComplete="off" data-testid="input-ticket-code" /><Button type="submit" variant="outline" disabled={busy || !code.trim()} data-testid="button-check-code">Check</Button></form>
+        {/* A handheld scanner types the ticket here and presses Enter. The box is emptied at once, ready for the next ticket. */}
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) { setCode(""); void scan(code); } }}><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Or type the ticket number" aria-label="Ticket number" autoCapitalize="characters" autoComplete="off" data-testid="input-ticket-code" /><Button type="submit" variant="outline" disabled={!code.trim()} data-testid="button-check-code">Check</Button></form>
         {error && <p className="text-sm text-destructive">{error}</p>}
       </Card>
       <div className="space-y-4">

@@ -90,7 +90,7 @@ export async function showChanged(before: MovieShow, after: MovieShow): Promise<
 // ---------- the door ----------
 /** Every scan is kept with the time and the person, including refused ones. A ticket opens once, for its own show only. */
 async function scan(req: Request): Promise<ScanReply> {
-  const raw = str(req.body?.code, 300), code = (/ticket\/([A-Za-z0-9]{10})(?![A-Za-z0-9])/.exec(raw)?.[1] ?? raw.replace(/[\s-]/g, "")).toUpperCase().slice(0, 40), showId = Number(req.body?.showId) || null;
+  const raw = str(req.body?.code, 300), code = (/ticket\/([A-Za-z0-9]{10})(?![A-Za-z0-9])/i.exec(raw)?.[1] ?? raw.replace(/[\s-]/g, "")).toUpperCase().slice(0, 40), showId = Number(req.body?.showId) || null;
   if (!code) throw new ShopError("Scan the ticket or type its number.");
   const [b] = await sql`SELECT b.*, s.name AS show_name, s.show_date, s.start_time, s.end_time, s.status AS show_status FROM movie_seat_bookings b JOIN movie_shows s ON s.id = b.show_id WHERE b.ticket_code = ${code}` as any[];
   const show = b && { name: b.show_name as string, showDate: b.show_date as string, startTime: b.start_time as string, endTime: b.end_time as string | null }, label = show ? showLabel(show) : null, seat = b ? `${b.seat_row}${b.seat_number}` : null;
