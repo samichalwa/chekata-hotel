@@ -5,6 +5,7 @@ import { Check, Minus } from "lucide-react";
 import { SET_APART, areasOf, give, take } from "@shared/access-grants";
 import type { AccessPerson, AccessRole, OwnPermission } from "@shared/access-types";
 import { CodeNames, PrefixPicker, codeList, found, refreshAccess, useColumns, useRegister, whatCame, without } from "@/components/access/parts";
+import { DownloadExcel } from "@/components/report-period";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,7 +29,7 @@ export function UserAccess() {
   const rows = people.filter((p) => found(search, p.fullName, p.username, p.roles.join(" "), p.areas.join(" "))).slice(0, 200);
   return (
     <Card className="space-y-3 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center gap-2"><Input className="w-full sm:w-64" placeholder="Search by person, role or code" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-people" />{pager}</div>
+      <div className="flex flex-wrap items-center gap-2"><Input className="w-full sm:w-64" placeholder="Search by person, role or code" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-people" />{pager}<div className="sm:ml-auto"><DownloadExcel href="/api/access/people/export" /></div></div>
       <CodeNames names={names} idle="Choose a person to change their access.">
         <div ref={ref} className="overflow-hidden rounded-md border border-border">
           <table className="w-full table-fixed text-sm">

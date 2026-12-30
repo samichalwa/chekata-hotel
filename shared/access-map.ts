@@ -176,6 +176,8 @@ const READS: Record<string, string> = {
   "access/register": "SYS004|SYS006|SYS008|SYS010|DEF001|DEF003|DEF005",
   "access/roles": "SYS004|SYS006|SYS008|SYS001",
   "access/people": "SYS008",
+  "access/people/export": "SYS008",
+  "access/permission-codes/export": "DEF003",
   "access/log": "SYS010",
   "admin/definitions": "SYS011|DEF007",
   "admin/definitions/:listKey/items": "SYS011|DEF007",

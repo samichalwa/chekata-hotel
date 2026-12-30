@@ -7,6 +7,7 @@ import { ACTION_CODES, screenAt } from "@shared/access-codes";
 import type { Named } from "@shared/access-types";
 import type { DefinitionListItem } from "@shared/schema";
 import { PrefixPicker, found, refreshAccess, useRegister } from "@/components/access/parts";
+import { DownloadExcel } from "@/components/report-period";
 import { PageHeader } from "@/components/stat-card";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +47,7 @@ export default function DefinitionsPage() {
 
 function CodeList({ kind, canEdit }: { kind: "areas" | "permissions" | "prefixes"; canEdit: boolean }) {
   const { register } = useRegister(), { toast } = useToast(), [prefix, setPrefix] = useState("GEN"), [search, setSearch] = useState(""), [edit, setEdit] = useState<Named | null>(null);
-  const all: Named[] = (kind === "permissions" ? register?.codes : register?.[kind]) ?? [], rows = all.filter((c) => (search.trim() ? found(search, c.code, c.name) : kind !== "permissions" || c.code.startsWith(prefix)));
+  const all: Named[] = (kind === "permissions" ? register?.codes.map((c) => ({ ...c, description: c.description || c.definition })) : register?.[kind]) ?? [], rows = all.filter((c) => (search.trim() ? found(search, c.code, c.name) : kind !== "permissions" || c.code.startsWith(prefix)));
   const save = useMutation({
     mutationFn: async (c: Named) => { await apiRequest("PUT", `/api/access/names/${kind}/${c.code}`, { name: c.name, description: c.description }); },
     onSuccess: async () => { await refreshAccess(); setEdit(null); toast({ title: "Name saved" }); }, onError: (e) => { toast({ title: "Not saved", description: errText(e), variant: "destructive" }); },
@@ -54,7 +55,7 @@ function CodeList({ kind, canEdit }: { kind: "areas" | "permissions" | "prefixes
   return (
     <Card>
       <div className="space-y-3 border-b border-border p-3 sm:p-4">
-        <Input className="w-full sm:w-64" placeholder="Search by code or name" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-codes" />
+        <div className="flex flex-wrap items-center gap-2"><Input className="w-full sm:w-64" placeholder="Search by code or name" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-codes" />{kind === "permissions" && <div className="sm:ml-auto"><DownloadExcel href="/api/access/permission-codes/export" /></div>}</div>
         {kind === "permissions" && !search.trim() && <PrefixPicker value={prefix} onPick={setPrefix} />}
       </div>
       <Table>

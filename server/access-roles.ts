@@ -4,6 +4,8 @@ import { ACCESS_AREAS, ACTION_CODES, CODE_PREFIXES, SCREEN_CODES } from "@shared
 import { BROUGHT, areasOf } from "@shared/access-grants";
 import { AREA_OF, SCREEN_OF } from "@shared/access-map";
 import type { AccessLog, AccessPerson, AccessRegister, AccessRole } from "@shared/access-types";
+import { codesWorkbook, registerWorkbook, sendExcel } from "./access-excel";
+import { DEFINITIONS } from "./access-definitions";
 import { forgetAccess, loadAccess, permissionsOfUser, usableCodes, type Access } from "./access-store";
 import { notifyUserIds } from "./director";
 import { ShopError, wrap } from "./shop";
@@ -83,7 +85,7 @@ async function register(): Promise<AccessRegister> {
   return {
     areas: Object.entries(ACCESS_AREAS).map(([c, n]) => named(c, n)),
     prefixes: Object.entries(CODE_PREFIXES).map(([c, n]) => named(c, n)),
-    codes: [...SCREEN_CODES.map((s) => ({ ...named(s.code, s.name), area: s.area as string, screen: null })), ...ACTION_CODES.map((c) => ({ ...named(c.code, c.name), area: c.area as string, screen: c.screen }))].sort((x, y) => x.code.localeCompare(y.code)),
+    codes: [...SCREEN_CODES.map((s) => ({ ...named(s.code, s.name), definition: DEFINITIONS.get(s.code)!, area: s.area as string, screen: null })), ...ACTION_CODES.map((c) => ({ ...named(c.code, c.name), definition: DEFINITIONS.get(c.code)!, area: c.area as string, screen: c.screen }))].sort((x, y) => x.code.localeCompare(y.code)),
   };
 }
 const stamp = (a: Access, id: number) => JSON.stringify([a.rolesOf.get(id) ?? [], (a.own.get(id) ?? []).map((o) => [o.code, o.effect, o.reason ?? ""]), Array.from(a.areas.get(id) ?? []).sort()]);
@@ -199,6 +201,12 @@ export function registerAccessRoles(app: Express) {
       id: u.id, fullName: u.fullName, username: u.username, isAdmin: !!u.isAdmin, active: !!u.active, roles: a.rolesOf.get(u.id) ?? [], own: a.own.get(u.id) ?? [], areas: Array.from(a.areas.get(u.id) ?? []).sort(), stamp: stamp(a, u.id),
     })).sort((x, y) => Number(y.active) - Number(x.active) || x.fullName.localeCompare(y.fullName)));
   }));
+  app.get(`${A}/people/export`, wrap(async (_req, res) => {
+    forgetAccess(); // the register shows access as it is at this moment
+    const a = await loadAccess();
+    await sendExcel(res, registerWorkbook(await register(), a, await storage.listUsers()), "Access-Register");
+  }));
+  app.get(`${A}/permission-codes/export`, wrap(async (_req, res) => { await sendExcel(res, codesWorkbook(await register()), "Permission-Codes"); }));
   app.put(`${A}/people/:id`, wrap(async (req, res) => {
     const id = Number(req.params.id), u = me(req), by = u.username, target = `user:${id}`;
     const b = parse(z.object({ stamp: z.string(), roles: z.array(z.string()).max(50), areasOff: z.array(z.string()).max(60),
@@ -249,7 +257,7 @@ export function registerAccessRoles(app: Express) {
       const r = await register(), list = path === "areas" ? r.areas : path === "prefixes" ? r.prefixes : r.codes, was = list.find((x) => x.code === code)!;
       if (list.some((x) => x.code !== code && x.name.toLowerCase() === b.name.toLowerCase())) fail("Another code already has that name.", 409);
       await change(async (tx) => {
-        await tx`INSERT INTO access_names (code, name, description) VALUES (${code}, ${b.name}, ${b.description}) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description`;
+        await tx`INSERT INTO access_names (code, name, description) VALUES (${code}, ${b.name}, ${b.description === DEFINITIONS.get(code) ? "" : b.description}) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description`;
         if (was.name !== b.name) await logChange(tx, me(req).username, code, code, `renamed from ${was.name} to ${b.name}`);
       });
       res.json({ ok: true });
