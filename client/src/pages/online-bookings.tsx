@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatKES } from "@/lib/format";
 import { GuestDeposits } from "./guest-deposits";
 import { useCurrentUser, may } from "@/hooks/use-auth";
+import { Req } from "@/components/required";
 
 export type Row = OnlinePayment & { recipientOk: boolean; amountOk: boolean; holdUntil: number | null };
 const RES_LABEL: Record<string, string> = { confirmed: "Confirmed", seated: "Seated", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" };
@@ -138,9 +139,17 @@ function ReservationsList({ pendingByRef, onReview }: { pendingByRef: Map<string
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
   const shown = rows.filter((r) => scope === "all" || (r.reservationDate >= today && !["cancelled", "completed", "no_show"].includes(r.status)))
     .sort((a, b) => scope === "all" ? (b.reservationDate + b.reservationTime).localeCompare(a.reservationDate + a.reservationTime) : (a.reservationDate + a.reservationTime).localeCompare(b.reservationDate + b.reservationTime));
+  const { data: user } = useCurrentUser();
+  const canAnswer = may(user, "FNB012");
+  const [declining, setDeclining] = useState<TableReservation | null>(null);
+  const [reason, setReason] = useState("");
   const patch = useMutation({
     mutationFn: async ({ id, body }: { id: number; body: any }) => (await apiRequest("PATCH", `/api/table-reservations/${id}`, body)).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/table-reservations"] }); queryClient.invalidateQueries({ queryKey: ["/api/online-payments"] }); },
+    onSuccess: (_r, { body }) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/table-reservations"] }); queryClient.invalidateQueries({ queryKey: ["/api/online-payments"] });
+      if (body.answer) toast({ title: body.status === "confirmed" ? "Reservation confirmed" : "Reservation declined" });
+      setDeclining(null);
+    },
     onError: (e: any) => toast({ title: "Couldn't update", description: e?.message, variant: "destructive" }),
   });
   return (
@@ -171,7 +180,12 @@ function ReservationsList({ pendingByRef, onReview }: { pendingByRef: Map<string
                     <TableCell>
                       {r.status === "awaiting_verification" && pendingByRef.get(r.reservationRef) ? (
                         <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => onReview(pendingByRef.get(r.reservationRef)!)} data-testid={`button-confirm-deposit-${r.id}`}><Check className="h-4 w-4 mr-1" /> Confirm deposit</Button>
-                      ) : r.status === "awaiting_verification" || (r.status === "cancelled" && r.depositAmount > 0 && r.depositPaid + 0.5 < r.depositAmount) ? statusBadge(r.status) : (
+                      ) : r.status === "awaiting_verification" && !(r.depositAmount > 0) ? (canAnswer ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" className="h-8 px-2" disabled={patch.isPending} onClick={() => patch.mutate({ id: r.id, body: { status: "confirmed", answer: true } })} data-testid={`button-confirm-reservation-${r.id}`}><Check className="h-4 w-4 mr-1" /> Confirm</Button>
+                          <Button size="sm" variant="outline" className="h-8 px-2" disabled={patch.isPending} onClick={() => { setReason(""); setDeclining(r); }} data-testid={`button-decline-reservation-${r.id}`}><X className="h-4 w-4 mr-1" /> Decline</Button>
+                        </div>
+                      ) : <Badge variant="secondary">Waiting for an answer</Badge>) : r.status === "awaiting_verification" || (r.status === "cancelled" && r.depositAmount > 0 && r.depositPaid + 0.5 < r.depositAmount) ? statusBadge(r.status) : (
                         <Select value={r.status} onValueChange={(v) => patch.mutate({ id: r.id, body: { status: v } })}>
                           <SelectTrigger className="h-8 w-36" aria-label="Reservation status" data-testid={`select-reservation-status-${r.id}`}><SelectValue /></SelectTrigger>
                           <SelectContent>{Object.entries(RES_LABEL).map(([s, l]) => <SelectItem key={s} value={s}>{l}</SelectItem>)}</SelectContent>
@@ -184,6 +198,24 @@ function ReservationsList({ pendingByRef, onReview }: { pendingByRef: Map<string
             </TableBody>
           </Table>
         </Card>
+      )}
+      {declining && (
+        <Dialog open onOpenChange={(v) => !v && setDeclining(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Decline this reservation</DialogTitle>
+              <DialogDescription>{declining.guestName} · {declining.reservationDate} {declining.reservationTime} · {declining.partySize} {declining.partySize === 1 ? "person" : "people"}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="decline-reason">Reason (sent to the guest by SMS)<Req /></Label>
+              <Textarea id="decline-reason" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. We are full at that time" data-testid="input-decline-reason" />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeclining(null)}>Back</Button>
+              <Button variant="destructive" disabled={patch.isPending || !reason.trim()} onClick={() => patch.mutate({ id: declining.id, body: { status: "cancelled", reason: reason.trim(), answer: true } })} data-testid="button-decline-send">Decline</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

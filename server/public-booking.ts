@@ -639,7 +639,7 @@ export function registerPublicBookingRoutes(app: Express) {
         if (payment) await sql`DELETE FROM online_payments WHERE id = ${payment.id}`;
         throw err;
       }
-      void notifyModuleUsers("bar-restaurant", { category: "booking", title: check ? `Table reservation — verify M-Pesa ${check.code}` : "New online table reservation", body: `${guestName}: ${summary}.${check ? ` Deposit ${kes(check.amount)}.` : ""}`, linkPath: "/online-bookings" });
+      void notifyModuleUsers("bar-restaurant", { category: "booking", title: check ? `Table reservation — verify M-Pesa ${check.code}` : "New online table reservation", body: `${guestName}: ${summary}.${check ? ` Deposit ${kes(check.amount)}.` : " Confirm or decline it."}`, linkPath: check ? "/online-bookings" : "/online-bookings/reservations" });
       void sendSms({ source: "Online booking", settings: s, to: guestPhone, message: `Hi ${firstName(guestName)}, we received your table reservation ${ref}: ${summary}.${check ? ` M-Pesa ${check.code} is being verified;` : ""} we'll text you once confirmed. - ${s.hotelName}` }).catch(() => {});
       res.status(201).json({ ref, status: "pending", summary, amount: check?.amount ?? 0, mpesaCode: check?.code ?? null });
     } catch (err: any) {
@@ -953,19 +953,33 @@ export function registerOnlineBookingStaffRoutes(app: Express) {
       const b = req.body ?? {};
       const status = b.status ?? cur.status;
       if (!(TABLE_RESERVATION_STATUSES as readonly string[]).includes(status)) return res.status(400).json({ error: "Invalid status" });
-      if (cur.status === "awaiting_verification" && status !== cur.status && status !== "cancelled") {
+      if (b.answer && cur.status !== "awaiting_verification") return res.status(409).json({ error: "Someone else has already answered this reservation. Refresh and look again." });
+      // With no deposit there is no payment to verify, so staff confirm or decline the reservation itself.
+      const answering = cur.status === "awaiting_verification" && !(cur.depositAmount > 0) && (status === "confirmed" || status === "cancelled");
+      const reason = str(b.reason, 300);
+      if (answering && status === "cancelled" && !reason) return res.status(400).json({ error: "Give a reason. It is sent to the guest." });
+      if (answering && status === "confirmed" && cur.reservationDate < nairobiNow().date) return res.status(400).json({ error: "The date of this reservation has passed. Decline it instead." });
+      if (!answering && cur.status === "awaiting_verification" && status !== cur.status && status !== "cancelled") {
         return res.status(400).json({ error: "Verify the M-Pesa deposit in Online bookings & payments before confirming this reservation." });
       }
       if (cur.status === "cancelled" && status !== "cancelled" && cur.depositAmount > 0 && cur.depositPaid + 0.5 < cur.depositAmount) {
         return res.status(400).json({ error: "This reservation was cancelled without a verified deposit. Ask the guest to book again." });
       }
       const tableId = b.tableId === undefined ? cur.tableId : (b.tableId === null ? null : Number(b.tableId));
-      const notes = b.notes === undefined ? cur.notes : (str(b.notes, 300) || null);
+      const notes = answering && status === "cancelled" ? `${cur.notes ? `${cur.notes} | ` : ""}Declined: ${reason}` : b.notes === undefined ? cur.notes : (str(b.notes, 300) || null);
       const date = b.reservationDate === undefined ? cur.reservationDate : str(b.reservationDate, 10);
       const time = b.reservationTime === undefined ? cur.reservationTime : str(b.reservationTime, 5);
       const party = b.partySize === undefined ? cur.partySize : Math.max(1, Math.floor(Number(b.partySize)) || cur.partySize);
-      const updated = await sql`UPDATE table_reservations SET status = ${status}, table_id = ${tableId}, notes = ${notes}, reservation_date = ${date}, reservation_time = ${time}, party_size = ${party} WHERE id = ${id} RETURNING *` as any[];
+      const updated = await sql`UPDATE table_reservations SET status = ${status}, table_id = ${tableId}, notes = ${notes}, reservation_date = ${date}, reservation_time = ${time}, party_size = ${party} WHERE id = ${id} AND status = ${cur.status} RETURNING *` as any[];
+      if (!updated[0]) return res.status(409).json({ error: "Someone else has just changed this reservation. Refresh and look again." });
       const r = rowToReservation(updated[0]);
+      if (answering) {
+        const s = await storage.getSettings();
+        const what = `${r.outlet === "bar" ? "Bar" : "Restaurant"} table for ${r.partySize}, ${r.reservationDate} ${r.reservationTime}`;
+        void sendSms({ source: "Online booking", settings: s, to: r.guestPhone, message: status === "confirmed"
+          ? `Hi ${firstName(r.guestName)}, your table reservation ${r.reservationRef} is CONFIRMED: ${what}. - ${s.hotelName}`
+          : `Hi ${firstName(r.guestName)}, we could not confirm your table reservation ${r.reservationRef}: ${reason}. Please contact reception${s.hotelPhone ? ` on ${s.hotelPhone}` : ""}. - ${s.hotelName}` }).catch(() => {});
+      }
       if (status === "cancelled" && cur.status === "awaiting_verification") {
         await sql`UPDATE online_payments SET status = 'rejected', reviewed_by = ${(req as any).user?.fullName ?? "staff"}, reviewed_at = ${Date.now()}, review_note = 'Reservation cancelled by staff' WHERE target_ref = ${cur.reservationRef} AND status = 'pending'`;
       }
