@@ -308,9 +308,8 @@ export async function buildDirectorSummary(user: any, date?: string) {
     const rows = await storage.getBudgetVariance(month, month, today);
     const budgeted = rows.reduce((a, r) => a + n(r.budgetedAmount), 0);
     const actual = rows.reduce((a, r) => a + n(r.actualAmount), 0);
-    const dayOfMonth = Number(today.slice(8, 10));
-    const daysInMonth = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
-    const proRataBudget = budgeted * (dayOfMonth / daysInMonth);
+    const due = await (await import("./budget-plans")).incomeDue(today, past);
+    const proRataBudget = rows.reduce((a, r) => a + n(r.budgetedAmount) * due(month, r.incomeStreamCode), 0);
     budget = { month, budgeted, actual, proRataBudget, pctOfBudget: budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0 };
   }
 

@@ -116,6 +116,15 @@ export async function incomeAgainstTargets(from: string, to: string, until = "99
   return Array.from(rows.values(), (r) => ({ ...r, budgetedAmount: r2(r.budgetedAmount), actualAmount: r2(r.actualAmount), incomeStreamLabel: labels.get(r.incomeStreamCode) ?? r.incomeStreamCode, variance: r2(r.actualAmount - r.budgetedAmount) }))
     .sort((x, y) => x.month.localeCompare(y.month) || place(x.incomeStreamCode) - place(y.incomeStreamCode));
 }
+/**
+ * How much of a month's income target should be in by a day: only full days count, so nothing is behind on the 1st.
+ * Shop rent is paid once a month, so all of it is expected once the last lease due day has passed, and none before.
+ */
+export async function incomeDue(day: string, dayOver: boolean) {
+  const [r] = await sql`SELECT MAX(due_day_of_month)::int AS day FROM tenancy_leases WHERE status = 'active'` as any[];
+  const rentDay = Math.min(Number(r?.day) || 5, 28), month = day.slice(0, 7), days = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate(), done = Number(day.slice(8, 10)) - (dayOver ? 0 : 1);
+  return (m: string, stream: string | null) => (m !== month ? (m < month ? 1 : 0) : stream === "shop_rentals" ? (done >= rentDay ? 1 : 0) : done / days);
+}
 export async function budgetActuals(from: string, to: string): Promise<BudgetActuals> {
   // Each month uses the version approved last, so a revision that starts later leaves the earlier months as they were.
   const budget = await sql`SELECT l.* FROM budget_version_lines l JOIN budget_versions v ON v.id = l.version_id WHERE l.month BETWEEN ${from} AND ${to} AND v.status IN ('approved', 'superseded')
@@ -126,8 +135,7 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
   const streams = await incomeStreams(), labels = new Map(streams.map((r) => [r.code, r.label]));
   const [v] = await sql`SELECT id, name, start_month FROM budget_versions WHERE status = 'approved'` as any[];
 
-  const now = today(), month = now.slice(0, 7), days = new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7), 0)).getUTCDate();
-  const due = (m: string) => (m < month ? 1 : m > month ? 0 : Number(now.slice(8)) / days);
+  const due = await incomeDue(today(), false);
   type Sum = ActualRow & { due: number };
   const rows = new Map<string, Sum>(), row = (key: string, name: string, group: "income" | "cost") => rows.get(key) ?? rows.set(key, { key, name, group, budget: 0, actual: 0, difference: 0, flag: null, due: 0 }).get(key)!;
   for (const s of streams) if (s.active) row(`i:${s.code}`, s.label, "income");
@@ -135,7 +143,7 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
     if (b.line_group === "cash") continue;
     const income = b.line_group === "income" as Group;
     const r = income ? row(`i:${b.stream}`, labels.get(b.stream) ?? b.line_name, "income") : row(`c:${b.line_code}`, b.line_name, "cost");
-    r.budget += b.amount; r.due += b.amount * due(b.month);
+    r.budget += b.amount; r.due += b.amount * due(b.month, b.stream);
   }
   const unlinked: BudgetActuals["unlinked"] = [];
   for (const p of posted) {
