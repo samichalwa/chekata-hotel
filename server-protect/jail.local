@@ -1,0 +1,16 @@
+[DEFAULT]
+ignoreip = 127.0.0.0/8 ::1 10.0.0.0/8
+bantime.increment = true
+bantime.maxtime = 4w
+
+[sshd]
+enabled = false
+
+[chekata-probe]
+enabled = true
+backend = auto
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 2
+findtime = 1d
+bantime = 1d

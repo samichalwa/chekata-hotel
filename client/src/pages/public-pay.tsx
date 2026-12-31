@@ -19,7 +19,7 @@ interface Bill {
   items: { name: string; quantity: number; subtotal: number }[];
   billTotal?: number; paid?: number;
   orders?: { orderNo: string; outletName: string; time: string; servedBy: string | null; total: number; items: { name: string; quantity: number; subtotal: number }[] }[];
-  pending: { mpesaCode: string; amount: number } | null; paidReference: string | null;
+  pending: { mpesaCode: string; amount: number } | null; paidReference: string | null; reviewUrl?: string | null;
 }
 
 export default function PublicPayPage({ token, onBack, top }: { token: string; onBack?: () => void; /** Shown above the bill, such as ordering from the table. */ top?: React.ReactNode }) {
@@ -99,6 +99,7 @@ export default function PublicPayPage({ token, onBack, top }: { token: string; o
                 <CheckCircle2 className="mx-auto h-10 w-10 text-primary" />
                 <h2 className="text-lg font-semibold">This bill is paid</h2>
                 <p className="text-sm text-muted-foreground">Thank you{bill.paidReference ? `. Payment ${bill.paidReference}` : ""}.</p>
+                {bill.reviewUrl && <Button asChild><a href={bill.reviewUrl} data-testid="link-review">Leave a review</a></Button>}
               </Card>
             ) : bill.status !== "open" ? (
               <Card className="p-6 text-center text-sm text-muted-foreground">This bill is closed. Please ask our staff.</Card>

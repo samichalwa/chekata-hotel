@@ -76,8 +76,8 @@ same = lambda a, b: hmac.compare_digest(a.encode(), b.encode())
 def access(c, v):
     """Who may review: a guest with the link from their SMS, or someone who scanned the code at the hotel. (source, visit) or None."""
     get = lambda k: (v.get(k) or [""])[0][:60]
-    m = re.fullmatch(r"(\d{1,9})-([0-9a-f]{12})", get("g"))
-    if m and KEY and same(sign(KEY, "stay:" + m[1], 12), m[2]): return "Verified stay", m[1]
+    m = re.fullmatch(r"([bcm]?\d{1,9})-([0-9a-f]{12})", get("g"))   # b, c: paid bill, m: movie ticket, none: stay
+    if m and KEY and same(sign(KEY, "stay:" + m[1], 12), m[2]): return {"b": "Paid bill", "c": "Paid bill", "m": "Movie ticket"}.get(m[1][0], "Verified stay"), m[1]
     if get("h") and same(get("h"), setting(c, "door")): return "Code at the hotel", None
     return None
 
@@ -203,7 +203,7 @@ def guest_form(c, v=None, err=""):
 <p class="hint">Only if you'd like us to call you about your visit.</p><button class="btn">Send review</button></form>''')
 
 def closed():
-    return card("Review", "<h1>Guest reviews</h1><p class='sub'>To leave a review, scan the review code at the hotel or open the link in the message we sent you after your stay.</p>")
+    return card("Review", "<h1>Guest reviews</h1><p class='sub'>To leave a review, scan the review code on your receipt or at the hotel, or open the link in the message we sent you after your stay.</p>")
 
 def qr_svg(c):
     return subprocess.run(["qrencode", "-t", "SVG", "-l", "M", "-s", "8", "-m", "2", "-o", "-", f"{SITE}/?h={setting(c, 'door')}"], capture_output=True, check=True, timeout=10).stdout
@@ -339,7 +339,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/":
             who = access(c, q)
             if not who: return self.send(closed())
-            if who[1] and c.execute("SELECT 1 FROM reviews WHERE visit=?", (who[1],)).fetchone(): return self.send(card("Review", "<h1>Thank you</h1><p class='sub'>We already have your review for this stay.</p>"))
+            if who[1] and c.execute("SELECT 1 FROM reviews WHERE visit=?", (who[1],)).fetchone(): return self.send(card("Review", "<h1>Thank you</h1><p class='sub'>We already have your review for this visit.</p>"))
             return self.send(guest_form(c, {k: q[k] for k in ("g", "h") if k in q}))
         if p == "/thanks": return self.send(thanks(setting(c, "google")))
         if p == "/health": return self.send("ok", ctype="text/plain")

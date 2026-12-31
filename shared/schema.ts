@@ -645,6 +645,7 @@ export const settings = pgTable("settings", {
   mpesaBusinessName: text("mpesa_business_name"), // name as it appears on the guest's M-Pesa message
   mpesaMessageMaxAgeHours: integer("mpesa_message_max_age_hours").notNull().default(24),
   onlineHoldHours: integer("online_hold_hours").notNull().default(12), // unverified online room/movie bookings stop holding the room/seats after this (0 = never)
+  onlinePhoneCode: integer("online_phone_code").notNull().default(1), // 1: online guests confirm their phone with an SMS code
   onlineMaxUnpaid: integer("online_max_unpaid").notNull().default(3), // online bookings one phone number may have waiting for payment confirmation (0 = no limit)
   loginMaxAttempts: integer("login_max_attempts").notNull().default(5), // wrong passwords allowed per account and connection
   loginLockMinutes: integer("login_lock_minutes").notNull().default(15),

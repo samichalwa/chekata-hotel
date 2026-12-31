@@ -6,6 +6,7 @@ import { Done, GuestFields, type Guest, type Info, MpesaPaste, mpesaReady, niceD
 import { SeatPlan } from "@/components/seat-plan";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PhoneCode, usePhoneCode } from "@/components/phone-code";
 import { formatKES } from "@/lib/format";
 import { bestSeats, type MovieSetupHome, seatPrice } from "@shared/movies";
 
@@ -19,7 +20,7 @@ export function MovieTab({ info }: { info: Info }) {
   const [d, setD] = useState<Draft>(kept), put = (x: Partial<Draft>) => setD((o) => ({ ...o, ...x })), [err, setErr] = useState<string | null>(null), [done, setDone] = useState<Result | null>(null), [many, setMany] = useState(2), [now, setNow] = useState(Date.now());
   const { data: home } = useQuery<MovieSetupHome>({ queryKey: ["public-movie-setup"], queryFn: () => publicApi("GET", "/api/public/movie-setup") });
   const { data: shows, isLoading, error, refetch } = useQuery<PublicShow[]>({ queryKey: ["public-shows", d.token], queryFn: () => publicApi("GET", `/api/public/movie-shows?hold=${d.token}`), refetchInterval: 15_000, placeholderData: (x) => x });
-  const limit = usePhoneLimit(d.g.phone), token = useRef(d.token), line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), safe = useRef<string[]>(d.seats);
+  const code = usePhoneCode(info.phoneCode, d.g.phone), limit = usePhoneLimit(d.g.phone), token = useRef(d.token), line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), safe = useRef<string[]>(d.seats);
   useEffect(() => { try { sessionStorage.setItem(KEEP, JSON.stringify(d)); } catch { /* private window */ } }, [d]);
   useEffect(() => { if (!d.until) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [d.until]);
   const show = shows?.find((s) => s.id === d.showId) ?? null, plan = home?.setup;
@@ -40,7 +41,7 @@ export function MovieTab({ info }: { info: Info }) {
   const kindOf = (k: string) => d.kinds[k] ?? plan?.kinds[0]?.name ?? "", price = (k: string) => (plan && show ? seatPrice(plan, show.ticketPrice, k, kindOf(k)) : 0);
   const snacks = (home?.snacks ?? []).filter((s) => d.snacks[s.id] > 0), total = d.seats.reduce((a, k) => a + price(k), 0) + snacks.reduce((a, s) => a + s.price * d.snacks[s.id], 0);
   const submit = useMutation({
-    mutationFn: async () => { await line.current; return publicApi<Result>("POST", "/api/public/movie-bookings", { showId: d.showId, seats: d.seats.map((k) => ({ row: k[0], number: Number(k.slice(1)), kind: kindOf(k) })), snacks: snacks.map((s) => ({ menuItemId: s.id, quantity: d.snacks[s.id] })), holdToken: token.current, guestName: d.g.name, guestPhone: d.g.phone, guestEmail: d.g.email || undefined, mpesaMessage: d.msg }); },
+    mutationFn: async () => { await line.current; return publicApi<Result>("POST", "/api/public/movie-bookings", { showId: d.showId, seats: d.seats.map((k) => ({ row: k[0], number: Number(k.slice(1)), kind: kindOf(k) })), snacks: snacks.map((s) => ({ menuItemId: s.id, quantity: d.snacks[s.id] })), holdToken: token.current, guestName: d.g.name, guestPhone: d.g.phone, guestEmail: d.g.email || undefined, phoneProof: code.proof, mpesaMessage: d.msg }); },
     onSuccess: (r) => { setDone(r); setErr(null); token.current = ""; safe.current = []; setD({ ...EMPTY, g: d.g }); void refetch(); window.scrollTo(0, 0); },
     onError: (e: Error) => { setErr(e.message); void refetch(); },
   });
@@ -88,9 +89,10 @@ export function MovieTab({ info }: { info: Info }) {
         <Card className="space-y-4 p-4">
           <div className="flex items-center justify-between"><span className="font-medium">To pay</span><b className="text-lg tabular-nums" data-testid="text-movie-total">{formatKES(total)}</b></div>
           <GuestFields g={d.g} set={(k, v) => put({ g: { ...d.g, [k]: v } })} limit={limit} />
-          {!limit && <PayInstructions info={info} amount={total} />}{!limit && <MpesaPaste value={d.msg} onChange={(msg) => put({ msg })} amountDue={total} mpesa={info.mpesa} />}
+          {!limit && <PhoneCode c={code} phone={d.g.phone} />}
+          {!limit && code.ok && <PayInstructions info={info} amount={total} />}{!limit && code.ok && <MpesaPaste value={d.msg} onChange={(msg) => put({ msg })} amountDue={total} mpesa={info.mpesa} />}
           <Err />
-          <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-movie-booking">{submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Submit booking</Button>
+          <Button className="w-full" disabled={!ready || !code.ok || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-movie-booking">{submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Submit booking</Button>
         </Card>
       </>}
     </div>

@@ -25,6 +25,15 @@ export function guestReviewLink(link: string, bookingId: number): string {
   return `${new URL(link).origin}/?g=${bookingId}-${mac(key, `stay:${bookingId}`).slice(0, 12)}`;
 }
 
+/** One review for one paid visit: c = bar or restaurant customer, b = order without one, m = movie ticket. Null when switched off, or in Test. */
+export async function visitReviewLink(kind: "b" | "c" | "m", id: number): Promise<string | null> {
+  const key = reviewKey();
+  if (!key || getCurrentEnvironment() === "test" || !(await getAutomationSettings()).reviewCodesOn) return null;
+  return `${new URL(REVIEWS_STAFF_URL).origin}/?g=${kind}${id}-${mac(key, `stay:${kind}${id}`).slice(0, 12)}`;
+}
+/** Orders of one customer share one review, however many receipts they got. */
+export const orderReviewLink = (o: { id: number; customerId?: number | null }) => (o.customerId ? visitReviewLink("c", o.customerId) : visitReviewLink("b", o.id));
+
 function allowed(req: Request): boolean {
   const key = reviewKey(), got = Buffer.from(String(req.headers["x-review-key"] ?? "")), want = Buffer.from(key ? mac(key, "alert") : "");
   if (!key || got.length !== want.length || !timingSafeEqual(got, want)) return false;
@@ -114,19 +123,19 @@ export function registerReviewStaffRoutes(app: Express) {
   app.get("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {
     try {
       const a = await getAutomationSettings(), s = await storage.getSettings() as any;
-      res.json({ on: a.reviewAlertsOn, users: a.reviewAlertUsers, office: a.reviewAlertOffice, phones: a.reviewAlertPhones, officeEmails: s.officeAlertEmails ?? "",
+      res.json({ on: a.reviewAlertsOn, codes: a.reviewCodesOn, users: a.reviewAlertUsers, office: a.reviewAlertOffice, phones: a.reviewAlertPhones, officeEmails: s.officeAlertEmails ?? "",
         people: await reviewReaders(), canChange: may((req as any).user, "REV004") });
     } catch (e: any) { res.status(500).json({ error: e?.message ?? "Something went wrong" }); }
   });
   app.put("/api/guest-reviews/alerts", requireModule("guest-reviews"), async (req, res) => {
     try {
-      const p = z.object({ on: z.boolean(), users: z.array(z.number().int().positive()).max(200), office: z.boolean(), phones: z.string().trim().max(200) }).safeParse(req.body);
+      const p = z.object({ on: z.boolean(), codes: z.boolean().optional(), users: z.array(z.number().int().positive()).max(200), office: z.boolean(), phones: z.string().trim().max(200) }).safeParse(req.body);
       if (!p.success) return res.status(400).json({ error: "Check the details" });
       const phones = p.data.phones.split(/[,;]+/).map((x) => x.replace(/\s/g, "")).filter(Boolean);
       const bad = phones.find((x) => !/^(\+?254|0)\d{9}$/.test(x));
       if (bad) return res.status(400).json({ error: `Check the phone number ${bad}` });
       const known = new Set((await reviewReaders()).map((u) => u.id));
-      const a = { ...await getAutomationSettings(), reviewAlertsOn: p.data.on, reviewAlertUsers: p.data.users.filter((id) => known.has(id)), reviewAlertOffice: p.data.office, reviewAlertPhones: phones.join(", ") };
+      const a = { ...await getAutomationSettings(), reviewAlertsOn: p.data.on, ...(p.data.codes === undefined ? {} : { reviewCodesOn: p.data.codes }), reviewAlertUsers: p.data.users.filter((id) => known.has(id)), reviewAlertOffice: p.data.office, reviewAlertPhones: phones.join(", ") };
       await sql`INSERT INTO automation_settings (id, data, updated_by, updated_at) VALUES (1, ${JSON.stringify(a)}, ${(req as any).user.fullName ?? (req as any).user.username}, ${Date.now()})
         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`;
       res.json({ ok: true });

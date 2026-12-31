@@ -58,6 +58,7 @@ export const automationSettingsSchema = z.object({
   thanksHours: z.number().min(0).max(24).default(2),
   thanksText: text.default("Hi {name}, thank you for staying at The Chekata. Please tell us how it went: {link}"),
   reviewLink: z.string().trim().max(200).default(""),
+  reviewCodesOn: z.boolean().default(false), // a one-time review code on paid bar and restaurant bills and movie tickets; on once the reviews server accepts them
   reviewAlertsOn: z.boolean().default(true),
   reviewAlertPhones: z.string().trim().max(200).default(""),
   reviewAlertUsers: z.array(z.number().int().positive()).max(200).default([]), // staff to alert; empty means everyone with the Guest Reviews right

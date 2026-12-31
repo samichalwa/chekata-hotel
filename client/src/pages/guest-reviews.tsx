@@ -64,7 +64,7 @@ function DownloadReviews() {
   );
 }
 
-type Alerts = { on: boolean; users: number[]; office: boolean; phones: string; officeEmails: string; canChange: boolean; people: { id: number; name: string; email: string }[] };
+type Alerts = { on: boolean; codes: boolean; users: number[]; office: boolean; phones: string; officeEmails: string; canChange: boolean; people: { id: number; name: string; email: string }[] };
 
 function ReviewAlerts() {
   const { toast } = useToast();
@@ -73,7 +73,7 @@ function ReviewAlerts() {
   const [chosen, setChosen] = useState(false);
   useEffect(() => { if (data) { const users = data.users.filter((id) => data.people.some((p) => p.id === id)); setF({ ...data, users }); setChosen(users.length > 0); } }, [data]);
   const save = useMutation({
-    mutationFn: async () => apiRequest("PUT", "/api/guest-reviews/alerts", { on: f!.on, users: chosen ? f!.users : [], office: f!.office, phones: f!.phones }),
+    mutationFn: async () => apiRequest("PUT", "/api/guest-reviews/alerts", { on: f!.on, codes: f!.codes, users: chosen ? f!.users : [], office: f!.office, phones: f!.phones }),
     onSuccess: () => { for (const k of ["/api/guest-reviews/alerts", "/api/automations"]) queryClient.invalidateQueries({ queryKey: [k] }); toast({ title: "Review alerts saved" }); },
     onError: (e) => toast({ title: "Not saved", description: errText(e), variant: "destructive" }),
   });
@@ -84,6 +84,7 @@ function ReviewAlerts() {
   return (
     <Card className="p-4 space-y-4 max-w-2xl">
       <div className="flex items-center justify-between gap-3"><Label htmlFor="ra-on">Alert staff when a review is posted</Label><Switch id="ra-on" checked={f.on} disabled={off} onCheckedChange={(on) => set({ on })} /></div>
+      <div className="flex items-center justify-between gap-3"><Label htmlFor="ra-codes">Put a one-time review code on paid bar and restaurant bills and movie tickets</Label><Switch id="ra-codes" checked={f.codes} disabled={off} onCheckedChange={(codes) => set({ codes })} data-testid="switch-review-codes" /></div>
       {f.on && <>
         <fieldset className="space-y-2" disabled={off}>
           <legend className="text-sm font-medium mb-2">Who is alerted</legend>

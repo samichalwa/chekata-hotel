@@ -18,8 +18,8 @@ export const SETTINGS_SECTIONS = {
   "sms-confirmations": { saves: ["smsEnabled"], see: ["smsProvider", "smsSenderId"] },
   wifi: { saves: ["wifiPricePerMb", "wifiVoucherDays", "wifiVoucherDevices", "wifiPatronHours", "wifiPatronDevices", "wifiStaffHours", "wifiStaffDevices", "wifiGuestDevices", "wifiGuestEndTime", "wifiNetworkName", "wifiPortalUrl"] },
   "online-booking": {
-    saves: ["publicRoomBookingEnabled", "publicRoomPayPercent", "publicRoomMaxNights", "publicRoomAdvanceDays", "publicRoomCheckInTime", "publicRoomCheckOutTime", "publicMovieBookingEnabled", "publicTableBookingEnabled", "mpesaPaymentType", "mpesaNumber", "mpesaAccountNumber", "mpesaBusinessName", "mpesaMessageMaxAgeHours", "onlineHoldHours", "onlineMaxUnpaid", "publicTableDeposit", "publicTableMaxParty", "publicTableOpenTime", "publicTableCloseTime", "publicMovieMaxSeats", "publicBookingNote"],
-    see: ["hotelName"],
+    saves: ["publicRoomBookingEnabled", "publicRoomPayPercent", "publicRoomMaxNights", "publicRoomAdvanceDays", "publicRoomCheckInTime", "publicRoomCheckOutTime", "publicMovieBookingEnabled", "publicTableBookingEnabled", "mpesaPaymentType", "mpesaNumber", "mpesaAccountNumber", "mpesaBusinessName", "mpesaMessageMaxAgeHours", "onlineHoldHours", "onlineMaxUnpaid", "onlinePhoneCode", "publicTableDeposit", "publicTableMaxParty", "publicTableOpenTime", "publicTableCloseTime", "publicMovieMaxSeats", "publicBookingNote"],
+    see: ["hotelName", "smsEnabled", "smsProvider"],
   },
   "daily-report": { saves: ["dailyReportEnabled", "dailyReportTime", "dailyReportEmails", "dailyReportSmsPhones", "dailyReportWhatsappPhone", "dailyReportPush"] },
   "receipt-posting": { saves: ["receiptPosting"] },

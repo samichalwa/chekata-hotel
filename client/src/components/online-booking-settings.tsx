@@ -20,7 +20,7 @@ export function OnlineBookingSettingsTab() {
   const { data } = useSection("online-booking");
   const [f, setF] = useState({
     room: true, roomPct: "100", roomNights: "30", roomAdvance: "365", roomIn: "14:00", roomOut: "10:00",
-    movie: true, table: true, type: "till", number: "", account: "", business: "", maxAge: "24", hold: "12", unpaid: "3",
+    movie: true, table: true, type: "till", number: "", account: "", business: "", maxAge: "24", hold: "12", unpaid: "3", code: true,
     deposit: "1000", maxParty: "12", open: "07:00", close: "22:00", maxSeats: "6", note: "",
   });
   useEffect(() => {
@@ -30,7 +30,7 @@ export function OnlineBookingSettingsTab() {
       roomAdvance: String(data.publicRoomAdvanceDays ?? 365), roomIn: data.publicRoomCheckInTime || "14:00", roomOut: data.publicRoomCheckOutTime || "10:00",
       movie: data.publicMovieBookingEnabled !== 0, table: data.publicTableBookingEnabled !== 0,
       type: data.mpesaPaymentType || "till", number: data.mpesaNumber ?? "", account: data.mpesaAccountNumber ?? "",
-      business: data.mpesaBusinessName ?? "", maxAge: String(data.mpesaMessageMaxAgeHours ?? 24), hold: String(data.onlineHoldHours ?? 12), unpaid: String(data.onlineMaxUnpaid ?? 3),
+      business: data.mpesaBusinessName ?? "", maxAge: String(data.mpesaMessageMaxAgeHours ?? 24), hold: String(data.onlineHoldHours ?? 12), unpaid: String(data.onlineMaxUnpaid ?? 3), code: data.onlinePhoneCode !== 0,
       deposit: String(data.publicTableDeposit ?? 1000), maxParty: String(data.publicTableMaxParty ?? 12),
       open: data.publicTableOpenTime || "07:00", close: data.publicTableCloseTime || "22:00",
       maxSeats: String(data.publicMovieMaxSeats ?? 6), note: data.publicBookingNote ?? "",
@@ -47,7 +47,7 @@ export function OnlineBookingSettingsTab() {
       publicRoomAdvanceDays: Math.round(num(f.roomAdvance, 365)), publicRoomCheckInTime: f.roomIn, publicRoomCheckOutTime: f.roomOut,
       publicMovieBookingEnabled: f.movie ? 1 : 0, publicTableBookingEnabled: f.table ? 1 : 0,
       mpesaPaymentType: f.type, mpesaNumber: f.number.trim() || null, mpesaAccountNumber: f.account.trim() || null,
-      mpesaBusinessName: f.business.trim() || null, mpesaMessageMaxAgeHours: Math.round(num(f.maxAge, 24)), onlineHoldHours: num(f.hold, 12), onlineMaxUnpaid: num(f.unpaid, 3),
+      mpesaBusinessName: f.business.trim() || null, mpesaMessageMaxAgeHours: Math.round(num(f.maxAge, 24)), onlineHoldHours: num(f.hold, 12), onlineMaxUnpaid: num(f.unpaid, 3), onlinePhoneCode: f.code ? 1 : 0,
       publicTableDeposit: num(f.deposit, 0), publicTableMaxParty: Math.round(num(f.maxParty, 12)),
       publicTableOpenTime: f.open, publicTableCloseTime: f.close, publicMovieMaxSeats: Math.round(num(f.maxSeats, 6)),
       publicBookingNote: f.note.trim() || null,
@@ -84,6 +84,7 @@ export function OnlineBookingSettingsTab() {
             <div className="space-y-1.5"><Label htmlFor="ob-room-out">Check-out by</Label><Input id="ob-room-out" type="time" value={f.roomOut} onChange={(e) => set("roomOut", e.target.value)} /></div>
           </div>
         </div>
+        <div className="flex items-center justify-between gap-4 border-t border-border pt-4"><div><Label>Confirm the guest's mobile number by SMS</Label><p className="text-xs text-muted-foreground">{f.code && data && !(data.smsEnabled && data.smsProvider) ? "SMS is turned off, so guests can book without a code." : "Guests enter a code from an SMS before they pay or book. Each code is one SMS."}</p></div><Switch checked={f.code} onCheckedChange={(v) => set("code", v)} data-testid="switch-phone-code" /></div>
         <div className="flex items-center justify-between gap-4 border-t border-border pt-4"><div><Label>Movie room seats</Label><p className="text-xs text-muted-foreground">When off, shows stay visible but seats can't be booked online.</p></div><Switch checked={f.movie} onCheckedChange={(v) => set("movie", v)} data-testid="switch-public-movie" /></div>
         <div className="flex items-center justify-between gap-4"><div><Label>Restaurant &amp; bar tables</Label></div><Switch checked={f.table} onCheckedChange={(v) => set("table", v)} data-testid="switch-public-table" /></div>
         <div className="grid gap-3 sm:grid-cols-2">

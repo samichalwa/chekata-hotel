@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PhoneCode, usePhoneCode } from "@/components/phone-code";
 import { formatKES } from "@/lib/format";
 import { type Info, type Result, type Guest, publicApi, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done } from "@/components/public-booking-parts";
 
@@ -18,11 +19,11 @@ export function TableTab({ info }: { info: Info }) {
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
   const limit = usePhoneLimit(g.phone);
-  const deposit = info.tableDeposit;
+  const code = usePhoneCode(info.phoneCode, g.phone), deposit = info.tableDeposit;
   const submit = useMutation({
     mutationFn: () => publicApi<Result>("POST", "/api/public/table-reservations", {
       outlet: f.outlet, date: f.date, time: f.time, partySize: Number(f.party), notes: f.notes || undefined,
-      guestName: g.name, guestPhone: g.phone, guestEmail: g.email || undefined, mpesaMessage: deposit > 0 ? msg : undefined,
+      guestName: g.name, guestPhone: g.phone, guestEmail: g.email || undefined, phoneProof: code.proof, mpesaMessage: deposit > 0 ? msg : undefined,
     }),
     onSuccess: (r) => { setDone(r); setErr(null); },
     onError: (e: any) => setErr(e.message),
@@ -48,7 +49,8 @@ export function TableTab({ info }: { info: Info }) {
         <div className="space-y-1.5 col-span-2"><Label htmlFor="t-notes">Special requests (optional)</Label><Input id="t-notes" value={f.notes} onChange={(e) => setF((x) => ({ ...x, notes: e.target.value }))} data-testid="input-reservation-notes" /></div>
       </div>
       <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />
-      {deposit > 0 && !limit && (
+      {!limit && <PhoneCode c={code} phone={g.phone} />}
+      {deposit > 0 && !limit && code.ok && (
         <>
           <PayInstructions info={info} amount={deposit} />
           <p className="text-xs text-muted-foreground">The {formatKES(deposit)} deposit secures your table and is deducted from your bill.</p>
@@ -56,7 +58,7 @@ export function TableTab({ info }: { info: Info }) {
         </>
       )}
       {err && <p className="text-sm text-destructive flex items-start gap-1" data-testid="text-reservation-error"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{err}</p>}
-      <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-table-reservation">
+      <Button className="w-full" disabled={!ready || !code.ok || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-table-reservation">
         {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Request table
       </Button>
     </Card>
@@ -67,7 +69,7 @@ export function StatusCheck() {
   const [ref, setRef] = useState("");
   const [phone, setPhone] = useState("");
   const q = useMutation({ mutationFn: () => publicApi<{ ref: string; status: string; summary: string; note: string | null }>("GET", `/api/public/booking-status?ref=${encodeURIComponent(ref.trim())}&phone=${encodeURIComponent(phone.trim())}`) });
-  const label = (s: string) => s === "verified" ? "Confirmed" : s === "rejected" ? "Not confirmed" : "Awaiting payment verification";
+  const label = (s: string) => s === "verified" ? "Confirmed" : s === "rejected" ? "Not confirmed" : "Waiting for our staff to confirm";
   return (
     <Card className="p-4 space-y-3">
       <h2 className="text-sm font-semibold flex items-center gap-2"><Search className="h-4 w-4" /> Check a booking</h2>

@@ -17,7 +17,7 @@ export interface Info {
   roomCancelRule: string | null; roomPayPercent: number; roomMaxNights: number; roomAdvanceDays: number; roomCheckInTime: string; roomCheckOutTime: string; roomMaxGuests: number;
   mpesa: { type: "till" | "paybill" | "phone"; number: string | null; accountNumber: string | null; businessName: string };
   tableDeposit: number; tableMaxParty: number; tableOpenTime: string; tableCloseTime: string;
-  movieMaxSeats: number; note: string | null; today: string;
+  phoneCode: boolean; movieMaxSeats: number; note: string | null; today: string;
 }
 export interface PublicShow { id: number; name: string; showDate: string; startTime: string; endTime: string | null; ticketPrice: number; notes: string | null; takenSeats: string[]; heldSeats: string[]; freeSeats: number }
 export interface Result { ref: string; status: string; summary: string; amount: number; mpesaCode: string | null; ticketUrl?: string | null }
@@ -143,7 +143,7 @@ export function Done({ r, onAgain }: { r: Result; onAgain: () => void }) {
       <h2 className="text-lg font-semibold">Booking received</h2>
       <p className="text-sm text-muted-foreground">{r.summary}</p>
       <p className="text-sm">Reference <span className="font-semibold tabular-nums" data-testid="text-booking-ref">{r.ref}</span>{r.mpesaCode ? <> · M-Pesa {r.mpesaCode}</> : null}</p>
-      <p className="text-sm text-muted-foreground">Our office is verifying your payment. You'll get an SMS once it's confirmed. Keep your reference to check the status below.</p>
+      <p className="text-sm text-muted-foreground">{r.mpesaCode ? "Our office is verifying your payment." : "Our staff will check your booking."} You'll get an SMS once it's confirmed. Keep your reference to check the status below.</p>
       {r.ticketUrl && <><p className="text-sm">Your ticket opens on this phone as soon as the payment is confirmed.</p><Button asChild className="w-full" data-testid="button-open-ticket"><a href={r.ticketUrl}>Open my ticket</a></Button></>}
       <Button variant="outline" onClick={onAgain} data-testid="button-book-again">Make another booking</Button>
     </Card>

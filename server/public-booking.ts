@@ -27,6 +27,8 @@ import { billDue, holdDeposit, settleDeposit } from "./guest-deposits";
 import { ShopError } from "./shop";
 import { officeAlert } from "./director";
 import { firstName } from "@shared/names";
+import { phoneCodeError, phoneCodeNeeded, registerPhoneCodeRoutes } from "./phone-code";
+import { orderReviewLink, visitReviewLink } from "./reviews";
 import { oneAtATime, outsideTaken } from "./guards";
 import { runWithEnvironment } from "./db-context";
 
@@ -269,12 +271,13 @@ async function publicCustomerBill(c: PosCustomer) {
     orders: shown.map((o) => ({ orderNo: o.orderNo, outletName: outletName(o.outlet), time: timeLabel(o.orderedAt ?? o.createdAt), servedBy: o.servedByName, total: o.net,
       items: o.items.map((i) => ({ name: i.itemName, quantity: i.quantity, subtotal: i.subtotal })) })),
     pending: pendingRows[0] ? { mpesaCode: pendingRows[0].mpesa_code, amount: Number(pendingRows[0].amount) } : null,
-    paidReference: null,
+    paidReference: null, reviewUrl: c.status === "settled" ? await visitReviewLink("c", c.id) : null,
   };
 }
 const billSummary = (o: { outlet: string; reference: string | null }) => `${outletName(o.outlet)} bill${o.reference ? ` — ${o.reference}` : ""}`;
 
 export function registerPublicBookingRoutes(app: Express) {
+  registerPhoneCodeRoutes(app);
   app.get("/book", (_req, res) => res.redirect(302, "/#/book"));
   app.get("/movies", (_req, res) => res.redirect(302, "/#/movies")); // the address on the movie room QR code
 
@@ -292,7 +295,7 @@ export function registerPublicBookingRoutes(app: Express) {
         status: o.status, total: o.totalAmount,
         items: items.map((i) => ({ name: i.itemName, quantity: i.quantity, subtotal: i.subtotal })),
         pending: pendingRows[0] ? { mpesaCode: pendingRows[0].mpesa_code, amount: Number(pendingRows[0].amount) } : null,
-        paidReference: o.status === "paid" ? o.paymentReference : null,
+        paidReference: o.status === "paid" ? o.paymentReference : null, reviewUrl: o.status === "paid" ? await orderReviewLink(o) : null,
       });
     } catch (err: any) {
       console.error("[public-bill] view failed:", err);
@@ -415,7 +418,7 @@ export function registerPublicBookingRoutes(app: Express) {
         mpesa: { type: s.mpesaPaymentType || "till", number: s.mpesaNumber || null, accountNumber: s.mpesaAccountNumber || null, businessName: s.mpesaBusinessName || s.hotelName },
         tableDeposit: Number(s.publicTableDeposit) || 0, tableMaxParty: s.publicTableMaxParty || 12,
         tableOpenTime: s.publicTableOpenTime || "07:00", tableCloseTime: s.publicTableCloseTime || "22:00",
-        movieMaxSeats: s.publicMovieMaxSeats || 6, note: s.publicBookingNote || null,
+        phoneCode: phoneCodeNeeded(s), movieMaxSeats: s.publicMovieMaxSeats || 6, note: s.publicBookingNote || null,
         today: nairobiNow().date,
       });
     } catch { res.status(500).json({ error: "Booking is unavailable right now." }); }
@@ -469,6 +472,8 @@ export function registerPublicBookingRoutes(app: Express) {
       const due = payNow(s, total);
       const capped = await unpaidLimitError(s, guestPhone);
       if (capped) return res.status(409).json({ error: capped });
+      const unproved = phoneCodeError(s, guestPhone, b.phoneProof);
+      if (unproved) return res.status(403).json({ error: unproved });
       const check = await checkMpesa(b.mpesaMessage, due);
       if (!check.ok) return res.status(400).json({ error: check.error });
       lockedCode = check.code;
@@ -546,6 +551,8 @@ export function registerPublicBookingRoutes(app: Express) {
       const amountDue = sale.reduce((a, x) => a + x.price, 0) + snacks.total;
       const capped = await unpaidLimitError(s, guestPhone);
       if (capped) return res.status(409).json({ error: capped });
+      const unproved = phoneCodeError(s, guestPhone, b.phoneProof);
+      if (unproved) return res.status(403).json({ error: unproved });
       const check = await checkMpesa(b.mpesaMessage, amountDue);
       if (!check.ok) return res.status(400).json({ error: check.error });
       lockedCode = check.code;
@@ -618,6 +625,8 @@ export function registerPublicBookingRoutes(app: Express) {
 
       const capped = await unpaidLimitError(s, guestPhone);
       if (capped) return res.status(409).json({ error: capped });
+      const unproved = phoneCodeError(s, guestPhone, b.phoneProof);
+      if (unproved) return res.status(403).json({ error: unproved });
       const deposit = Math.max(0, Number(s.publicTableDeposit) || 0);
       let check: Extract<Check, { ok: true }> | null = null;
       if (deposit > 0) {
@@ -640,7 +649,7 @@ export function registerPublicBookingRoutes(app: Express) {
         throw err;
       }
       void notifyModuleUsers("bar-restaurant", { category: "booking", title: check ? `Table reservation — verify M-Pesa ${check.code}` : "New online table reservation", body: `${guestName}: ${summary}.${check ? ` Deposit ${kes(check.amount)}.` : " Confirm or decline it."}`, linkPath: check ? "/online-bookings" : "/online-bookings/reservations" });
-      void sendSms({ source: "Online booking", settings: s, to: guestPhone, message: `Hi ${firstName(guestName)}, we received your table reservation ${ref}: ${summary}.${check ? ` M-Pesa ${check.code} is being verified;` : ""} we'll text you once confirmed. - ${s.hotelName}` }).catch(() => {});
+      void sendSms({ source: "Online booking", settings: s, to: guestPhone, message: `Hi ${firstName(guestName)}, we received your table reservation ${ref}: ${summary}.${check ? ` M-Pesa ${check.code} is being verified; we'll` : " We'll"} text you once confirmed. - ${s.hotelName}` }).catch(() => {});
       res.status(201).json({ ref, status: "pending", summary, amount: check?.amount ?? 0, mpesaCode: check?.code ?? null });
     } catch (err: any) {
       if (/duplicate key|unique/i.test(String(err?.message))) return res.status(409).json({ error: "This M-Pesa code has already been used. Each payment can only be used once." });

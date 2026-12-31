@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PhoneCode, usePhoneCode } from "@/components/phone-code";
 import { formatKES } from "@/lib/format";
 import { type Info, type Result, type Guest, publicApi, niceDate, PayInstructions, MpesaPaste, mpesaReady, GuestFields, usePhoneLimit, Done } from "@/components/public-booking-parts";
 
@@ -26,6 +27,7 @@ export function RoomTab({ info }: { info: Info }) {
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
   const limit = usePhoneLimit(g.phone);
+  const code = usePhoneCode(info.phoneCode, g.phone);
   const validDates = !!dates.checkIn && !!dates.checkOut && dates.checkOut > dates.checkIn;
 
   const avail = useQuery<Availability>({
@@ -38,7 +40,7 @@ export function RoomTab({ info }: { info: Info }) {
   const submit = useMutation({
     mutationFn: () => publicApi<Result>("POST", "/api/public/room-bookings", {
       checkIn: dates.checkIn, checkOut: dates.checkOut, guests: Number(guests), roomOption: pick?.key, notes: notes || undefined,
-      guestName: g.name, guestPhone: g.phone, guestEmail: g.email || undefined, mpesaMessage: msg,
+      guestName: g.name, guestPhone: g.phone, guestEmail: g.email || undefined, phoneProof: code.proof, mpesaMessage: msg,
     }),
     onSuccess: (r) => { setDone(r); setErr(null); avail.refetch(); },
     onError: (e: any) => { setErr(e.message); avail.refetch(); },
@@ -72,10 +74,11 @@ export function RoomTab({ info }: { info: Info }) {
         <Card className="p-4 space-y-4">
           <GuestFields g={g} set={(k, v) => setG((x) => ({ ...x, [k]: v }))} limit={limit} />
           <div className="space-y-1.5"><Label htmlFor="r-notes">Special requests (optional)</Label><Input id="r-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. late arrival, extra pillow" data-testid="input-room-notes" /></div>
-          {!limit && <PayInstructions info={info} amount={pick.payNow} />}
-          {!limit && <MpesaPaste value={msg} onChange={setMsg} amountDue={pick.payNow} mpesa={info.mpesa} />}
+          {!limit && <PhoneCode c={code} phone={g.phone} />}
+          {!limit && code.ok && <PayInstructions info={info} amount={pick.payNow} />}
+          {!limit && code.ok && <MpesaPaste value={msg} onChange={setMsg} amountDue={pick.payNow} mpesa={info.mpesa} />}
           {err && <p className="text-sm text-destructive flex items-start gap-1" data-testid="text-room-error"><AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />{err}</p>}
-          <Button className="w-full" disabled={!ready || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-room-booking">
+          <Button className="w-full" disabled={!ready || !code.ok || !!limit || submit.isPending} onClick={() => submit.mutate()} data-testid="button-submit-room-booking">
             {submit.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />} Submit booking
           </Button>
           <p className="text-xs text-muted-foreground">The room is held only after you submit a valid M-Pesa message. Each M-Pesa code can be used once. Check-in from {info.roomCheckInTime}, check-out by {info.roomCheckOutTime}. Please bring your ID or passport.</p>

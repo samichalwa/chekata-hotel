@@ -3,6 +3,7 @@
 import type { Order } from "@shared/schema";
 import type { IStorage } from "./storage";
 import { issueDocument } from "./documents";
+import { orderReviewLink } from "./reviews";
 
 const issueDateLabel = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -22,6 +23,7 @@ export async function issueOrderReceipt(storage: IStorage, order: Order) {
     paymentAmount: order.totalAmount,
     paymentMethod: order.paymentMethod,
     paymentReference: order.paymentReference,
+    reviewUrl: await orderReviewLink(order),
   });
   return { status: doc.status, errorMessage: doc.errorMessage, id: doc.id, publicToken: doc.publicToken };
 }

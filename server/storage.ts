@@ -1186,6 +1186,7 @@ CREATE TABLE IF NOT EXISTS asset_depreciation_schedules (
   await ensureColumn("settings", "mpesa_message_max_age_hours", "INTEGER NOT NULL DEFAULT 24");
   await ensureColumn("settings", "online_hold_hours", "INTEGER NOT NULL DEFAULT 12");
   await ensureColumn("settings", "online_max_unpaid", "INTEGER NOT NULL DEFAULT 3");
+  await ensureColumn("settings", "online_phone_code", "INTEGER NOT NULL DEFAULT 1");
   await ensureColumn("settings", "login_max_attempts", "INTEGER NOT NULL DEFAULT 5");
   await ensureColumn("settings", "login_lock_minutes", "INTEGER NOT NULL DEFAULT 15");
   await sql`ALTER TABLE IF EXISTS online_payments ADD COLUMN IF NOT EXISTS hold_released_at BIGINT`; // a new database gets it with the table below

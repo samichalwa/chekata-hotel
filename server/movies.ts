@@ -14,6 +14,7 @@ import { loadDishes, priceDish } from "./menu";
 import { sendRound } from "./pos";
 import { pageSettings, savePageSettings, wholeNumber } from "./page-settings";
 import { rateLimit } from "./public-booking";
+import { visitReviewLink } from "./reviews";
 import { ShopError, baseUrl, kes, n, r2, str, who, wrap } from "./shop";
 import { sendSms } from "./sms";
 import { inTest } from "./table-orders";
@@ -146,14 +147,15 @@ export function registerPublicMovieRoutes(app: Express) {
     const [g] = await sql`SELECT SUM(ticket_price - amount_paid - credited_amount) AS due, SUM(credited_amount) AS credited, SUM(ticket_price) AS total FROM movie_seat_bookings WHERE booking_ref = ${rows[0].booking_ref} AND status <> 'cancelled'` as any[];
     const paid = n(g.due) <= 0.5 && !(n(g.credited) > 0 && n(g.credited) >= n(g.total) - 0.5), whole = rows[0].link_token === t.toLowerCase(), hotel = (await storage.getSettings()).hotelName;
     const snacks = whole ? await sql`SELECT items, show_id FROM movie_snacks WHERE booking_ref = ${rows[0].booking_ref}` as any[] : [];
+    const reviews: Record<number, string | null> = {}; for (const x of rows) if (paid && x.admitted_at) reviews[x.id] = await visitReviewLink("m", Number(x.id));
     const out: GuestTicket[] = Array.from(new Set(rows.map((r) => r.show_id))).map((id) => { const mine = rows.filter((r) => r.show_id === id), r = mine[0], cancelled = r.show_status === "cancelled"; return { hotel, show: r.show_name, day: r.show_date, start: r.start_time, end: r.end_time, cancelled, guest: r.guest_name, paid,
-      tickets: mine.map((x) => ({ seat: `${x.seat_row}${x.seat_number}`, kind: x.ticket_type, code: paid && !cancelled ? x.ticket_code : null, url: paid && !cancelled ? ticketUrl(x.ticket_code) : null, usedAt: x.admitted_at ? Number(x.admitted_at) : null })), snacks: snacks.filter((x) => x.show_id === id).flatMap((x) => x.items.map((i: SnackLine) => ({ name: i.name, quantity: i.quantity }))) }; });
+      tickets: mine.map((x) => ({ seat: `${x.seat_row}${x.seat_number}`, kind: x.ticket_type, code: paid && !cancelled ? x.ticket_code : null, url: paid && !cancelled ? ticketUrl(x.ticket_code) : null, usedAt: x.admitted_at ? Number(x.admitted_at) : null, reviewUrl: reviews[x.id] ?? null })), snacks: snacks.filter((x) => x.show_id === id).flatMap((x) => x.items.map((i: SnackLine) => ({ name: i.name, quantity: i.quantity }))) }; });
     res.json(out);
   }));
 }
 
 export function registerMovieRoutes(app: Express) {
-  app.get("/api/movie-setup", M, wrap(async (_req, res) => { const setup = await movieSetup(), all = (await loadDishes()).filter((d) => d.active).map((d) => d.id); const out: MovieSetupHome = { setup, snacks: await snackPrices(setup.snackIds), dishes: await snackPrices(all), ticketPrice: n((await storage.getSettings()).movieTicketPrice) }; res.json(out); }));
+  app.get("/api/movie-setup", M, wrap(async (_req, res) => { const setup = await movieSetup(), all = (await loadDishes()).filter((d) => d.active).map((d) => d.id); const out: MovieSetupHome = { setup, snacks: await snackPrices(setup.snackIds), dishes: await snackPrices(all), ticketPrice: n((await storage.getSettings()).movieTicketPrice), reviewCodes: !!(await visitReviewLink("m", 1)) }; res.json(out); }));
   app.get("/api/movie-holds", M, wrap(async (_req, res) => res.json(await sql`SELECT show_id AS "showId", seat FROM movie_holds WHERE until > ${Date.now()}`)));
   app.put("/api/movie-setup", M, wrap(async (req, res) => {
     const b = req.body ?? {}, now = await movieSetup(), list = (v: unknown) => (Array.isArray(v) ? v : []);

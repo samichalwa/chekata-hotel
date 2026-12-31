@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db, sql, storage } from "./storage";
 import { requireModule } from "./auth";
+import { visitReviewLink } from "./reviews";
 import { issueDocument } from "./documents";
 import { sendSms } from "./sms";
 import { priceDish } from "./menu";
@@ -120,7 +121,7 @@ export async function applyCustomerPayment(c: PosCustomer, pay: { amount: number
       balance: r2(o.net - newPaid),
       paymentAmount: take,
       paymentMethod: pay.method,
-      paymentReference: pay.reference, partOf: pay.partOf,
+      paymentReference: pay.reference, partOf: pay.partOf, reviewUrl: r2(o.net - newPaid) <= 0 ? await visitReviewLink("c", c.id) : null,
       notes: [`Customer ${c.customerNo}${c.tableName ? ` · ${c.tableName}` : ""}`, orderHeading(o), o.billedBy ? `Billed by ${o.billedBy}` : "", pay.note ?? ""].filter(Boolean).join("\n"),
     });
     receipts.push({ orderNo: o.orderNo, status: doc.status, id: doc.id, publicToken: doc.publicToken, amount: take });
@@ -481,7 +482,7 @@ export function registerPosRoutes(app: Express, deps: {
       const doc = await issueDocument(storage, {
         docType: "invoice", category: "pos_bill", sourceId: c.id, customDocNumber: c.customerNo,
         recipientName: c.name || c.customerNo, recipientEmail: req.body?.email === false ? null : c.email, issueDate: issueDateLabel(),
-        lineItems, totalAmount: b.total, amountPaid: b.paid, balance: b.balance, taxSplit,
+        lineItems, totalAmount: b.total, amountPaid: b.paid, balance: b.balance, taxSplit, reviewUrl: c.status === "settled" ? await visitReviewLink("c", c.id) : null,
         serviceLabel: `Bar & Restaurant bill${c.tableName ? ` — ${c.tableName}` : ""}`,
         notes: [`Customer ${c.customerNo}`, `Printed ${timeLabel(Date.now())} by ${who(req)}`, statusNote].filter(Boolean).join("\n"),
       });

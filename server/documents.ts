@@ -37,6 +37,7 @@ export interface IssueDocumentInput {
   paymentAmount?: number;
   paymentMethod?: string | null;
   paymentReference?: string | null;
+  reviewUrl?: string | null; // one-time guest review link, drawn as a QR code
   notes?: string;
   moneyDate?: string; // YYYY-MM-DD the money was received, when earlier than the issue date (M-Pesa message date)
   broughtForward?: number; // metered water bills: arrears/credit carried onto the bill (display only)
@@ -177,6 +178,7 @@ async function issueDocumentCore(storage: IStorage, input: IssueDocumentInput): 
       paymentAmount: input.paymentAmount,
       paymentMethod: input.paymentMethod,
       paymentReference: input.paymentReference,
+      reviewUrl: input.reviewUrl,
       notes: input.notes,
       taxBreakdown,
       relatedDocNumber: input.relatedDocNumber,

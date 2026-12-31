@@ -7,7 +7,7 @@ export type MovieEntrance = { row: string; side: "left" | "right" };
 export const MOVIE_START: MovieSetup = { rows: ["A", "B", "C", "D", "E", "F", "G"].map((row) => ({ row, seats: 7, aisleAfter: 0, area: "" })), closed: [], areas: [], kinds: [{ name: "Adult", off: 0 }], holdMinutes: 10, opensBefore: 60, ticketWidth: 80, snackIds: [], door: { row: "F", side: "left" } };
 export type Snack = { id: number; name: string; price: number };
 export type SnackLine = { menuItemId: number; name: string; price: number; quantity: number };
-export type MovieSetupHome = { setup: MovieSetup; snacks: Snack[]; dishes: Snack[]; /** The standard price a new show takes. */ ticketPrice?: number };
+export type MovieSetupHome = { setup: MovieSetup; snacks: Snack[]; dishes: Snack[]; /** The standard price a new show takes. */ ticketPrice?: number; /** Printed tickets invite a review. */ reviewCodes?: boolean };
 
 export const seatOf = (key: string) => ({ row: key[0], number: Number(key.slice(1)) });
 export const isSeat = (s: MovieSetup, key: string) => { const { row, number } = seatOf(key), r = s.rows.find((x) => x.row === row); return !!r && Number.isInteger(number) && number >= 1 && number <= r.seats && !s.closed.includes(key); };
@@ -41,4 +41,4 @@ export type MovieSnacks = { id: number; ref: string; showId: number; guest: stri
 export type DoorShow = { id: number; name: string; day: string; start: string; end: string | null; state: "soon" | "open" | "over"; sold: number; inside: number; unpaid: number };
 export type DoorHome = { shows: DoorShow[]; scans: TicketScan[]; snacks: MovieSnacks[]; opensBefore: number };
 export type ScanReply = { ok: boolean; result: string; guest: string | null; seat: string | null; kind: string | null; show: string | null; snacks: MovieSnacks | null };
-export type GuestTicket = { hotel: string; show: string; day: string; start: string; end: string | null; cancelled: boolean; guest: string; paid: boolean; tickets: { seat: string; kind: string | null; code: string | null; url: string | null; usedAt: number | null }[]; snacks: { name: string; quantity: number }[] };
+export type GuestTicket = { hotel: string; show: string; day: string; start: string; end: string | null; cancelled: boolean; guest: string; paid: boolean; tickets: { seat: string; kind: string | null; code: string | null; url: string | null; usedAt: number | null; /** Once let in: the guest's one-time review link. */ reviewUrl?: string | null }[]; snacks: { name: string; quantity: number }[] };

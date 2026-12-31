@@ -1,5 +1,6 @@
 import { SIGN_H, drawReportEnd, drawSignBeside, drawSignBlock, nextPage, ownLogo, stampFor, type Stamp } from "./stamp";
 import PDFDocument from "pdfkit";
+import qrcode from "qrcode-generator";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
@@ -72,6 +73,7 @@ export interface DocPayload {
   paymentAmount?: number; // for receipts: the specific payment this receipt covers
   paymentMethod?: string | null;
   paymentReference?: string | null;
+  reviewUrl?: string | null; // one-time guest review link, drawn as a QR code
   notes?: string;
   taxBreakdown?: { preTaxBase: number; totalTax: number; lines: { name: string; ratePercent: number; amount: number }[] };
   // Credit notes only
@@ -350,6 +352,18 @@ export async function buildDocumentPdf(settings: Settings, payload: DocPayload):
       ensureSpace(doc.heightOfString(payload.notes, { width: 495 }) + 12);
       doc.fillColor(muted).text(payload.notes, 50, y, { width: 495 });
       y += doc.heightOfString(payload.notes, { width: 495 }) + 12;
+    }
+
+    // ---- One-time review code (paid bar and restaurant bills) ----
+    if (payload.reviewUrl) {
+      const q = qrcode(0, "M"); q.addData(payload.reviewUrl); q.make();
+      ensureSpace(92);
+      const n = q.getModuleCount(), cell = 80 / n;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) doc.rect(50 + c * cell, y + r * cell, cell + 0.05, cell + 0.05);
+      doc.fill("#000000");
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(dark).text("How was your visit?", 146, y + 22, { width: 380 });
+      doc.font("Helvetica").fontSize(9).fillColor(muted).text("Scan with your phone camera to leave a review. The code works once.", 146, y + 38, { width: 380 });
+      y += 92;
     }
 
     // ---- Meter photo (metered water bills) ----

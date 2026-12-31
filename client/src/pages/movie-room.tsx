@@ -232,7 +232,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
   const [paymentReference, setPaymentReference] = useState<string>("");
   const [sms, setSms] = useState(""), [smsAmount, setSmsAmount] = useState<number | null>(null);
   const [lastConfirmation, setLastConfirmation] = useState<{ message: string; phone: string; tickets: { b: MovieSeatBooking; show: MovieShow }[] } | null>(null);
-  const plan = useSetup()?.setup, [kinds1, setKinds1] = useState<Kinds>({}), [kinds2, setKinds2] = useState<Kinds>({});
+  const home = useSetup(), plan = home?.setup, [kinds1, setKinds1] = useState<Kinds>({}), [kinds2, setKinds2] = useState<Kinds>({});
 
   const show1 = bookableShows.find((s) => s.id === showId1);
   const show2 = bookableShows.find((s) => s.id === showId2);
@@ -407,7 +407,7 @@ function BookSeatsPanel({ shows, bookings }: { shows: MovieShow[]; bookings: Mov
             <p className="text-sm font-medium">Booking confirmed</p>
             <p className="text-xs text-muted-foreground">{lastConfirmation.tickets.length ? "The ticket link went by SMS if a phone number was given. You can also send it by WhatsApp or print it." : "The ticket link goes to the guest once the booking is paid in full."}</p>
           </div>
-          <div className="flex flex-wrap gap-2">{lastConfirmation.tickets.length > 0 && <Button variant="outline" onClick={() => printTickets(lastConfirmation.tickets, plan?.ticketWidth ?? 80, currentUser?.environment === "test")} data-testid="button-print-tickets"><Printer className="mr-1.5 h-4 w-4" />Print ticket{lastConfirmation.tickets.length === 1 ? "" : "s"}</Button>}
+          <div className="flex flex-wrap gap-2">{lastConfirmation.tickets.length > 0 && <Button variant="outline" onClick={() => printTickets(lastConfirmation.tickets, plan?.ticketWidth ?? 80, currentUser?.environment === "test", home?.reviewCodes)} data-testid="button-print-tickets"><Printer className="mr-1.5 h-4 w-4" />Print ticket{lastConfirmation.tickets.length === 1 ? "" : "s"}</Button>}
           <Button
             variant="outline"
             disabled={!buildWhatsAppLink(lastConfirmation.phone, "x")}
@@ -549,7 +549,7 @@ export default function MovieRoom() {
   const { data: shows = [], isLoading: showsLoading } = useQuery<MovieShow[]>({ queryKey: ["/api/movie-shows"] });
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery<MovieSeatBooking[]>({ queryKey: ["/api/movie-seat-bookings"] });
 
-  const plan = useSetup()?.setup, [moving, setMoving] = useState<{ seats: MovieSeatBooking[]; from: MovieShow } | null>(null);
+  const home = useSetup(), plan = home?.setup, [moving, setMoving] = useState<{ seats: MovieSeatBooking[]; from: MovieShow } | null>(null);
   const showById = useMemo(() => new Map(shows.map((s) => [s.id, s])), [shows]);
 
   const deleteShow = useMutation({
@@ -698,7 +698,7 @@ export default function MovieRoom() {
                                   summary={`${show?.name ?? "Movie Room"} · Seats ${group.filter((x) => x.status !== "cancelled").map((x) => `${x.seatRow}${x.seatNumber}`).join(", ")}`} />
                               )}
                               {live[0]?.id === b.id && paidUp && show && show.status !== "cancelled" && b.ticketCode && (
-                                <Button size="icon" variant="ghost" title="Print tickets" aria-label="Print tickets" onClick={() => printTickets(live.flatMap((x) => { const s = showById.get(x.showId); return s && s.status !== "cancelled" ? [{ b: x, show: s }] : []; }), plan?.ticketWidth ?? 80, currentUser?.environment === "test")} data-testid={`button-print-ticket-${b.id}`}><Printer className="h-4 w-4" /></Button>
+                                <Button size="icon" variant="ghost" title="Print tickets" aria-label="Print tickets" onClick={() => printTickets(live.flatMap((x) => { const s = showById.get(x.showId); return s && s.status !== "cancelled" ? [{ b: x, show: s }] : []; }), plan?.ticketWidth ?? 80, currentUser?.environment === "test", home?.reviewCodes)} data-testid={`button-print-ticket-${b.id}`}><Printer className="h-4 w-4" /></Button>
                               )}
                               {canEdit && show?.status === "cancelled" && live.find((x) => x.showId === b.showId)?.id === b.id && (
                                 <Button size="icon" variant="ghost" title="Move to another show" aria-label="Move to another show" onClick={() => setMoving({ seats: live.filter((x) => x.showId === b.showId), from: show })} data-testid={`button-move-booking-${b.id}`}><ArrowRightLeft className="h-4 w-4" /></Button>
