@@ -36,7 +36,8 @@ async function budgetCash(withItems: boolean): Promise<BudgetCash> {
   const all = actual(() => true);
   let cash = r2(cashNow - all.in + all.out);
 
-  const rent = (await incomeAgainstTargets(now, now)).find((r) => r.incomeStreamCode === "shop_rentals")?.actualAmount ?? 0;
+  // Rent already received for a month, even if it was paid in an earlier one, is not expected again.
+  const rent = new Map((await incomeAgainstTargets(now, last)).filter((r) => r.incomeStreamCode === "shop_rentals").map((r) => [r.month, r.actualAmount]));
   const days = Number(dayOf(now, 31).slice(8)), left = (days - Number(today.slice(8)) + 1) / days;
   const out = months.map((month): BudgetCashMonth => {
     const state = month < now ? "done" : month === now ? "now" : "ahead", lines: BudgetCashLine[] = [], mine = budget.filter((b) => b.month === month);
@@ -46,7 +47,7 @@ async function budgetCash(withItems: boolean): Promise<BudgetCash> {
     if (state !== "done") {
       // This month: daily sales still to come in the days left, rent not yet paid, and costs not yet paid.
       const costs = mine.filter((b) => b.grp !== "income"), total = costs.reduce((t, b) => t + b.amount, 0), unpaid = state === "now" ? (total > 0 ? Math.max(0, total - so.out) / total : 0) : 1;
-      for (const b of mine) if (b.grp === "income") add("in", "budget", b.label, state === "ahead" ? b.amount : b.code === "shop_rentals" ? Math.max(0, b.amount - rent) : b.amount * left);
+      for (const b of mine) if (b.grp === "income") add("in", "budget", b.label, b.code === "shop_rentals" ? Math.max(0, b.amount - (rent.get(month) ?? 0)) : state === "ahead" ? b.amount : b.amount * left);
       for (const b of costs) add("out", "budget", b.label, b.amount * unpaid);
       if (withItems) for (const i of items) for (const _ of datesOf(i, `${month}-01` > today ? `${month}-01` : today, dayOf(month, 31))) add(i.direction, "item", i.name, i.amount);
     }

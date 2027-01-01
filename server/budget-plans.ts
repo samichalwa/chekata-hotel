@@ -97,6 +97,20 @@ const streamOf = (p: { code: string; type: string; stream?: string | null; link?
 /** Every income stream in Lists, in order, with Other last. */
 const incomeStreams = async () => await sql`SELECT i.code, i.label, i.active FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id WHERE d.list_key = 'income_stream' ORDER BY i.code = 'other', i.sort_order, i.id` as any[];
 
+/**
+ * Rent paid before the month it is for counts against that month's budget: the month of the invoice, or the lease's first month if later.
+ * Rent paid late stays in the month it was received, and the ledger is not changed. Each payment gives two rows, one out of the month received and one into the month it is for.
+ */
+async function rentPaidAhead(from: string, to: string, until = "9999-12-31") {
+  const moved = await sql`SELECT left(j.entry_date, 7) AS received, GREATEST(i.period_month, left(t.lease_start, 7)) AS month, a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link, 'tenancy' AS category, (x->>'amount')::float8 AS amount
+    FROM shpms_payments p JOIN journal_entries j ON j.id = p.journal_entry_id AND j.status = 'posted' CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(p.allocation_json, ''), '[]')::jsonb) x
+    JOIN rent_invoices i ON i.id = (x->>'invoiceId')::int JOIN tenancy_leases t ON t.id = i.lease_id
+    JOIN LATERAL (SELECT c.* FROM journal_entry_lines l JOIN chart_of_accounts c ON c.id = l.account_id WHERE l.journal_entry_id = j.id AND c.type = 'income' AND l.credit > 0 AND c.id = COALESCE((SELECT rent_income_account_id FROM shpms_link LIMIT 1), t.income_account_id) LIMIT 1) a ON true
+    LEFT JOIN budget_account_links k ON k.account_code = a.code
+    WHERE p.status = 'posted' AND x->>'kind' = 'rent' AND j.entry_date <= ${until} AND GREATEST(i.period_month, left(t.lease_start, 7)) > left(j.entry_date, 7)` as any[];
+  return moved.flatMap((m) => [{ ...m, month: m.received, amount: -m.amount }, m]).filter((m) => m.month >= from && m.month <= to);
+}
+
 /** Income targets against posted income, month by month. Every active stream is listed, at zero when nothing happened, and no posted income is left out. */
 /** `until` leaves out income dated after that day, for a report on a past day. */
 export async function incomeAgainstTargets(from: string, to: string, until = "9999-12-31") {
@@ -104,6 +118,7 @@ export async function incomeAgainstTargets(from: string, to: string, until = "99
   const posted = await sql`SELECT left(j.entry_date, 7) AS month, a.code, a.type, a.income_stream_code AS stream, k.line_code AS link, ${receiptCategory()} AS category, SUM(l.credit - l.debit)::float8 AS amount
     FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
     WHERE j.status = 'posted' AND a.type = 'income' AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} AND j.entry_date <= ${until} GROUP BY 1, 2, 3, 4, 5, 6` as any[];
+  posted.push(...await rentPaidAhead(from, to, until));
   const streams = await incomeStreams(), labels = new Map<string, string>([...streams.map((s): [string, string] => [s.code, s.label]), ["", "Not linked to a stream"]]), order = streams.map((s) => s.code);
   type Row = { month: string; incomeStreamCode: string; budgetedAmount: number; actualAmount: number; approved: boolean };
   const rows = new Map<string, Row>(), row = (month: string, code: string) => { const k = `${month}:${code}`; if (!rows.has(k)) rows.set(k, { month, incomeStreamCode: code, budgetedAmount: 0, actualAmount: 0, approved: false }); return rows.get(k)!; };
@@ -133,6 +148,7 @@ export async function budgetActuals(from: string, to: string): Promise<BudgetAct
   const posted = await sql`SELECT a.code, a.name, a.type, a.income_stream_code AS stream, k.line_code AS link, ${receiptCategory()} AS category, SUM(l.debit - l.credit)::float8 AS debit
     FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id JOIN chart_of_accounts a ON a.id = l.account_id LEFT JOIN budget_account_links k ON k.account_code = a.code
     WHERE j.status = 'posted' AND a.type IN ('income', 'expense') AND left(j.entry_date, 7) BETWEEN ${from} AND ${to} GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY a.code` as any[];
+  posted.push(...(await rentPaidAhead(from, to)).map((m) => ({ ...m, debit: -m.amount })));
   const streams = await incomeStreams(), labels = new Map(streams.map((r) => [r.code, r.label]));
   const [v] = await sql`SELECT id, name, start_month FROM budget_versions WHERE status = 'approved'` as any[];
 
