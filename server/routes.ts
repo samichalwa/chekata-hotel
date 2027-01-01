@@ -38,6 +38,7 @@ import { afterCheckOut, registerCleaningRoutes, roomNotReady, roomStatusChange }
 import { registerBankMatchingRoutes } from "./bank-matching";
 import { registerBookingLineRoutes } from "./booking-lines";
 import { registerCashForecastRoutes } from "./cash-forecast";
+import { registerBudgetCashRoutes } from "./budget-cash";
 import { registerGuestRoutes } from "./guests";
 import { groupRefusal, registerGroupRoutes, roomDues } from "./groups";
 import { registerWasteRoutes } from "./waste";
@@ -3818,6 +3819,7 @@ export async function registerRoutes(
   registerCompanyRoutes(app, { checkRecordPayment });
   registerGuestRoutes(app);
   registerCashForecastRoutes(app);
+  registerBudgetCashRoutes(app);
   registerInspectionRoutes(app);
   registerCustomerInvoiceRoutes(app);
   registerPosRoutes(app, { checkRecordPayment });

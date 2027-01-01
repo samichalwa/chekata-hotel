@@ -169,6 +169,9 @@ const WRITES: Record<string, string | Case[]> = {
 const READS: Record<string, string> = {
   "accommodation-bookings": "ACC001|RPT002|RPT001", "room-prices": "ACC001|ACC010|SYS025", "rates": "SYS025",
   "cash-forecast": "FIN036",
+  "cash-forecast/budget": "FIN036",
+  "cash-forecast/budget/excel": "FIN036",
+  "cash-forecast/budget/pdf": "FIN036",
   "guests": "ACC018", "guests/lookup": "ACC018|ACC002|ACC015|EVT002|EVT009|QUO002", "guests/offers.csv": "ACC018", "guests/:id": "ACC018",
   "booking-lines/choices": "ACC014|QUO001", "booking-groups": "ACC014", "booking-groups/:id/rooms/pdf": "ACC014", "quotations": "QUO001", "quotations/setup": "QUO004", "quotations/:id/pdf": "QUO001",
   "accommodation-bookings/:bookingId/identity-documents": "ACC001",

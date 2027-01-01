@@ -139,7 +139,7 @@ FIN032|Opens the financial reports, including Profit & Loss, Balance Sheet, Tria
 FIN033|Makes, changes or deletes a custom financial report.
 FIN034|Makes, changes or deletes a budget, uploads the budget file, and sets which accounts each budget line is compared with.
 FIN035|Approves a budget.
-FIN036|Opens the weekly cash forecast. View only.
+FIN036|Opens the cash forecast, week by week and from the budget. View only.
 FIN037|Adds, changes or deletes expected money in or out, and marks it as already paid.
 FIN038|Changes the cash forecast setup, such as minimum cash, pay day and the accounts counted as cash.
 FNB001|Opens restaurant and bar orders, customers and bills. Can also show the QR code guests use to pay.

@@ -14,21 +14,23 @@ const P = "/api/cash-forecast";
 /** The income stream each kind of expected money belongs to, so budgeted sales never count it a second time. */
 const STREAM: Record<string, string> = { "Room bookings": "accommodation", "Hall bookings": "conference", "Group meals and extras": "restaurant", "Movie seats": "movie_seats", "Rent and electricity": "shop_rentals", "Water bills": "water_bills" };
 
-async function readSetup(): Promise<CashSetup> {
+export async function readSetup(): Promise<CashSetup> {
   const [s] = await sql`SELECT * FROM cash_forecast_setup WHERE id = 1` as any[];
   return s ? { minimum: n(s.minimum), weeks: s.weeks, payDay: s.pay_day, statutoryDay: s.statutory_day, payrollFrom: s.payroll_from, countOverdue: !!s.count_overdue, leaveOut: JSON.parse(s.leave_out) }
     : { minimum: 0, weeks: 12, payDay: 28, statutoryDay: 9, payrollFrom: "last", countOverdue: false, leaveOut: [] };
 }
-async function readItems(today: string): Promise<CashItem[]> {
+export async function readItems(today: string): Promise<CashItem[]> {
   const rows = await sql`SELECT * FROM cash_forecast_items ORDER BY id` as any[], far = addDaysIso(today, 800);
   return rows.map((r) => { const i = { id: r.id, direction: r.direction, name: r.name, amount: n(r.amount), firstOn: r.first_on, repeat: r.repeat as Repeat, until: r.until, doneTo: r.done_to, notes: r.notes, createdBy: r.created_by }; return { ...i, next: datesOf(i, today, far)[0] ?? null }; })
     .sort((a, b) => (a.next ?? "9").localeCompare(b.next ?? "9") || a.id - b.id);
 }
 
+export const cashAccounts = async () => await sql`SELECT ba.id, ba.name, ba.gl_account_id AS gl, ba.opening_balance + COALESCE((SELECT SUM(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id WHERE j.status = 'posted' AND l.account_id = ba.gl_account_id), 0) AS balance FROM bank_accounts ba WHERE ba.active = 1 ORDER BY ba.name` as any[];
+
 async function forecast(sales: boolean, costs: boolean): Promise<CashForecast> {
   const today = hotelToday(), setup = await readSetup(), last = addDaysIso(today, setup.weeks * 7 - 1), months = monthsFrom(today.slice(0, 7), monthsBetween(today.slice(0, 7), last.slice(0, 7)) + 1);
   const [accounts, items, rooms, halls, extras, seats, rent, leases, water, bills, vouchers, advances, runs, budget] = await Promise.all([
-    sql`SELECT ba.id, ba.name, ba.opening_balance + COALESCE((SELECT SUM(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id WHERE j.status = 'posted' AND l.account_id = ba.gl_account_id), 0) AS balance FROM bank_accounts ba WHERE ba.active = 1 ORDER BY ba.name`,
+    cashAccounts(),
     readItems(today),
     sql`SELECT b.guest_name AS name, b.group_name, r.name AS what, b.check_in, b.check_out, b.status, (b.total_amount - COALESCE(b.credited_amount, 0) - b.amount_paid)::float8 AS due FROM accommodation_bookings b LEFT JOIN rooms r ON r.id = b.room_id WHERE b.status IN ('confirmed', 'checked_in', 'checked_out')`,
     sql`SELECT b.client_name AS name, b.group_name, f.name AS what, b.event_date AS day, (b.total_amount - COALESCE(b.credited_amount, 0) - b.amount_paid)::float8 AS due FROM facility_bookings b LEFT JOIN facilities f ON f.id = b.facility_id WHERE b.status IN ('confirmed', 'completed')`,

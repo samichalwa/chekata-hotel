@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { BudgetCashTab } from "@/components/budget-cash";
 import { Req } from "@/components/required";
 import { PageHeader } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
@@ -118,12 +119,13 @@ function Setup({ f }: { f: CashForecast }) {
 export default function CashForecastPage() {
   const [sales, setSales] = useState(false), [costs, setCosts] = useState(false), [tab, setTab] = useState("weeks");
   const { data: f, error } = useQuery<CashForecast>({ queryKey: [P, sales, costs], queryFn: async () => (await apiRequest("GET", `${P}?sales=${sales ? 1 : 0}&costs=${costs ? 1 : 0}`)).json(), placeholderData: (old) => old });
-  return <div className="space-y-4 p-4 sm:p-6"><PageHeader title="Cash forecast" description="Cash expected week by week, from bookings, rent, bills and payroll already in the app" />
-    {!f ? <Card className={`p-6 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>{error ? errText(error) : "Loading…"}</Card> : <Tabs value={tab} onValueChange={setTab} className="space-y-4"><TabsList><TabsTrigger value="weeks">Forecast</TabsTrigger><TabsTrigger value="items">Expected money</TabsTrigger><TabsTrigger value="setup">Setup</TabsTrigger></TabsList>
+  return <div className="space-y-4 p-4 sm:p-6"><PageHeader title="Cash forecast" description="Week by week from what is already in the app, or month by month from the approved budget" />
+    {!f ? <Card className={`p-6 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>{error ? errText(error) : "Loading…"}</Card> : <Tabs value={tab} onValueChange={setTab} className="space-y-4"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="weeks">Forecast</TabsTrigger><TabsTrigger value="budget" data-testid="tab-from-budget">From the budget</TabsTrigger><TabsTrigger value="items">Expected money</TabsTrigger><TabsTrigger value="setup">Setup</TabsTrigger></TabsList>
       <TabsContent value="weeks" className="space-y-4"><div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2 text-sm"><Switch checked={sales} onCheckedChange={setSales} data-testid="switch-sales" />Add budgeted sales</label>
         <label className="flex items-center gap-2 text-sm"><Switch checked={costs} onCheckedChange={setCosts} disabled={!f.budget} data-testid="switch-costs" />Add budgeted costs</label>
         {!f.budget && <span className="text-xs text-muted-foreground">Budgeted costs need an approved budget.</span>}</div><Forecast f={f} /></TabsContent>
+      <TabsContent value="budget"><BudgetCashTab /></TabsContent>
       <TabsContent value="items"><Items f={f} /></TabsContent><TabsContent value="setup"><Setup f={f} /></TabsContent></Tabs>}
   </div>;
 }

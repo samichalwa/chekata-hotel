@@ -33,3 +33,23 @@ export function datesOf(i: { firstOn: string; repeat: Repeat; until: string | nu
   }
   return out;
 }
+
+// ---------- from the budget, month by month ----------
+export type BudgetCashLine = { direction: "in" | "out"; kind: "actual" | "budget" | "item"; label: string; amount: number };
+/** `done`: finished, so it shows the money that really came in and went out. `now`: this month, what has happened plus the rest of its budget. */
+export type BudgetCashMonth = { month: string; state: "done" | "now" | "ahead"; open: number; in: number; out: number; close: number; lines: BudgetCashLine[] };
+export type BudgetCash = { today: string; budget: string | null; cashNow: number; accounts: { name: string; balance: number }[]; minimum: number; items: number; months: BudgetCashMonth[] };
+export type BudgetCashYear = Omit<BudgetCashMonth, "month" | "state"> & { year: string; months: BudgetCashMonth[] };
+
+/** Lines with the same name added together, keeping the order they first appear in. */
+export function joinLines(lines: BudgetCashLine[]): BudgetCashLine[] {
+  const by = new Map<string, BudgetCashLine>();
+  for (const l of lines) { const k = `${l.direction}:${l.kind}:${l.label}`, same = by.get(k); if (same) same.amount = Math.round((same.amount + l.amount) * 100) / 100; else by.set(k, { ...l }); }
+  return Array.from(by.values());
+}
+export function yearsOf(months: BudgetCashMonth[]): BudgetCashYear[] {
+  return Array.from(new Set(months.map((m) => m.month.slice(0, 4)))).map((year) => {
+    const own = months.filter((m) => m.month.startsWith(year)), sum = (k: "in" | "out") => Math.round(own.reduce((t, m) => t + m[k], 0) * 100) / 100;
+    return { year, months: own, open: own[0].open, in: sum("in"), out: sum("out"), close: own[own.length - 1].close, lines: joinLines(own.flatMap((m) => m.lines)) };
+  });
+}

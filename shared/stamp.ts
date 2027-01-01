@@ -10,6 +10,7 @@ export const STAMP_DOCS = [
   { key: "daily_report", label: "Daily close reports", when: "Every copy" },
   { key: "shift_report", label: "Shift reports", when: "Once the cashier has closed the shift" },
   { key: "bank_matching", label: "Bank matching reports", when: "Once the month is completed" },
+  { key: "cash_forecast", label: "Cash forecasts", when: "Every copy" },
   { key: "water_statement", label: "Water statements", when: "Every copy" },
   { key: "company_statement", label: "Company statements", when: "Every copy" },
   { key: "maintenance_report", label: "Maintenance reports", when: "Every copy" },
