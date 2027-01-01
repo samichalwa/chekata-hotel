@@ -1,3 +1,4 @@
+import { monthName, whole } from "@/components/month-table";
 import { Req } from "@/components/required";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -185,7 +186,7 @@ function IncomeTargets() {
   const streamLabel = (code: string) => activeStreams.find((s) => s.code === code)?.label ?? streams.find((s) => s.code === code)?.label ?? code;
 
   return (
-  <div className="space-y-6">
+  <div className="flex flex-col gap-6">
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-4">
           <span className="mr-auto text-sm text-muted-foreground sm:mr-0">Period</span>
@@ -199,7 +200,7 @@ function IncomeTargets() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 max-sm:order-last">
         <StatCard label="Total budgeted" value={formatKES(totalBudgeted)} icon={PiggyBank} accent="muted" testId="stat-budget-total-budgeted" />
         <StatCard label="Total actual (posted income)" value={formatKES(totalActual)} icon={PiggyBank} accent="success" testId="stat-budget-total-actual" />
         <StatCard
@@ -213,7 +214,7 @@ function IncomeTargets() {
 
       <Card>
         <div className="flex min-h-[4rem] flex-wrap items-center gap-2 p-4 border-b border-card-border">
-          <h2 className="mr-auto text-lg font-semibold">Budget vs actual by income stream</h2>
+          <h2 className="mr-auto text-lg font-semibold">Budget vs actual by income stream <span className="text-xs font-normal text-muted-foreground">KES</span></h2>
           {unsaved > 0 && (
             <>
               <span className="text-xs text-muted-foreground" data-testid="text-unsaved-income">{unsaved} not saved</span>
@@ -223,15 +224,15 @@ function IncomeTargets() {
           )}
         </div>
         <div className="overflow-x-auto">
-          <Table>
+          <Table stack={false} className="text-xs sm:text-sm [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
             <TableHeader>
               <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Income Stream</TableHead>
+                <TableHead className="hidden sm:table-cell">Month</TableHead>
+                <TableHead>Income stream</TableHead>
                 <TableHead className="text-right">Budgeted</TableHead>
                 <TableHead className="text-right">Actual</TableHead>
                 <TableHead className="text-right">Variance</TableHead>
-                <TableHead className="text-right">Variance %</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">Variance %</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -243,21 +244,21 @@ function IncomeTargets() {
               )}
               {variance.map((r) => (
                 <TableRow key={`${r.month}-${r.incomeStreamCode}`} data-testid={`row-budget-variance-${r.month}-${r.incomeStreamCode}`}>
-                  <TableCell>{r.month}</TableCell>
-                  <TableCell>{r.incomeStreamLabel}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap sm:table-cell">{monthName(r.month)}</TableCell>
+                  <TableCell>{r.incomeStreamLabel}{fromMonth !== toMonth && <span className="block text-muted-foreground sm:hidden">{monthName(r.month)}</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {canEnter && !r.approved && activeStreams.some((s) => s.code === r.incomeStreamCode) ? (
                       <Input
-                        type="number" min="0" step="0.01" inputMode="decimal" className="ml-auto h-8 w-32 text-right tabular-nums"
+                        type="number" min="0" step="0.01" inputMode="decimal" className="ml-auto h-8 w-20 px-2 text-right text-xs sm:w-32 sm:px-3 sm:text-sm tabular-nums"
                         aria-label={`Budget for ${r.incomeStreamLabel}, ${r.month}`} placeholder="0" disabled={saveTyped.isPending}
                         value={typed[rowKey(r)] ?? (r.budgetedAmount || "")} onChange={(e) => type(r, e.target.value)}
                         onWheel={(e) => e.currentTarget.blur()} data-testid={`input-income-budget-${r.month}-${r.incomeStreamCode}`}
                       />
-                    ) : formatKES(r.budgetedAmount)}
+                    ) : whole(r.budgetedAmount)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKES(r.actualAmount)}</TableCell>
-                  <TableCell className={`text-right tabular-nums ${r.variance < 0 ? "text-destructive" : "text-success"}`}>{formatKES(r.variance)}</TableCell>
-                  <TableCell className={`text-right tabular-nums ${r.variance < 0 ? "text-destructive" : "text-success"}`}>
+                  <TableCell className="text-right tabular-nums">{whole(r.actualAmount)}</TableCell>
+                  <TableCell className={`text-right tabular-nums ${r.variance < 0 ? "text-destructive" : "text-success"}`}>{whole(r.variance)}</TableCell>
+                  <TableCell className={`hidden text-right tabular-nums sm:table-cell ${r.variance < 0 ? "text-destructive" : "text-success"}`}>
                     {r.budgetedAmount > 0 ? `${((r.variance / r.budgetedAmount) * 100).toFixed(1)}%` : "—"}
                   </TableCell>
                 </TableRow>
@@ -269,16 +270,16 @@ function IncomeTargets() {
 
       <Card>
         <div className="p-4 border-b border-card-border">
-          <h2 className="text-lg font-semibold">Budget lines entered</h2>
+          <h2 className="text-lg font-semibold">Budget lines entered <span className="text-xs font-normal text-muted-foreground">KES</span></h2>
         </div>
         <div className="overflow-x-auto">
-          <Table>
+          <Table stack={false} className="text-xs sm:text-sm [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
             <TableHeader>
               <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Income Stream</TableHead>
+                <TableHead className="hidden sm:table-cell">Month</TableHead>
+                <TableHead>Income stream</TableHead>
                 <TableHead className="text-right">Budgeted</TableHead>
-                <TableHead>Notes</TableHead>
+                <TableHead className="hidden sm:table-cell">Notes</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -288,10 +289,10 @@ function IncomeTargets() {
               )}
               {budgetLines.map((line) => (
                 <TableRow key={line.id} data-testid={`row-budget-line-${line.id}`}>
-                  <TableCell>{line.month}</TableCell>
-                  <TableCell>{streamLabel(line.incomeStreamCode)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatKES(line.budgetedAmount)}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground max-w-xs truncate">{line.notes || "—"}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap sm:table-cell">{monthName(line.month)}</TableCell>
+                  <TableCell>{streamLabel(line.incomeStreamCode)}<span className="block text-muted-foreground sm:hidden">{monthName(line.month)}</span></TableCell>
+                  <TableCell className="text-right tabular-nums">{whole(line.budgetedAmount)}</TableCell>
+                  <TableCell className="hidden max-w-xs truncate text-xs text-muted-foreground sm:table-cell">{line.notes || "—"}</TableCell>
                   <TableCell className="text-right">
                     <AlertDialog>
                       <AlertDialogTrigger asChild><Button size="icon" variant="ghost" data-testid={`button-delete-budget-line-${line.id}`}><Trash2 className="h-4 w-4" /></Button></AlertDialogTrigger>

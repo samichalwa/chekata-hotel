@@ -7,17 +7,14 @@ import { idOf, isDate } from "./payables";
 import { ShopError, n, r2, str, who, wrap } from "./shop";
 import { sql } from "./storage";
 import { addDaysIso } from "@shared/bills";
-import { addMonths, monthsBetween, monthsFrom } from "@shared/budget-model";
+import { addMonths, monthsFrom } from "@shared/budget-model";
 import { PAYROLL_FROM, REPEATS, datesOf, dayOf, type CashForecast, type CashItem, type CashLine, type CashSetup, type Repeat } from "@shared/cash-forecast";
 
 const P = "/api/cash-forecast";
-/** The income stream each kind of expected money belongs to, so budgeted sales never count it a second time. */
-const STREAM: Record<string, string> = { "Room bookings": "accommodation", "Hall bookings": "conference", "Group meals and extras": "restaurant", "Movie seats": "movie_seats", "Rent and electricity": "shop_rentals", "Water bills": "water_bills" };
-
 export async function readSetup(): Promise<CashSetup> {
   const [s] = await sql`SELECT * FROM cash_forecast_setup WHERE id = 1` as any[];
-  return s ? { minimum: n(s.minimum), weeks: s.weeks, payDay: s.pay_day, statutoryDay: s.statutory_day, payrollFrom: s.payroll_from, countOverdue: !!s.count_overdue, leaveOut: JSON.parse(s.leave_out) }
-    : { minimum: 0, weeks: 12, payDay: 28, statutoryDay: 9, payrollFrom: "last", countOverdue: false, leaveOut: [] };
+  return s ? { minimum: n(s.minimum), months: s.months, payDay: s.pay_day, statutoryDay: s.statutory_day, payrollFrom: s.payroll_from, countOverdue: !!s.count_overdue, leaveOut: JSON.parse(s.leave_out) }
+    : { minimum: 0, months: 6, payDay: 28, statutoryDay: 9, payrollFrom: "last", countOverdue: false, leaveOut: [] };
 }
 export async function readItems(today: string): Promise<CashItem[]> {
   const rows = await sql`SELECT * FROM cash_forecast_items ORDER BY id` as any[], far = addDaysIso(today, 800);
@@ -27,8 +24,8 @@ export async function readItems(today: string): Promise<CashItem[]> {
 
 export const cashAccounts = async () => await sql`SELECT ba.id, ba.name, ba.gl_account_id AS gl, ba.opening_balance + COALESCE((SELECT SUM(l.debit - l.credit) FROM journal_entry_lines l JOIN journal_entries j ON j.id = l.journal_entry_id WHERE j.status = 'posted' AND l.account_id = ba.gl_account_id), 0) AS balance FROM bank_accounts ba WHERE ba.active = 1 ORDER BY ba.name` as any[];
 
-async function forecast(sales: boolean, costs: boolean): Promise<CashForecast> {
-  const today = hotelToday(), setup = await readSetup(), last = addDaysIso(today, setup.weeks * 7 - 1), months = monthsFrom(today.slice(0, 7), monthsBetween(today.slice(0, 7), last.slice(0, 7)) + 1);
+async function forecast(): Promise<CashForecast> {
+  const today = hotelToday(), setup = await readSetup(), months = monthsFrom(today.slice(0, 7), setup.months), last = dayOf(months[months.length - 1], 31);
   const [accounts, items, rooms, halls, extras, seats, rent, leases, water, bills, vouchers, advances, runs, budget] = await Promise.all([
     cashAccounts(),
     readItems(today),
@@ -45,18 +42,17 @@ async function forecast(sales: boolean, costs: boolean): Promise<CashForecast> {
     sql`SELECT r.run_number, r.period_month AS month, r.status, r.paid_on, SUM(l.net_pay)::float8 AS net, SUM(l.advance_recovered)::float8 AS recovered,
       SUM(l.paye_amount + l.nssf_employee_amount + l.nssf_employer_amount + l.shif_amount + l.housing_levy_employee_amount + l.housing_levy_employer_amount)::float8 AS statutory
       FROM payroll_runs r JOIN payroll_lines l ON l.payroll_run_id = r.id WHERE r.status NOT IN ('cancelled', 'rejected') GROUP BY r.id ORDER BY r.period_month, r.id`,
-    sql`SELECT v.name, l.month, l.line_code AS code, l.line_group AS grp, l.amount::float8 AS amount FROM budget_versions v JOIN budget_version_lines l ON l.version_id = v.id WHERE v.status = 'approved'`,
+    sql`SELECT l.month, l.line_code AS code, l.amount::float8 AS amount FROM budget_versions v JOIN budget_version_lines l ON l.version_id = v.id WHERE v.status = 'approved'`,
   ]) as [any[], CashItem[], ...any[][]];
 
   const lines: CashLine[] = [], overdue = { amount: 0, count: 0 };
-  const weekOf = (d: string) => Math.floor((Date.parse(d) - Date.parse(today)) / 604_800_000);
-  const add = (direction: "in" | "out", kind: string, label: string, amount: number, date: string) => { if (amount >= 0.5 && date >= today && date <= last) lines.push({ week: weekOf(date), direction, kind, label, amount: r2(amount), date }); };
+  const add = (direction: "in" | "out", kind: string, label: string, amount: number, date: string) => { if (amount >= 0.5 && date >= today && date <= last) lines.push({ month: date.slice(0, 7), direction, kind, label, amount: r2(amount), date }); };
   /** Money a customer should have paid already is only counted when the setup says so. */
   const owed = (kind: string, label: string, amount: number, due: string) => {
     if (!(amount >= 0.5)) return;
     if (due >= today) return add("in", kind, label, amount, due);
     overdue.amount = r2(overdue.amount + amount); overdue.count++;
-    if (setup.countOverdue) lines.push({ week: 0, direction: "in", kind: "Overdue from customers", label, amount: r2(amount), date: due });
+    if (setup.countOverdue) lines.push({ month: months[0], direction: "in", kind: "Overdue from customers", label, amount: r2(amount), date: due });
   };
   const joined = (...p: (string | null | undefined)[]) => p.filter(Boolean).join(", ");
   // Guests pay on arrival. Whoever is already in the hotel pays by check-out.
@@ -88,7 +84,7 @@ async function forecast(sales: boolean, costs: boolean): Promise<CashForecast> {
   for (const m of months) {
     if (byMonth.has(m)) continue;
     const pay = soon(dayOf(m, setup.payDay));
-    if (setup.payrollFrom === "budget") add("out", "Payroll", `Payroll for ${m}, from the budget`, sum(budget.filter((b) => b.month === m && b.code === "payroll"), "amount"), pay);
+    if (setup.payrollFrom === "budget") add("out", "Payroll", "Salaries from the budget", sum(budget.filter((b) => b.month === m && b.code === "payroll"), "amount"), pay);
     if (setup.payrollFrom === "last" && model && m > model[0].month) {
       add("out", "Payroll", `Salaries for ${m}, as in ${model[0].month}`, sum(model, "net") + sum(model, "recovered"), pay);
       add("out", "Payroll", `${PAYE} for ${m}, as in ${model[0].month}`, sum(model, "statutory"), dayOf(addMonths(m, 1), setup.statutoryDay));
@@ -96,32 +92,13 @@ async function forecast(sales: boolean, costs: boolean): Promise<CashForecast> {
   }
   for (const i of items) for (const d of datesOf(i, today, last)) add(i.direction, i.direction === "in" ? "Other expected money in" : "Regular and expected costs", i.name, i.amount, d);
 
-  // The budget fills in only what the lines above don't already cover in that month, spread evenly over the days left.
-  const spread = (direction: "in" | "out", kind: string, label: string, month: string, amount: number, already: number) => {
-    const total = Number(dayOf(month, 31).slice(8)), from = soon(`${month}-01`), end = dayOf(month, 31) < last ? dayOf(month, 31) : last, days: string[] = [];
-    for (let d = from; d <= end; d = addDaysIso(d, 1)) days.push(d);
-    const left = (amount * days.length) / total - already; if (left < 1) return;
-    const per = new Map<number, number>(); for (const d of days) per.set(weekOf(d), (per.get(weekOf(d)) ?? 0) + 1);
-    per.forEach((k, week) => { const amount = r2((left * k) / days.length), same = lines.find((l) => l.week === week && l.kind === kind && l.label === label); if (same) same.amount = r2(same.amount + amount); else lines.push({ week, direction, kind, label, amount, date: null }); });
-  };
-  const known = lines.slice(), inMonth = (m: string, f: (l: CashLine) => boolean) => known.filter((l) => l.date && l.date >= today && l.date.startsWith(m) && f(l)).reduce((t, l) => t + l.amount, 0);
-  if (sales) {
-    const targets = await sql`SELECT b.month, b.income_stream_code AS code, COALESCE(i.label, b.income_stream_code) AS label, SUM(b.budgeted_amount)::float8 AS amount FROM budget_lines b
-      LEFT JOIN (SELECT i.code, i.label FROM definition_list_items i JOIN definition_lists d ON d.id = i.list_id AND d.list_key = 'income_stream') i ON i.code = b.income_stream_code WHERE b.month IN ${sql(months)} GROUP BY 1, 2, 3` as any[];
-    for (const t of targets) spread("in", "Budgeted sales", t.label, t.month, t.amount, inMonth(t.month, (l) => STREAM[l.kind] === t.code));
-  }
-  if (costs) for (const m of months) {
-    const all = budget.filter((b) => b.month === m && b.grp !== "income" && !["payroll", "depreciation"].includes(b.code));
-    spread("out", "Budgeted costs", "Running costs, loan and stock in the budget", m, sum(all, "amount"), inMonth(m, (l) => l.direction === "out" && l.kind !== "Payroll"));
-  }
-
   const counted = accounts.map((a) => ({ id: a.id, name: a.name, balance: r2(n(a.balance)), counted: !setup.leaveOut.includes(a.id) })), opening = r2(counted.reduce((t, a) => t + (a.counted ? a.balance : 0), 0));
   let cash = opening;
-  const weeks = Array.from({ length: setup.weeks }, (_, w) => {
-    const of = (d: string) => r2(lines.filter((l) => l.week === w && l.direction === d).reduce((t, l) => t + l.amount, 0)), open = cash, i = of("in"), o = of("out"); cash = r2(open + i - o);
-    return { from: addDaysIso(today, w * 7), to: addDaysIso(today, w * 7 + 6), open, in: i, out: o, close: cash };
+  const rows = months.map((month) => {
+    const of = (d: string) => r2(lines.filter((l) => l.month === month && l.direction === d).reduce((t, l) => t + l.amount, 0)), open = cash, i = of("in"), o = of("out"); cash = r2(open + i - o);
+    return { month, open, in: i, out: o, close: cash };
   });
-  return { today, opening, accounts: counted, weeks, lines, overdue, items, setup, budget: budget[0]?.name ?? null };
+  return { today, opening, accounts: counted, months: rows, lines, overdue, items, setup };
 }
 
 function readItem(b: any) {
@@ -137,7 +114,7 @@ function readItem(b: any) {
 
 export function registerCashForecastRoutes(app: Express) {
   const A = requireModule("finance"), found = (r: any) => { if (!r.count) throw new ShopError("That item was not found.", 404); };
-  app.get(P, A, wrap(async (req, res) => res.json(await forecast(req.query.sales === "1", req.query.costs === "1"))));
+  app.get(P, A, wrap(async (_req, res) => res.json(await forecast())));
   app.post(`${P}/items`, A, wrap(async (req, res) => { const [r] = await sql`INSERT INTO cash_forecast_items ${sql({ ...readItem(req.body), created_by: who(req), created_at: Date.now() } as any)} RETURNING id` as any[]; res.status(201).json({ id: r.id }); }));
   app.put(`${P}/items/:id`, A, wrap(async (req, res) => { found(await sql`UPDATE cash_forecast_items SET ${sql(readItem(req.body) as any)} WHERE id = ${idOf(req)}`); res.json({ ok: true }); }));
   app.delete(`${P}/items/:id`, A, wrap(async (req, res) => { found(await sql`DELETE FROM cash_forecast_items WHERE id = ${idOf(req)}`); res.status(204).end(); }));
@@ -150,7 +127,7 @@ export function registerCashForecastRoutes(app: Express) {
     const b = req.body ?? {}, whole = (v: unknown, min: number, max: number, what: string) => { const x = Number(v); if (!Number.isInteger(x) || x < min || x > max) throw new ShopError(`${what} must be between ${min} and ${max}.`); return x; };
     const minimum = r2(Number(b.minimum)); if (!(minimum >= 0) || minimum > 1e10) throw new ShopError("Enter the minimum cash. Use 0 for none.");
     if (!Object.hasOwn(PAYROLL_FROM, b.payrollFrom)) throw new ShopError("Choose how payroll is estimated.");
-    const v = { minimum, weeks: whole(b.weeks, 4, 26, "Weeks"), pay_day: whole(b.payDay, 1, 31, "The pay day"), statutory_day: whole(b.statutoryDay, 1, 31, "The payroll tax day"), payroll_from: b.payrollFrom, count_overdue: b.countOverdue ? 1 : 0,
+    const v = { minimum, months: whole(b.months, 2, 12, "Months"), pay_day: whole(b.payDay, 1, 31, "The pay day"), statutory_day: whole(b.statutoryDay, 1, 31, "The payroll tax day"), payroll_from: b.payrollFrom, count_overdue: b.countOverdue ? 1 : 0,
       leave_out: JSON.stringify((Array.isArray(b.leaveOut) ? b.leaveOut : []).map(Number).filter(Number.isInteger)), updated_by: who(req), updated_at: Date.now() };
     await sql`INSERT INTO cash_forecast_setup ${sql({ id: 1, ...v } as any)} ON CONFLICT (id) DO UPDATE SET ${sql(v as any)}`;
     res.json(await readSetup());

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { periodSum, yearName, yearStart, type Adjustments, type Budget, type BudgetLineRow, type Group } from "@shared/budget-model";
 import { monthName, NumberField, plainAmount } from "@/components/budget-fields";
 import { ViewPicker } from "@/components/budget-monthly";
@@ -19,13 +19,16 @@ const PARTS: { group: Group; title: string; totals: [Total, string][] }[] = [
 ];
 
 export function BudgetTable({ budget, at, editable, adjustments, onChange }: { budget: Budget; at: number; editable: boolean; adjustments: Adjustments; onChange: (a: Adjustments) => void }) {
-  const [view, setView] = useState("period"), [cell, setCell] = useState<null | { line: BudgetLineRow; i: number }>(null);
+  const [view, setView] = useState("months"), [cell, setCell] = useState<null | { line: BudgetLineRow; i: number }>(null);
   const start = yearStart(at), months = budget.months.slice(start, start + 12), all = view === "all";
   const heads = view === "period" ? [monthName(budget.months[at]), "YTD", "Full year"] : all ? [...[0, 12, 24].map((y) => yearName(budget.months, y, monthName)), "36 months"] : [...months.map(monthName), "Full year"];
   const values = (v: number[]) => { const p = periodSum(v, at); return view === "period" ? [p.month, p.ytd, p.year] : all ? [...[0, 12, 24].map((y) => periodSum(v, y).year), v.reduce((s, x) => s + x, 0)] : [...v.slice(start, start + 12), p.year]; };
   /** The month a column stands for, or -1 for a column of totals. */
   const monthAt = (k: number) => (view === "period" ? (k ? -1 : at) : !all && k < 12 ? start + k : -1);
-  const first = "sticky left-0 z-10 bg-card px-3 py-2 text-left", number = "px-3 py-2 text-right tabular-nums whitespace-nowrap";
+  const first = "sticky left-0 z-10 bg-card py-2 pl-3 pr-2 text-left sm:px-3", number = "px-2 py-2 sm:px-3 text-right tabular-nums whitespace-nowrap";
+  // The chosen month is brought into sight, next to the line names.
+  const box = useRef<HTMLDivElement>(null), now = useRef<HTMLTableCellElement>(null);
+  useEffect(() => { const b = box.current, c = now.current; if (b) b.scrollLeft = view === "months" && c ? c.offsetLeft - (c.parentElement!.firstElementChild as HTMLElement).offsetWidth : 0; }, [view, at]);
   const hasHand = budget.lines.some((l) => l.byHand.some(Boolean));
   return (
     <Card className="overflow-hidden">
@@ -33,9 +36,9 @@ export function BudgetTable({ budget, at, editable, adjustments, onChange }: { b
         <ViewPicker all value={view} onChange={setView} testId="select-budget-view" />
         <span className="text-xs text-muted-foreground">KES.{editable && !all ? " Select an amount to set it by hand." : ""}{hasHand ? " Highlighted amounts were set by hand." : ""}</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-sm" data-testid="table-budget">
-          <thead><tr className="text-xs text-muted-foreground"><th className={cn(first, "min-w-36 max-w-36 border-b border-border font-medium sm:min-w-56 sm:max-w-none")}>Line</th>{heads.map((h, i) => <th key={i} className={cn(number, "border-b border-border font-medium", view === "months" && monthAt(i) === at && "text-foreground")}>{h}</th>)}</tr></thead>
+      <div ref={box} className="relative overflow-x-auto">
+        <table className="w-full border-separate border-spacing-0 text-xs sm:text-sm" data-testid="table-budget">
+          <thead><tr className="text-xs text-muted-foreground"><th className={cn(first, "min-w-28 max-w-28 border-b border-border font-medium sm:min-w-56 sm:max-w-none")}>Line</th>{heads.map((h, i) => <th key={i} ref={view === "months" && monthAt(i) === at ? now : undefined} className={cn(number, "border-b border-border font-medium", view === "months" && monthAt(i) === at && "text-foreground")}>{h}</th>)}</tr></thead>
           <tbody>
             {PARTS.map((p) => (
               <Fragment key={p.group}>

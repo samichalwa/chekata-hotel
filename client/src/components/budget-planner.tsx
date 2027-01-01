@@ -149,18 +149,18 @@ export function BudgetPlanner({ targets }: { targets: React.ReactNode }) {
         <TabsContent value="budget" className="mt-4 space-y-4">
           {isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
           {none ? empty : budget && edit && plan && (
-            <><PeriodCards budget={budget} at={at} />
-              <BudgetTable key={plan.id} budget={budget} at={at} editable={!!open} onChange={(adjustments) => change({ adjustments })} adjustments={edit.adjustments} /></>
+            <div className="flex flex-col gap-4"><PeriodCards budget={budget} at={at} />
+              <BudgetTable key={plan.id} budget={budget} at={at} editable={!!open} onChange={(adjustments) => change({ adjustments })} adjustments={edit.adjustments} /></div>
           )}
         </TabsContent>
         <TabsContent value="assumptions" className="mt-4 space-y-4">
           {none ? empty : budget && edit && plan && (
-            <><PeriodCards budget={budget} at={at} />
+            <div className="flex flex-col gap-4"><PeriodCards budget={budget} at={at} />
               {!draft && <p className="text-sm text-muted-foreground">This budget is locked.{canEdit ? " Choose Revise to change it in a new draft." : ""}</p>}
               {draft && !canEdit && <p className="text-sm text-muted-foreground">View only. Changes need FINAN and FIN034.</p>}
               <MonthlyAssumptions key={plan.id} value={edit.assumptions} budget={budget} at={at} editable={!!open} onChange={(assumptions) => change({ assumptions })} />
               <div><h2 className="text-lg font-semibold">Starting figures</h2><p className="text-sm text-muted-foreground">These fill every month. A month set in the table keeps its own value.</p></div>
-              <AssumptionCards value={edit.assumptions} budget={budget} at={at} editable={!!open} onChange={(assumptions) => change({ assumptions })} /></>
+              <AssumptionCards value={edit.assumptions} budget={budget} at={at} editable={!!open} onChange={(assumptions) => change({ assumptions })} /></div>
           )}
         </TabsContent>
         <TabsContent value="actual" className="mt-4 space-y-4"><Actuals canEdit={canEdit} /></TabsContent>
@@ -228,7 +228,7 @@ function PeriodCards({ budget, at }: { budget: Budget; at: number }) {
     return <StatCard label={label} value={kes(p.month)} hint={<><span className="block">YTD {kes(p.ytd)}</span><span className="block">Full year {kes(p.year)}</span></>} icon={k === "cash" ? Wallet : low ? TrendingDown : TrendingUp} accent={low ? "warning" : "success"} testId={`stat-plan-${k}`} />;
   };
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 max-sm:order-last">
       <p className="text-xs text-muted-foreground" data-testid="text-period">{monthName(budget.months[at])}, with YTD from {monthName(budget.months[at - (at % 12)])}</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{card("income", "Income")}{card("ebitda", "Operating profit")}{card("profit", "Net profit before tax")}{card("cash", "Cash after loan payments")}</div>
     </div>
@@ -290,10 +290,10 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
       {isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
       {error && <Card className="p-6 text-sm text-destructive">{errText(error)}</Card>}
       {data && (
-        <>
+        <div className="flex flex-col gap-4">
           {!data.version && <Card className="p-4 text-sm text-muted-foreground" data-testid="text-no-approved">No budget is approved yet, so only posted figures show.</Card>}
           {early && <Card className="p-4 text-sm text-muted-foreground" data-testid="text-budget-later">The approved budget covers 36 months from {monthName(data.version!.startMonth)}, so there is no budget for these months. <Button variant="outline" size="sm" className="ml-1" onClick={() => { setFrom(data.version!.startMonth); setTo(data.version!.startMonth); }} data-testid="button-actual-first">Show {monthName(data.version!.startMonth)}</Button></Card>}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 max-sm:order-last lg:grid-cols-4">
             <StatCard label="Income posted" value={formatKES(sum("income", "actual") + loose("income"))} hint={hint((k, d) => sum("income", k, d) + (k === "actual" ? loose("income", d) : 0))} icon={TrendingUp} accent="success" testId="stat-actual-income" />
             <StatCard label="Costs posted" value={formatKES(sum("cost", "actual") + loose("expense"))} hint={hint((k, d) => sum("cost", k, d) + (k === "actual" ? loose("expense", d) : 0))} icon={TrendingDown} accent="warning" testId="stat-actual-costs" />
             <StatCard label="Result" value={formatKES(result("actual"))} hint={hint(result)} icon={Wallet} accent="muted" testId="stat-actual-result" />
@@ -306,19 +306,19 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
             return (
               <Card key={g} className="overflow-hidden">
                 <h2 className="border-b border-card-border p-4 text-lg font-semibold">{g === "income" ? "Income" : "Costs"}</h2>
-                <Table>
+                <Table stack={false} className="text-xs sm:text-sm [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
                   <TableHeader>
-                    <TableRow><TableHead rowSpan={2}>Line</TableHead><TableHead colSpan={3} className="text-center">{period}</TableHead><TableHead colSpan={3} className="border-l border-border text-center">YTD from {monthName(y0 || month)}</TableHead><TableHead rowSpan={2} className="border-l border-border text-right">Full-year budget</TableHead><TableHead rowSpan={2}><span className="sr-only">Status</span></TableHead></TableRow>
+                    <TableRow><TableHead rowSpan={2} className="sticky left-0 z-10 bg-card">Line</TableHead><TableHead colSpan={3} className="text-center">{period}</TableHead><TableHead colSpan={3} className="border-l border-border text-center">YTD from {monthName(y0 || month)}</TableHead><TableHead rowSpan={2} className="border-l border-border text-right">Full-year budget</TableHead><TableHead rowSpan={2} className="hidden sm:table-cell"><span className="sr-only">Status</span></TableHead></TableRow>
                     <TableRow>{["Budget", "Actual", "Difference", "Budget", "Actual", "Difference"].map((h, i) => <TableHead key={i} className={`text-right ${i === 3 ? "border-l border-border" : ""}`}>{h}</TableHead>)}</TableRow>
                   </TableHeader>
                   <TableBody>
                     {!rows.length && <TableRow><TableCell colSpan={9} className="py-6 text-center text-muted-foreground">Nothing budgeted or posted in this period.</TableCell></TableRow>}
                     {rows.map((r) => (
                       <TableRow key={r.key} data-testid={`row-actual-${r.key.slice(2)}`}>
-                        <TableCell>{r.name}</TableCell>
+                        <TableCell className="sticky left-0 z-10 min-w-28 max-w-28 bg-card sm:max-w-none">{r.name}{data.hasBudget && r.flag && <span className={`block sm:hidden ${r.flag === "over" ? "text-destructive" : "text-muted-foreground"}`}>{r.flag === "over" ? "Over budget" : "Behind target"}</span>}</TableCell>
                         <TableCell className="text-right tabular-nums">{zeroAmount(r.budget)}</TableCell><TableCell className="text-right tabular-nums">{zeroAmount(r.actual)}</TableCell><TableCell className="text-right tabular-nums">{zeroAmount(r.difference)}</TableCell>
                         {([r.ytd?.budget, r.ytd?.actual, r.ytd?.difference, r.year?.budget]).map((v, i) => <TableCell key={i} className={`text-right tabular-nums ${i % 3 ? "" : "border-l border-border"}`}>{zeroAmount(v ?? 0)}</TableCell>)}
-                        <TableCell className="whitespace-nowrap">{data.hasBudget && r.flag && <Badge variant={r.flag === "over" ? "destructive" : "secondary"}>{r.flag === "over" ? "Over budget" : "Behind target"}</Badge>}</TableCell>
+                        <TableCell className="hidden whitespace-nowrap sm:table-cell">{data.hasBudget && r.flag && <Badge variant={r.flag === "over" ? "destructive" : "secondary"}>{r.flag === "over" ? "Over budget" : "Behind target"}</Badge>}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -334,7 +334,7 @@ function Actuals({ canEdit }: { canEdit: boolean }) {
             </Card>
           )}
           {to >= month && data.hasBudget && <p className="text-xs text-muted-foreground">This month's income is compared with the share of the target due by today. Costs are compared with the whole month's budget.</p>}
-        </>
+        </div>
       )}
       {linking && <LinksDialog canEdit={canEdit} onClose={() => setLinking(false)} />}
     </>

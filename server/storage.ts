@@ -1535,6 +1535,7 @@ CREATE TABLE IF NOT EXISTS water_bill_payments (
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS guest_phones (key TEXT PRIMARY KEY, phone TEXT NOT NULL, guest_id INTEGER NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_forecast_items (id SERIAL PRIMARY KEY, direction TEXT NOT NULL, name TEXT NOT NULL, amount NUMERIC(14,2) NOT NULL, first_on TEXT NOT NULL, repeat TEXT NOT NULL, until TEXT, done_to TEXT, notes TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL)`);
   await sql.unsafe(`CREATE TABLE IF NOT EXISTS cash_forecast_setup (id INTEGER PRIMARY KEY, minimum NUMERIC(14,2) NOT NULL, weeks INTEGER NOT NULL, pay_day INTEGER NOT NULL, statutory_day INTEGER NOT NULL, payroll_from TEXT NOT NULL, count_overdue INTEGER NOT NULL, leave_out TEXT NOT NULL, updated_by TEXT, updated_at BIGINT)`);
+  await sql.unsafe(`ALTER TABLE cash_forecast_setup ADD COLUMN IF NOT EXISTS months INTEGER NOT NULL DEFAULT 6, ALTER COLUMN weeks SET DEFAULT 12`);
   // Group bookings and quotations. Rooms and halls of a group are ordinary bookings that carry its id; meals and other extras are kept here.
   for (const t of ["accommodation_bookings", "facility_bookings"]) { await ensureColumn(t, "group_id", "INTEGER"); await ensureColumn(t, "group_name", "TEXT"); }
   await ensureColumn("accommodation_bookings", "guest_extras", "INTEGER NOT NULL DEFAULT 0");

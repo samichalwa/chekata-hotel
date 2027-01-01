@@ -33,7 +33,7 @@ export function MonthlyAssumptions({ value: a, budget, at, editable, onChange }:
   const [section, setSection] = useState<DriverSection>("staff"), [view, setView] = useState("period"), [open, setOpen] = useState<string | null>(null);
   const first = yearStart(at), months = budget.months.slice(first, first + 12), rows = budget.drivers.filter((d) => d.section === section), groups = Array.from(new Set(rows.map((d) => d.group)));
   const heads = view === "period" ? [monthName(budget.months[at]), "YTD", "Full year"] : [...months.map(monthName), "Full year"];
-  const name = "sticky left-0 z-10 bg-card px-3 py-2 text-left", number = "px-3 py-2 text-right tabular-nums whitespace-nowrap";
+  const name = "sticky left-0 z-10 bg-card py-2 pl-3 pr-2 text-left sm:px-3", number = "px-2 py-2 sm:px-3 text-right tabular-nums whitespace-nowrap";
   const now = budget.drivers.find((d) => d.key === open);
   return (
     <Card className="overflow-hidden" data-testid="card-monthly-assumptions">
@@ -46,8 +46,8 @@ export function MonthlyAssumptions({ value: a, budget, at, editable, onChange }:
         <span className="w-full text-xs text-muted-foreground lg:w-auto">{editable ? "Select a line to set its months." : "Select a line to see its months."}{rows.some((d) => d.byHand.some(Boolean)) ? " Highlighted values were set for that month." : ""}</span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-sm" data-testid="table-monthly-assumptions">
-          <thead><tr className="text-xs text-muted-foreground"><th className={cn(name, "min-w-36 border-b border-border font-medium sm:min-w-56")}>Assumption</th>{heads.map((h, i) => <th key={i} className={cn(number, "border-b border-border font-medium", view === "months" && i === at - first && "text-foreground")}>{h}</th>)}</tr></thead>
+        <table className="w-full border-separate border-spacing-0 text-xs sm:text-sm" data-testid="table-monthly-assumptions">
+          <thead><tr className="text-xs text-muted-foreground"><th className={cn(name, "min-w-32 max-w-32 border-b border-border font-medium sm:min-w-56 sm:max-w-none")}>Assumption</th>{heads.map((h, i) => <th key={i} className={cn(number, "border-b border-border font-medium", view === "months" && i === at - first && "text-foreground")}>{h}</th>)}</tr></thead>
           <tbody>
             {!rows.length && <tr><td colSpan={heads.length + 1} className="p-6 text-center text-muted-foreground">Nothing entered yet.</td></tr>}
             {groups.map((g) => (
