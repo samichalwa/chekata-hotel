@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import { BudgetCashTab } from "@/components/budget-cash";
-import { CashBox, MonthTable, monthName, whole, type MonthRow } from "@/components/month-table";
 import { Req } from "@/components/required";
 import { PageHeader } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
@@ -12,14 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { may, useCurrentUser } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { errText } from "@/lib/api-error";
 import { formatDate, formatKES } from "@/lib/format";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { PAYROLL_FROM, REPEATS, type CashForecast, type CashItem, type CashSetup, type PayrollFrom, type Repeat } from "@shared/cash-forecast";
+import { REPEATS, type CashPage, type CashItem, type CashSetup, type Repeat } from "@shared/cash-forecast";
 
 const P = "/api/cash-forecast";
 function useSend(done?: () => void) {
@@ -32,24 +30,6 @@ function useSend(done?: () => void) {
 }
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const now = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
-
-/** What is already booked, billed or expected, by month. The same table as the forecast from the budget. */
-function Known({ f }: { f: CashForecast }) {
-  const min = f.setup.minimum, low = f.months.reduce((a, m) => (m.close < a.close ? m : a)), short = f.months.find((m) => m.close < min), limit = min ? "the minimum cash" : "zero", last = f.months[f.months.length - 1];
-  const sum = (k: "in" | "out") => f.months.reduce((t, m) => t + m[k], 0);
-  const rows = f.months.map((m, i): MonthRow => ({ ...m, key: m.month, label: monthName(m.month), title: monthName(m.month, "long"), hint: i ? "What is booked, billed or expected this month" : "What is still to come this month", note: i ? undefined : "From today",
-    lines: f.lines.filter((l) => l.month === m.month).sort((a, b) => a.date.localeCompare(b.date)).map((l) => ({ direction: l.direction, group: l.kind, label: l.label, small: `${l.kind}, ${day(l.date)}`, amount: l.amount })) }));
-  return <div className="flex flex-col gap-4">
-    <p className="text-sm text-muted-foreground">Money already booked, billed or added under Expected money, with payroll. Sales not booked yet are not counted.</p>
-    <div className="grid grid-cols-2 gap-3 max-sm:order-last sm:grid-cols-3">
-      <CashBox label="Cash now" v={f.opening} hint={f.accounts.filter((a) => a.counted).map((a) => `${a.name} ${whole(a.balance)}`).join(", ") || "No bank account is counted"} id="text-cash-now" />
-      <CashBox label="Lowest month end" v={low.close} hint={short ? `${monthName(low.month)}. Cash first falls below ${limit} in ${monthName(short.month)}` : `${monthName(low.month)}. Cash stays above ${limit}`} bad={!!short} id="text-cash-low" />
-      <CashBox label={`End of ${monthName(last.month)}`} v={last.close} hint={`In ${whole(sum("in"))}, out ${whole(sum("out"))}`} bad={last.close < min} id="text-cash-end" className="col-span-2 sm:col-span-1" />
-    </div>
-    <MonthTable rows={rows} total={{ key: "total", label: "Total", title: `${monthName(f.months[0].month)} to ${monthName(last.month)}`, hint: "All the months shown", open: f.opening, in: sum("in"), out: sum("out"), close: last.close, lines: rows.flatMap((r) => r.lines) }} minimum={min} testId="table-forecast" />
-    {f.overdue.count > 0 && <p className="text-sm text-muted-foreground" data-testid="text-overdue">{formatKES(f.overdue.amount)} from customers is already overdue. {f.setup.countOverdue ? "It is counted in this month." : "It is not counted here."}</p>}
-  </div>;
-}
 
 function ItemDialog({ item, onClose }: { item: CashItem | null; onClose: () => void }) {
   const [v, setV] = useState({ direction: item?.direction ?? "out", name: item?.name ?? "", amount: item ? String(item.amount) : "", firstOn: item?.firstOn ?? now(), repeat: (item?.repeat ?? "monthly") as Repeat, until: item?.until ?? "", notes: item?.notes ?? "" }), send = useSend(onClose);
@@ -69,7 +49,7 @@ function ItemDialog({ item, onClose }: { item: CashItem | null; onClose: () => v
   </DialogContent></Dialog>;
 }
 
-function Items({ f }: { f: CashForecast }) {
+function Items({ f }: { f: CashPage }) {
   const { data: user } = useCurrentUser(), can = may(user, "FIN037"), [edit, setEdit] = useState<CashItem | "new" | null>(null), send = useSend();
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Loan payments, regular bills and other money the app has no bill or booking for.</p>{can && <Button onClick={() => setEdit("new")} data-testid="button-add-item"><Plus className="mr-1 h-4 w-4" />Add expected money</Button>}</div>
@@ -84,25 +64,22 @@ function Items({ f }: { f: CashForecast }) {
   </div>;
 }
 
-function Setup({ f }: { f: CashForecast }) {
-  const { data: user } = useCurrentUser(), can = may(user, "FIN038"), send = useSend(), text = (s: CashSetup) => ({ ...s, minimum: String(s.minimum), months: String(s.months), payDay: String(s.payDay), statutoryDay: String(s.statutoryDay) });
+function Setup({ f }: { f: CashPage }) {
+  const { data: user } = useCurrentUser(), can = may(user, "FIN038"), send = useSend(), text = (s: CashSetup) => ({ ...s, minimum: String(s.minimum) });
   const [v, setV] = useState(() => text(f.setup)), saved = JSON.stringify(f.setup);
   useEffect(() => setV(text(JSON.parse(saved))), [saved]);
-  const num = (k: "minimum" | "months" | "payDay" | "statutoryDay", label: string, min: number, max?: number) => <div className="flex flex-col justify-end space-y-1"><Label htmlFor={`cs-${k}`}>{label}<Req /></Label><Input id={`cs-${k}`} type="number" min={min} max={max} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} data-testid={`input-${k}`} /></div>;
-  return <fieldset disabled={!can} className="min-w-0"><Card className="max-w-3xl space-y-4 p-4">
-    <div className="grid gap-3 sm:grid-cols-2">{num("minimum", "Minimum cash (KES)", 0)}{num("months", "Months to show in Bills and bookings (2 to 12)", 2, 12)}{num("payDay", "Day of the month salaries are paid", 1, 31)}{num("statutoryDay", "Day of the next month payroll taxes are paid", 1, 31)}
-      <div className="space-y-1 sm:col-span-2"><Label htmlFor="cs-pay">Payroll for months with no pay run yet<Req /></Label><Select value={v.payrollFrom} onValueChange={(p) => setV({ ...v, payrollFrom: p as PayrollFrom })} disabled={!can}><SelectTrigger id="cs-pay" data-testid="select-payroll"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PAYROLL_FROM).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select></div></div>
-    <div className="flex items-center justify-between gap-3 rounded-md border p-3"><Label htmlFor="cs-over">Count overdue customer money in this month</Label><Switch id="cs-over" checked={v.countOverdue} onCheckedChange={(c) => setV({ ...v, countOverdue: c })} data-testid="switch-overdue" /></div>
+  return <fieldset disabled={!can} className="min-w-0"><Card className="max-w-md space-y-4 p-4">
+    <div className="space-y-1"><Label htmlFor="cs-minimum">Minimum cash (KES)<Req /></Label><Input id="cs-minimum" type="number" min={0} value={v.minimum} onChange={(e) => setV({ ...v, minimum: e.target.value })} data-testid="input-minimum" /></div>
     <div className="space-y-2"><div className="text-sm font-medium">Accounts counted as cash</div>{f.accounts.map((a) => <label key={a.id} className="flex items-center gap-2 text-sm"><Checkbox checked={!v.leaveOut.includes(a.id)} disabled={!can} onCheckedChange={(c) => setV({ ...v, leaveOut: c ? v.leaveOut.filter((x) => x !== a.id) : [...v.leaveOut, a.id] })} data-testid={`check-account-${a.id}`} />{a.name}</label>)}</div>
-    {can && <div className="flex justify-end"><Button disabled={send.isPending || v.minimum === ""} onClick={() => send.mutate({ method: "PUT", url: "setup", body: { ...v, minimum: Number(v.minimum), months: Number(v.months), payDay: Number(v.payDay), statutoryDay: Number(v.statutoryDay) }, ok: "Setup saved" })} data-testid="button-save-setup">Save</Button></div>}
+    {can && <div className="flex justify-end"><Button disabled={send.isPending || v.minimum === ""} onClick={() => send.mutate({ method: "PUT", url: "setup", body: { ...v, minimum: Number(v.minimum) }, ok: "Setup saved" })} data-testid="button-save-setup">Save</Button></div>}
   </Card></fieldset>;
 }
 
 export default function CashForecastPage() {
-  const { data: f, error } = useQuery<CashForecast>({ queryKey: [P], queryFn: async () => (await apiRequest("GET", P)).json() });
-  return <div className="space-y-4 p-4 sm:p-6"><PageHeader title="Cash forecast" description="Month by month, from the cash the hotel has now" />
-    {!f ? <Card className={`p-6 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>{error ? errText(error) : "Loading…"}</Card> : <Tabs defaultValue="budget" className="space-y-4"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="budget" data-testid="tab-from-budget">From the budget</TabsTrigger><TabsTrigger value="known" data-testid="tab-known">Bills and bookings</TabsTrigger><TabsTrigger value="items">Expected money</TabsTrigger><TabsTrigger value="setup">Setup</TabsTrigger></TabsList>
-      <TabsContent value="budget"><BudgetCashTab /></TabsContent><TabsContent value="known"><Known f={f} /></TabsContent>
+  const { data: f, error } = useQuery<CashPage>({ queryKey: [P], queryFn: async () => (await apiRequest("GET", P)).json() });
+  return <div className="space-y-4 p-4 sm:p-6"><PageHeader title="Cash forecast" description="Month by month, from the cash the hotel has now and the approved budget" />
+    {!f ? <Card className={`p-6 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>{error ? errText(error) : "Loading…"}</Card> : <Tabs defaultValue="budget" className="space-y-4"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="budget" data-testid="tab-from-budget">Forecast</TabsTrigger><TabsTrigger value="items">Expected money</TabsTrigger><TabsTrigger value="setup">Setup</TabsTrigger></TabsList>
+      <TabsContent value="budget"><BudgetCashTab /></TabsContent>
       <TabsContent value="items"><Items f={f} /></TabsContent><TabsContent value="setup"><Setup f={f} /></TabsContent></Tabs>}
   </div>;
 }

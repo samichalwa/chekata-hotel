@@ -4,17 +4,10 @@ import { addMonths } from "./budget-model";
 
 export type Repeat = "once" | "weekly" | "monthly" | "quarterly" | "yearly";
 export const REPEATS: Record<Repeat, string> = { once: "Once", weekly: "Every week", monthly: "Every month", quarterly: "Every 3 months", yearly: "Every year" };
-export type PayrollFrom = "last" | "budget" | "none";
-export const PAYROLL_FROM: Record<PayrollFrom, string> = { last: "Same as the last approved pay run", budget: "Payroll in the approved budget", none: "Leave out until the pay run is made" };
 
 export type CashItem = { id: number; direction: "in" | "out"; name: string; amount: number; firstOn: string; repeat: Repeat; until: string | null; doneTo: string | null; next: string | null; notes: string | null; createdBy: string };
-export type CashSetup = { minimum: number; months: number; payDay: number; statutoryDay: number; payrollFrom: PayrollFrom; countOverdue: boolean; leaveOut: number[] };
-export type CashLine = { month: string; direction: "in" | "out"; kind: string; label: string; amount: number; date: string };
-export type CashMonth = { month: string; open: number; in: number; out: number; close: number };
-export type CashForecast = {
-  today: string; opening: number; accounts: { id: number; name: string; balance: number; counted: boolean }[]; months: CashMonth[]; lines: CashLine[];
-  overdue: { amount: number; count: number }; items: CashItem[]; setup: CashSetup;
-};
+export type CashSetup = { minimum: number; leaveOut: number[] };
+export type CashPage = { today: string; accounts: { id: number; name: string }[]; items: CashItem[]; setup: CashSetup };
 
 /** The day of a month, or its last day in a shorter month. */
 export const dayOf = (month: string, day: number) => `${month}-${String(Math.min(day, new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate())).padStart(2, "0")}`;
@@ -34,7 +27,7 @@ export function datesOf(i: { firstOn: string; repeat: Repeat; until: string | nu
   return out;
 }
 
-// ---------- from the budget, month by month ----------
+// ---------- the forecast, month by month ----------
 export type BudgetCashLine = { direction: "in" | "out"; kind: "actual" | "budget" | "item"; label: string; amount: number };
 /** `done`: finished, so it shows the money that really came in and went out. `now`: this month, what has happened plus the rest of its budget. */
 export type BudgetCashMonth = { month: string; state: "done" | "now" | "ahead"; open: number; in: number; out: number; close: number; lines: BudgetCashLine[] };
