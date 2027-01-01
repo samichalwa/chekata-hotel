@@ -118,12 +118,13 @@ export async function incomeAgainstTargets(from: string, to: string, until = "99
 }
 /**
  * How much of a month's income target should be in by a day: only full days count, so nothing is behind on the 1st.
- * Shop rent is paid once a month, so all of it is expected once the last lease due day has passed, and none before.
+ * Shop rent and water bills are paid once a month, so all of it is expected once the last day to pay has passed, and none before:
+ * the last lease due day for rent, and the last day without a penalty for water, as the bills are due on the 1st.
  */
 export async function incomeDue(day: string, dayOver: boolean) {
-  const [r] = await sql`SELECT MAX(due_day_of_month)::int AS day FROM tenancy_leases WHERE status = 'active'` as any[];
-  const rentDay = Math.min(Number(r?.day) || 5, 28), month = day.slice(0, 7), days = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate(), done = Number(day.slice(8, 10)) - (dayOver ? 0 : 1);
-  return (m: string, stream: string | null) => (m !== month ? (m < month ? 1 : 0) : stream === "shop_rentals" ? (done >= rentDay ? 1 : 0) : done / days);
+  const [r] = await sql`SELECT (SELECT MAX(due_day_of_month)::int FROM tenancy_leases WHERE status = 'active') AS rent, (SELECT water_penalty_grace_days::int FROM settings ORDER BY id LIMIT 1) AS water` as any[];
+  const once: Record<string, number> = { shop_rentals: Math.min(Number(r?.rent) || 5, 28), water_bills: Math.min(Math.max(Number(r?.water ?? 10), 1), 28) }, month = day.slice(0, 7), days = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate(), done = Number(day.slice(8, 10)) - (dayOver ? 0 : 1);
+  return (m: string, stream: string | null) => (m !== month ? (m < month ? 1 : 0) : stream && once[stream] ? (done >= once[stream] ? 1 : 0) : done / days);
 }
 export async function budgetActuals(from: string, to: string): Promise<BudgetActuals> {
   // Each month uses the version approved last, so a revision that starts later leaves the earlier months as they were.
