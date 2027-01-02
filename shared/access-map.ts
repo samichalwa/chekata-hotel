@@ -96,7 +96,7 @@ const WRITES: Record<string, string | Case[]> = {
   "PATCH water-sales/rate": "WAT013", "POST water-sales/bucket-prices": "WAT013", "PATCH water-sales/bucket-prices/:id": "WAT013", "DELETE water-sales/bucket-prices/:id": "WAT013",
   "PUT meter-reader/water": "MTR002", "PUT meter-reader/electricity": "MTR003", "POST meter-reader/scan": "MTR001", "POST meter-reader/payment-claims": "MTR004", "POST meter-reader/payment-claims/check": "MTR001",
   // Internet hotspot
-  "POST wifi/sessions/:id/end": "WIF002", "POST wifi/vouchers": "WIF004", "POST wifi/vouchers/:id/cancel": "WIF004", "POST wifi/tables/:id/new-code": "WIF006",
+  "POST wifi/sessions/:id/end": "WIF002", "POST wifi/packages": "SYS034", "PATCH wifi/packages/:id": "SYS034", "POST wifi/packages/:id/active": "SYS034", "POST wifi/vouchers": "WIF004", "POST wifi/vouchers/:id/cancel": "WIF004", "POST wifi/tables/:id/new-code": "WIF006",
   // Requisitions and purchasing
   "POST internal-requisitions": "REQ002", "PATCH internal-requisitions/:id": "REQ002", "POST internal-requisitions/:id/submit": "REQ002",
   "POST internal-requisitions/:id/review": "REQ003", "POST internal-requisitions/:id/approve": "REQ003", "POST internal-requisitions/:id/reject": "REQ003", "POST internal-requisitions/:id/return-by": "REQ003",
@@ -451,6 +451,7 @@ const READS: Record<string, string> = {
   "water-sales/bucket-prices": "WAT001|WAT012",
   "water-sales/rate": "WAT001|WAT012",
   "wifi/options": "WIF005|WIF003",
+  "wifi/packages": "SYS033",
   "wifi/report": "WIF007",
   "wifi/report/export": "WIF007",
   "wifi/sessions": "WIF001",

@@ -12,6 +12,7 @@ import { decidersOf } from "./approvals";
 import { applyWaste } from "./waste";
 import { tripDecided } from "./vehicles";
 import { applyRoomPrice } from "./room-prices";
+import { applyWifiPackage } from "./wifi-packages";
 import { EXCEPTION_TARGET, applyException, closeSettledExceptions, type ExceptionType } from "./booking-exceptions";
 
 export type ChangeType = "stock_adjustment" | "price_change" | "supplier_payment_details" | "salary_advance" | "vehicle_trip" | ExceptionType;
@@ -120,6 +121,7 @@ const APPLY: Record<ChangeType, (c: any, p: any, by: string) => Promise<void>> =
   },
   price_change: async (c, p) => {
     if (p.kind === "room_price") return applyRoomPrice(c, p);
+    if (p.kind === "wifi_package") return applyWifiPackage(c, p);
     const d = PRICES[p.kind], cols = d.cols.filter(([k]) => k in p.to);
     await sql.begin(async (tx: any) => {
       const [cur] = await tx`SELECT * FROM ${tx(d.table)} WHERE id = ${p.id} FOR UPDATE`;

@@ -13,6 +13,7 @@ import { ReceiptPostingSettingsTab } from "@/components/receipt-posting-settings
 import { LogoCard, SignaturesCard } from "@/components/signature-settings";
 import { SignInSecurityCard } from "@/components/sign-in-security";
 import { StampSettingsCard } from "@/components/stamp-settings";
+import { WifiPackagesCard } from "@/components/wifi-packages";
 import { WifiSettingsCard } from "@/components/wifi-settings";
 import { mayOpen, useCurrentUser } from "@/hooks/use-auth";
 import { EmailServiceForm, SaveButton, SmsConfirmationsForm, SmsForm, TextField, TransactionalEmailForm, useTextFields } from "./messages";
@@ -61,7 +62,7 @@ export const SCREENS: [string, () => JSX.Element][] = [
   ["/settings/hotel", () => <Page title="Hotel and email" text="The hotel's name and contact details, and who is emailed at the office."><ChangeWith code="SYS030"><HotelDetails /><OfficeAlertsCard /></ChangeWith></Page>],
   ["/settings/stamps", () => <Page title="Stamps and signatures" text="The stamp, signatures and logo printed on documents."><ChangeWith code="SYS036"><StampSettingsCard /><SignaturesCard /><LogoCard /></ChangeWith></Page>],
   ["/settings/online-booking", () => <Page title="Online booking" text="What guests can book on the public page, and the M-Pesa details they pay to."><OnlineBookingSettingsTab /></Page>],
-  ["/settings/wifi", () => <Page title="Wi-Fi hotspot settings" text="Voucher price, time limits, device limits and the login page address."><ChangeWith code="SYS034"><WifiSettingsCard /></ChangeWith></Page>],
+  ["/settings/wifi", () => <Page title="Wi-Fi hotspot settings" text="Packages, voucher price, time limits, device limits and the login page address."><ChangeWith code="SYS034"><WifiSettingsCard /><WifiPackagesCard /></ChangeWith></Page>],
   ["/settings/email-service", () => <Page title="Email service" text="The provider that sends every email from the system."><EmailServiceForm /></Page>],
   ["/settings/transactional-email", () => <Page title="Transactional email" text="Invoices and receipts emailed to guests."><TransactionalEmailForm /></Page>],
   ["/settings/sms", () => <Page title="SMS configuration" text="The provider that sends every SMS from the system."><SmsForm /></Page>],

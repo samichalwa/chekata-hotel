@@ -19,6 +19,8 @@ import { issueDocument } from "./documents";
 import { sendSms } from "./sms";
 import { normalizeRef, isRealRef, inFlight, findReferenceUse, duplicateRefMessage } from "./payment-refs";
 import { firstName } from "@shared/names";
+import { registerWifiPackageRoutes, wifiPackages } from "./wifi-packages";
+import { wifiTerms } from "@shared/wifi-packages";
 import { buildWifiWorkbook, periodOf, sendWorkbook, wifiReport } from "./area-reports";
 
 const TZ = 3 * 3600_000;
@@ -124,9 +126,12 @@ async function identify(username: string): Promise<Identity> {
   if (!v) throw new WifiError("That voucher code is not valid.");
   if (v.status !== "active") throw new WifiError("That voucher has been cancelled.");
   if (v.expires_at && n(v.expires_at) <= now) throw new WifiError("That voucher has expired.");
-  const [u] = await sql`SELECT COALESCE(SUM(bytes_in + bytes_out), 0)::float8 AS b FROM wifi_grants WHERE subject_key = ${`V:${v.id}`}` as any[];
-  v.remaining_bytes = Math.floor(n(v.data_mb) * 1048576 - n(u?.b));
-  if (v.remaining_bytes <= 0) throw new WifiError("All the data on that voucher has been used. Buy a new voucher at reception or the bar.");
+  // No data limit on the voucher: only its time counts.
+  if (v.data_mb != null) {
+    const [u] = await sql`SELECT COALESCE(SUM(bytes_in + bytes_out), 0)::float8 AS b FROM wifi_grants WHERE subject_key = ${`V:${v.id}`}` as any[];
+    v.remaining_bytes = Math.floor(n(v.data_mb) * 1048576 - n(u?.b));
+  }
+  if (v.data_mb != null && v.remaining_bytes <= 0) throw new WifiError("All the data on that voucher has been used. Buy a new voucher at reception or the bar.");
   return { kind: "voucher", subjectKey: `V:${v.id}`, label: `${v.customer_name || v.phone} (voucher ${v.code})`, password: phone9(v.phone),
     devices: Math.max(1, n(v.devices) || 1), expiresAt: v.expires_at ? n(v.expires_at) : now + n(v.hours) * 3600_000, fixedExpiry: true, voucher: v };
 }
@@ -155,9 +160,13 @@ function replyFor(id: Identity, expiresAt: number) {
     "reply:Reply-Message": `Welcome. You're online until ${fmtWhen(expiresAt)}.`,
   };
   const v = id.voucher;
-  if (v) {
-    // Data left on the voucher (across all its sessions); the router stops the session when it is used.
-    out["reply:Mikrotik-Total-Limit"] = Math.min(4294967295, Math.max(1, n(v.remaining_bytes)));
+  // Upload and download, for each device signed in.
+  if (v?.speed_mbps != null) { const k = `${Math.round(n(v.speed_mbps) * 1000)}k`; out["reply:Mikrotik-Rate-Limit"] = `${k}/${k}`; }
+  if (v && v.data_mb != null) {
+    // Data left on the voucher (across all its sessions); the router stops the session when it is used. Each 4 GB is sent as one gigaword.
+    const left = Math.max(1, n(v.remaining_bytes));
+    out["reply:Mikrotik-Total-Limit"] = left % 4294967296;
+    if (left >= 4294967296) out["reply:Mikrotik-Total-Limit-Gigawords"] = Math.floor(left / 4294967296);
     out["reply:Reply-Message"] = `Welcome. ${Math.max(0, Math.floor(n(v.remaining_bytes) / 1048576)).toLocaleString("en-KE")} MB left, use by ${fmtWhen(expiresAt)}.`;
   }
   return out;
@@ -232,6 +241,7 @@ export function registerWifiRadiusRoutes(app: Express) {
 /** Staff screens (Wi-Fi Hotspot module). */
 export function registerWifiRoutes(app: Express) {
   const W = requireModule("wifi");
+  registerWifiPackageRoutes(app);
 
   app.get("/api/wifi/sessions", W, async (req, res) => {
     try {
@@ -246,7 +256,7 @@ export function registerWifiRoutes(app: Express) {
       if (vIds.length) {
         const vs = await sql`SELECT v.id, v.data_mb, (SELECT COALESCE(SUM(g.bytes_in + g.bytes_out), 0)::float8 FROM wifi_grants g WHERE g.subject_key = 'V:' || v.id) AS used
           FROM wifi_vouchers v WHERE v.id IN ${sql(vIds)}` as any[];
-        for (const v of vs) left.set(`V:${v.id}`, Math.max(0, n(v.data_mb) - n(v.used) / 1048576));
+        for (const v of vs) if (v.data_mb != null) left.set(`V:${v.id}`, Math.max(0, n(v.data_mb) - n(v.used) / 1048576));
       }
       res.json(rows.map((g) => ({ id: g.id, kind: g.kind, dataLeftMb: left.has(g.subject_key) ? left.get(g.subject_key) : null, label: g.subject_label, mac: g.mac, ip: g.ip_address, startedAt: n(g.started_at), expiresAt: n(g.expires_at),
         online: !!g.online && n(g.last_seen_at) > now - 15 * 60_000, lastSeenAt: n(g.last_seen_at), mbIn: n(g.bytes_in) / 1048576, mbOut: n(g.bytes_out) / 1048576,
@@ -266,7 +276,7 @@ export function registerWifiRoutes(app: Express) {
   app.get("/api/wifi/options", W, async (_req, res) => {
     try {
       const s = await storage.getSettings() as any;
-      res.json({ pricePerMb: n(s.wifiPricePerMb), voucherDays: n(s.wifiVoucherDays) || 30, portalUrl: s.wifiPortalUrl ?? "", networkName: s.wifiNetworkName ?? "" });
+      res.json({ pricePerMb: n(s.wifiPricePerMb), voucherDays: n(s.wifiVoucherDays) || 30, portalUrl: s.wifiPortalUrl ?? "", networkName: s.wifiNetworkName ?? "", packages: (await wifiPackages()).filter((p) => p.active) });
     } catch (e) { fail(res, e); }
   });
 
@@ -294,14 +304,18 @@ export function registerWifiRoutes(app: Express) {
     try {
       const b = req.body ?? {};
       const st = await storage.getSettings() as any;
-      const rate = n(st.wifiPricePerMb);
-      if (!(rate > 0)) throw new WifiError("Set the Wi-Fi price per MB in Settings → Wi-Fi hotspot settings first.");
+      // A package sets the price and the terms; otherwise the amount paid buys data at the price per MB.
+      const pkg = b.packageId == null ? null : (await wifiPackages()).find((p) => p.id === Number(b.packageId) && p.active);
+      if (pkg === undefined) throw new WifiError("That package is no longer sold. Choose another one.", 409);
+      const rate = pkg ? null : n(st.wifiPricePerMb);
+      if (rate !== null && !(rate > 0)) throw new WifiError("Set the Wi-Fi price per MB in Settings → Wi-Fi hotspot settings first.");
       const price = Math.round(n(b.amount) * 100) / 100;
       if (!(price > 0)) throw new WifiError("Enter the amount paid.");
-      const dataMb = Math.floor(price / rate);
-      if (dataMb < 1) throw new WifiError(`KES ${price} buys less than 1 MB at KES ${rate} per MB.`);
-      const hours = (n(st.wifiVoucherDays) || 30) * 24;
-      const devices = Math.max(1, n(st.wifiVoucherDevices) || 1);
+      if (pkg && pkg.price !== price) throw new WifiError(`The price of ${pkg.name} is now KES ${pkg.price.toLocaleString("en-KE")}. Choose the package again.`, 409);
+      const dataMb = pkg ? pkg.dataMb : Math.floor(price / rate!);
+      if (!pkg && dataMb! < 1) throw new WifiError(`KES ${price} buys less than 1 MB at KES ${rate} per MB.`);
+      const hours = pkg ? pkg.hours : (n(st.wifiVoucherDays) || 30) * 24;
+      const devices = pkg ? pkg.devices : Math.max(1, n(st.wifiVoucherDevices) || 1);
       const ph = phone9(b.phone);
       if (!ph) throw new WifiError("Enter the customer's phone number. They sign in with it.");
       const customerName = String(b.customerName ?? "").trim() || null;
@@ -322,13 +336,13 @@ export function registerWifiRoutes(app: Express) {
         const [hit] = await sql`SELECT 1 FROM wifi_vouchers WHERE code = ${c}` as any[];
         if (!hit) code = c;
       }
-      const [v] = await sql`INSERT INTO wifi_vouchers (code, data_mb, price_per_mb, hours, devices, customer_name, phone, amount, payment_method, payment_reference, sold_by, created_at)
-        VALUES (${code}, ${dataMb}, ${rate}, ${hours}, ${devices}, ${customerName}, ${"0" + ph}, ${price}, ${method}, ${isRealRef(ref) ? ref : null}, ${who(req)}, ${Date.now()}) RETURNING *` as any[];
+      const [v] = await sql`INSERT INTO wifi_vouchers (code, data_mb, price_per_mb, hours, devices, customer_name, phone, amount, payment_method, payment_reference, package_id, package_name, speed_mbps, sold_by, created_at)
+        VALUES (${code}, ${dataMb}, ${rate}, ${hours}, ${devices}, ${customerName}, ${"0" + ph}, ${price}, ${method}, ${isRealRef(ref) ? ref : null}, ${pkg?.id ?? null}, ${pkg?.name ?? null}, ${pkg?.speedMbps ?? null}, ${who(req)}, ${Date.now()}) RETURNING *` as any[];
 
       try {
         const doc = await issueDocument(storage, {
           docType: "receipt", category: "wifi", sourceId: v.id, recipientName: customerName || `0${ph}`, issueDate: today(),
-          lineItems: [{ description: `Wi-Fi data voucher ${code}: ${dataMb.toLocaleString("en-KE")} MB at KES ${rate} per MB`, quantity: 1, unitPrice: price, amount: price } as any],
+          lineItems: [{ description: pkg ? `Wi-Fi voucher ${code}: ${pkg.name} (${wifiTerms(pkg)})` : `Wi-Fi data voucher ${code}: ${dataMb!.toLocaleString("en-KE")} MB at KES ${rate} per MB`, quantity: 1, unitPrice: price, amount: price } as any],
           totalAmount: price, amountPaid: price, balance: 0, paymentAmount: price, paymentMethod: method, paymentReference: isRealRef(ref) ? ref : null,
           serviceLabel: "Wi-Fi hotspot",
         });
@@ -336,7 +350,7 @@ export function registerWifiRoutes(app: Express) {
       } catch (e: any) { console.warn(`[wifi] receipt for voucher ${v.id}: ${e?.message ?? e}`); }
 
       const net = String(st.wifiNetworkName ?? "").trim() || "the Chekata Wi-Fi";
-      const message = `Hi ${firstName(customerName)}, your Chekata Wi-Fi voucher is ${code} for ${dataMb.toLocaleString("en-KE")} MB. Connect to ${net} and the sign-in page opens: choose Voucher and sign in with this code and your phone number. Use it within ${hoursText(hours)} of first sign-in.`;
+      const message = `${customerName ? `Hi ${firstName(customerName)}, your` : "Your"} Chekata Wi-Fi voucher is ${code} for ${pkg ? `${pkg.name}: ${wifiTerms(pkg)}` : `${dataMb!.toLocaleString("en-KE")} MB`}. Connect to ${net} and the sign-in page opens: choose Voucher and sign in with this code and your phone number. ${pkg ? "The time starts at" : `Use it within ${hoursText(hours)} of`} first sign-in.`;
       let smsStatus = "not sent";
       if (b.sendSms !== false) {
         const r = await sendSms({ settings: st, to: `0${ph}`, message, source: "Wi-Fi voucher" });

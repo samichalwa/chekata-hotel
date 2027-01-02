@@ -32,8 +32,9 @@ import { useCurrentUser } from "@/hooks/use-auth";
 import { qrSvg } from "@/components/qr-code";
 import { PaymentSmsPaste } from "@/components/payment-sms-paste";
 import { WifiReports } from "@/components/wifi-reports";
+import { wifiTerms, type WifiPackage } from "@shared/wifi-packages";
 
-type Options = { pricePerMb: number; voucherDays: number; portalUrl: string; networkName: string };
+type Options = { pricePerMb: number; voucherDays: number; portalUrl: string; networkName: string; packages: WifiPackage[] };
 
 const errText = (e: any) => { const m = String(e?.message ?? e).replace(/^\d+:\s*/, ""); try { return JSON.parse(m).error ?? m; } catch { return m; } };
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -41,7 +42,7 @@ const hoursText = (h: number) => (h % 24 === 0 && h >= 24 ? `${h / 24} day${h ==
 const KIND: Record<string, string> = { guest: "Hotel guest", patron: "Patron", staff: "Staff", voucher: "Voucher" };
 
 type Session = { id: number; kind: string; label: string; mac: string; ip: string | null; startedAt: number; expiresAt: number; online: boolean; mbIn: number; mbOut: number; endedAt: number | null; endedBy: string | null; dataLeftMb: number | null };
-type Voucher = { id: number; code: string; data_mb: number; used_mb: number; price_per_mb: number; hours: number; devices: number; customer_name: string | null; phone: string; amount: number; payment_method: string; payment_reference: string | null; sms_status: string | null; status: string; sold_by: string; created_at: number; first_used_at: number | null; expires_at: number | null; cancel_reason: string | null };
+type Voucher = { id: number; code: string; data_mb: number | null; used_mb: number; price_per_mb: number | null; package_name: string | null; speed_mbps: number | null; hours: number; devices: number; customer_name: string | null; phone: string; amount: number; payment_method: string; payment_reference: string | null; sms_status: string | null; status: string; sold_by: string; created_at: number; first_used_at: number | null; expires_at: number | null; cancel_reason: string | null };
 type WifiTable = { id: number; name: string; outlet: string | null; wifiCode: string };
 
 export default function WifiPage() {
@@ -53,7 +54,7 @@ export default function WifiPage() {
   const soldToday = (vouchers.data ?? []).filter((v) => new Date(v.created_at).toDateString() === new Date().toDateString() && v.status === "active");
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <PageHeader title="Wi-Fi Hotspot" description="Who is on the guest Wi-Fi, data voucher sales and table QR codes. The price per MB, time limits and device limits are in Settings → Wi-Fi hotspot settings." />
+      <PageHeader title="Wi-Fi Hotspot" description="Who is on the guest Wi-Fi, voucher sales and table QR codes. Packages, the price per MB, time limits and device limits are in Settings → Wi-Fi hotspot settings." />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Devices with access" value={String(live.length)} icon={Wifi} />
         <StatCard label="Online now" value={String(live.filter((s) => s.online).length)} icon={Wifi} />
@@ -121,41 +122,44 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
   const rate = options?.pricePerMb || 0;
   const days = options?.voucherDays || 30;
   const [open, setOpen] = useState(false);
-  const blank = { amount: "", customerName: "", phone: "", paymentMethod: "cash", paymentReference: "", sms: "", smsAmount: null as number | null };
+  const packages = options?.packages ?? [];
+  const blank = { pkg: packages.length ? "" : "amount", amount: "", customerName: "", phone: "", paymentMethod: "cash", paymentReference: "", sms: "", smsAmount: null as number | null };
   const [f, setF] = useState(blank);
   const [done, setDone] = useState<(Voucher & { message: string }) | null>(null);
   const [cancel, setCancel] = useState<Voucher | null>(null);
-  const amt = Number(f.amount) || 0;
+  const pkg = packages.find((p) => String(p.id) === f.pkg), byAmount = f.pkg === "amount";
+  const amt = pkg ? pkg.price : Number(f.amount) || 0;
   const mb = rate > 0 ? Math.floor(amt / rate) : 0;
   const sell = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/wifi/vouchers", { amount: amt, customerName: f.customerName, phone: f.phone, paymentMethod: f.paymentMethod, paymentReference: f.paymentReference, smsAmount: f.smsAmount })).json(),
+    mutationFn: async () => (await apiRequest("POST", "/api/wifi/vouchers", { packageId: pkg?.id, amount: amt, customerName: f.customerName, phone: f.phone, paymentMethod: f.paymentMethod, paymentReference: f.paymentReference, smsAmount: f.smsAmount })).json(),
     onSuccess: (v) => { queryClient.invalidateQueries({ queryKey: ["/api/wifi/vouchers"] }); setOpen(false); setDone(v); },
-    onError: (e) => toast({ title: "Voucher not sold", description: errText(e), variant: "destructive" }),
+    onError: (e) => { queryClient.invalidateQueries({ queryKey: ["/api/wifi/options"] }); toast({ title: "Voucher not sold", description: errText(e), variant: "destructive" }); },
   });
+  const usedUp = (v: Voucher) => v.data_mb != null && Number(v.used_mb) >= Number(v.data_mb);
   const status = (v: Voucher) => v.status !== "active" ? <Badge variant="destructive">Cancelled</Badge>
     : v.expires_at && v.expires_at < Date.now() ? <Badge variant="secondary">Expired</Badge>
-    : Number(v.used_mb) >= Number(v.data_mb) ? <Badge variant="secondary">Used up</Badge>
+    : usedUp(v) ? <Badge variant="secondary">Used up</Badge>
     : v.first_used_at ? <Badge>In use, until {when(v.expires_at!)}</Badge> : <Badge variant="outline">Not used yet</Badge>;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <p className="text-sm text-muted-foreground">{rate > 0 ? `KES ${rate} per MB — KES 100 buys ${Math.floor(100 / rate).toLocaleString()} MB. Data must be used within ${days} days of first sign-in.` : "Set the price per MB in Settings first."}</p>
-        <Button onClick={() => { setF(blank); setOpen(true); }} disabled={!(rate > 0)} data-testid="button-wifi-sell"><Plus className="h-4 w-4 mr-1" />Sell voucher</Button>
+        <p className="text-sm text-muted-foreground">{rate > 0 ? `KES ${rate} per MB — KES 100 buys ${Math.floor(100 / rate).toLocaleString()} MB. Data must be used within ${days} days of first sign-in.` : packages.length ? "" : "Add a package or set the price per MB in Settings first."}</p>
+        <Button onClick={() => { setF(blank); setOpen(true); }} disabled={!(rate > 0) && !packages.length} data-testid="button-wifi-sell"><Plus className="h-4 w-4 mr-1" />Sell voucher</Button>
       </div>
       <Card className="p-0 overflow-x-auto">
         <Table>
-          <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Customer</TableHead><TableHead>Data</TableHead><TableHead className="text-right">Paid</TableHead><TableHead>Sold</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Customer</TableHead><TableHead>Package</TableHead><TableHead className="text-right">Paid</TableHead><TableHead>Sold</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader>
           <TableBody>
             {rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">No vouchers sold yet.</TableCell></TableRow>}
             {rows.map((v) => (
               <TableRow key={v.id} data-testid={`row-wifi-voucher-${v.id}`}>
                 <TableCell className="font-mono font-semibold">{v.code}</TableCell>
                 <TableCell className="text-sm">{v.customer_name ? <>{v.customer_name}<div className="text-xs text-muted-foreground">{v.phone}</div></> : v.phone}</TableCell>
-                <TableCell className="text-sm">{Number(v.data_mb).toLocaleString()} MB<div className="text-xs text-muted-foreground">{Number(v.used_mb).toFixed(1)} MB used</div></TableCell>
+                <TableCell className="text-sm"><div className="min-w-0">{v.package_name ? <>{v.package_name}<div className="text-xs text-muted-foreground">{wifiTerms({ hours: v.hours, dataMb: v.data_mb, speedMbps: v.speed_mbps, devices: v.devices })}</div></> : `${Number(v.data_mb).toLocaleString()} MB`}<div className="text-xs text-muted-foreground">{Number(v.used_mb).toFixed(1)} MB used</div></div></TableCell>
                 <TableCell className="text-right text-sm">{kes(Number(v.amount))}<div className="text-xs text-muted-foreground">{v.payment_method === "mpesa" ? "M-Pesa" : v.payment_method}{v.payment_reference ? ` ${v.payment_reference}` : ""}</div></TableCell>
                 <TableCell className="text-sm">{when(v.created_at)}<div className="text-xs text-muted-foreground">{v.sold_by}</div></TableCell>
                 <TableCell>{status(v)}</TableCell>
-                <TableCell className="text-right">{v.status === "active" && Number(v.used_mb) < Number(v.data_mb) && !(v.expires_at && v.expires_at < Date.now()) && <Button size="sm" variant="ghost" onClick={() => setCancel(v)} data-testid={`button-wifi-cancel-${v.id}`}><Ban className="h-4 w-4 mr-1" />Cancel</Button>}</TableCell>
+                <TableCell className="text-right">{v.status === "active" && !usedUp(v) && !(v.expires_at && v.expires_at < Date.now()) && <Button size="sm" variant="ghost" onClick={() => setCancel(v)} data-testid={`button-wifi-cancel-${v.id}`}><Ban className="h-4 w-4 mr-1" />Cancel</Button>}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -166,10 +170,18 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Sell Wi-Fi voucher</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="space-y-1.5"><Label htmlFor="wifi-amount">Amount paid (KES)<Req /></Label>
+            {packages.length > 0 && <div className="space-y-1.5"><Label htmlFor="wifi-package">Package<Req /></Label>
+              <Select value={f.pkg} onValueChange={(v) => setF({ ...f, pkg: v })}>
+                <SelectTrigger id="wifi-package" data-testid="select-wifi-package"><SelectValue placeholder="Choose" /></SelectTrigger>
+                <SelectContent>{packages.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name}, {kes(p.price)}</SelectItem>)}{rate > 0 && <SelectItem value="amount">By amount</SelectItem>}</SelectContent>
+              </Select>
+              {pkg && <p className="text-xs text-muted-foreground" data-testid="text-wifi-terms">{wifiTerms(pkg)}. The time starts at first sign-in.</p>}
+            </div>}
+            {pkg && <div className="space-y-1.5"><Label htmlFor="wifi-price">Price (KES)</Label><Input id="wifi-price" value={pkg.price.toLocaleString("en-KE")} readOnly className="bg-muted" data-testid="input-wifi-price" /></div>}
+            {byAmount && <div className="space-y-1.5"><Label htmlFor="wifi-amount">Amount paid (KES)<Req /></Label>
               <Input id="wifi-amount" type="number" min="1" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} data-testid="input-wifi-amount" />
               <p className="text-xs text-muted-foreground" data-testid="text-wifi-mb">{amt > 0 ? `Gives ${mb.toLocaleString()} MB at KES ${rate} per MB, to use within ${days} days of first sign-in.` : `KES ${rate} per MB.`}</p>
-            </div>
+            </div>}
             <div className="space-y-1.5"><Label htmlFor="wifi-phone">Phone number<Req /></Label><Input id="wifi-phone" inputMode="tel" placeholder="07…" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="input-wifi-phone" /></div>
             <>
               <div className="space-y-1.5"><Label>Paid by<Req /></Label>
@@ -183,7 +195,7 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
             </>
             <p className="text-xs text-muted-foreground">The code is sent to the phone by SMS and a receipt is issued.</p>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={!(mb >= 1) || !f.phone.trim() || sell.isPending} onClick={() => sell.mutate()} data-testid="button-wifi-sell-confirm">{sell.isPending ? "Saving…" : mb >= 1 ? `Sell ${mb.toLocaleString()} MB` : "Sell"}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={!(pkg || (byAmount && mb >= 1)) || !f.phone.trim() || sell.isPending} onClick={() => sell.mutate()} data-testid="button-wifi-sell-confirm">{sell.isPending ? "Saving…" : pkg ? `Sell for ${kes(pkg.price)}` : byAmount && mb >= 1 ? `Sell ${mb.toLocaleString()} MB` : "Sell"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -214,11 +226,12 @@ function Vouchers({ rows }: { rows: Voucher[] }) {
   );
 }
 
+const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 function printVoucher(v: Voucher) {
   const w = window.open("", "_blank", "width=380,height=520");
   if (!w) return;
   w.document.write(`<!doctype html><html><head><title>Wi-Fi voucher ${v.code}</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:20px}h1{font-size:18px;margin:0}.c{font:bold 34px monospace;letter-spacing:6px;margin:14px 0}p{font-size:13px;margin:4px 0;color:#333}</style></head><body>
-    <h1>The Chekata — Wi-Fi</h1><div class="c">${v.code}</div><p>${Number(v.data_mb).toLocaleString()} MB · use within ${hoursText(Number(v.hours))} of first sign-in</p>
+    <h1>The Chekata — Wi-Fi</h1><div class="c">${v.code}</div>${v.package_name ? `<p><b>${esc(v.package_name)}</b></p><p>${wifiTerms({ hours: v.hours, dataMb: v.data_mb, speedMbps: v.speed_mbps, devices: v.devices })}</p><p>The time starts at first sign-in.</p>` : `<p>${Number(v.data_mb).toLocaleString()} MB · use within ${hoursText(Number(v.hours))} of first sign-in</p>`}
     <p>Connect to the Wi-Fi, choose <b>Voucher</b>, then enter this code and phone number ${v.phone}.</p>
     <script>window.onload=function(){setTimeout(function(){window.print()},300)}</script></body></html>`);
   w.document.close();

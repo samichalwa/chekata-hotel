@@ -335,7 +335,7 @@ SYS030|Changes the hotel's name, address, phone and email, and who gets office a
 SYS031|Opens the SMS provider settings. View only; the saved key is never shown.
 SYS032|Changes the SMS provider, user name, key and sender name, and sends a test SMS.
 SYS033|Opens the Wi-Fi hotspot settings. View only.
-SYS034|Changes the Wi-Fi network name, price per MB, voucher days, and time and device limits. Price changes wait for approval.
+SYS034|Adds, changes and switches off Wi-Fi packages, and changes the Wi-Fi network name, price per MB, voucher days, and time and device limits. Price changes wait for approval.
 SYS035|Opens the hotel stamp, logo and signatures used on documents. View only.
 SYS036|Changes the hotel stamp, the logo on documents and people's signatures.
 SYS037|Opens the online booking settings. View only.

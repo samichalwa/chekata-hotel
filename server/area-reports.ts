@@ -99,7 +99,7 @@ export async function wifiReport(p: Period, kindAsked: unknown) {
   }
   const people = Array.from(users.values()).map((u) => ({ ...u, devices: u.devices.size })).sort((a, b) => b.mb - a.mb);
   const byKind = Object.values(WIFI_KINDS).map((k) => { const x = people.filter((u) => u.kind === k); return { kind: k, users: x.length, devices: x.reduce((a, u) => a + u.devices, 0), signIns: x.reduce((a, u) => a + u.signIns, 0), mb: x.reduce((a, u) => a + u.mb, 0) }; }).filter((x) => x.users > 0);
-  const sold = vouchers.map((v) => ({ code: v.code as string, name: v.customer_name ?? "", phone: v.phone as string, mb: n(v.data_mb), amount: n(v.amount), method: v.payment_method === "mpesa" ? "M-Pesa" : v.payment_method === "card" ? "Card" : "Cash",
+  const sold = vouchers.map((v) => ({ code: v.code as string, name: v.customer_name ?? "", phone: v.phone as string, mb: v.data_mb == null ? null : n(v.data_mb), package: v.package_name ?? "By amount", amount: n(v.amount), method: v.payment_method === "mpesa" ? "M-Pesa" : v.payment_method === "card" ? "Card" : "Cash",
     reference: v.payment_reference ?? "", soldBy: v.sold_by as string, soldAt: n(v.created_at), status: v.status === "active" ? "Sold" : "Cancelled" }));
   const good = sold.filter((v) => v.status === "Sold");
   return { users: people, byKind, sessions, vouchers: sold, totals: { users: people.length, signIns: sessions.length, mb: people.reduce((a, u) => a + u.mb, 0), vouchers: good.length, sales: good.reduce((a, v) => a + v.amount, 0) } };
@@ -113,9 +113,9 @@ export function buildWifiWorkbook(r: WifiReport, p: Period): ExcelJS.Workbook {
     { fmt: { 6: MB, 7: TIME }, total: ["Total", "", "", sum(r.users.map((u) => u.devices)), r.totals.signIns, r.totals.mb, ""] });
   sheet(wb, "Sign-ins", "Internet Sign-ins", p, ["Signed in", "Who", "Type", "Phone", "Device", "Address", "Last seen", "Uploaded (MB)", "Downloaded (MB)", "Ended by"],
     r.sessions.map((s) => [cellTime(s.startedAt), s.who, s.kind, s.phone, s.mac, s.ip, cellTime(s.lastSeenAt), s.upMb, s.downMb, s.endedBy]), { fmt: { 1: TIME, 7: TIME, 8: MB, 9: MB } });
-  sheet(wb, "Vouchers sold", "Internet Vouchers Sold", p, ["Sold", "Code", "Customer", "Phone", "Data (MB)", "Amount (KES)", "Paid by", "Reference", "Sold by", "Status"],
-    r.vouchers.map((v) => [cellTime(v.soldAt), v.code, v.name, v.phone, v.mb, v.amount, v.method, v.reference, v.soldBy, v.status]),
-    { fmt: { 1: TIME, 5: "#,##0", 6: "#,##0.00" }, total: ["Total, cancelled left out", "", "", "", sum(r.vouchers.filter((v) => v.status === "Sold").map((v) => v.mb)), r.totals.sales, "", "", "", ""] });
+  sheet(wb, "Vouchers sold", "Internet Vouchers Sold", p, ["Sold", "Code", "Customer", "Phone", "Package", "Data (MB)", "Amount (KES)", "Paid by", "Reference", "Sold by", "Status"],
+    r.vouchers.map((v) => [cellTime(v.soldAt), v.code, v.name, v.phone, v.package, v.mb ?? "Unlimited", v.amount, v.method, v.reference, v.soldBy, v.status]),
+    { fmt: { 1: TIME, 6: "#,##0", 7: "#,##0.00" }, total: ["Total, cancelled left out", "", "", "", "", sum(r.vouchers.filter((v) => v.status === "Sold").map((v) => v.mb ?? 0)), r.totals.sales, "", "", "", ""] });
   return wb;
 }
 

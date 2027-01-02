@@ -1753,6 +1753,14 @@ INSERT INTO document_sequences (sequence_key, prefix, next_number, pad_length) V
   // Cancelled sales and reversed payments (server/reversals.ts).
   await ensureColumn("water_sales", "void_reference", "TEXT");
   await ensureColumn("wifi_vouchers", "void_reference", "TEXT");
+  // Wi-Fi packages. A voucher keeps the terms it was sold with; no data limit is stored as blank, and only vouchers sold by amount have a price per MB.
+  await sql.unsafe(`CREATE TABLE IF NOT EXISTS wifi_packages (id SERIAL PRIMARY KEY, name TEXT NOT NULL, price NUMERIC(14,2) NOT NULL, hours NUMERIC(10,2) NOT NULL, data_mb INTEGER, speed_mbps NUMERIC(8,2),
+    devices INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1, created_by TEXT, created_at BIGINT NOT NULL)`);
+  await sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS uq_wifi_package_name ON wifi_packages (LOWER(name))`);
+  await ensureColumn("wifi_vouchers", "package_id", "INTEGER");
+  await ensureColumn("wifi_vouchers", "package_name", "TEXT");
+  await ensureColumn("wifi_vouchers", "speed_mbps", "REAL");
+  await sql.unsafe(`ALTER TABLE wifi_vouchers ALTER COLUMN data_mb DROP NOT NULL, ALTER COLUMN price_per_mb DROP NOT NULL`);
   await ensureColumn("rent_invoice_payments", "void_reference", "TEXT");
   await ensureColumn("rent_invoice_payments", "reversed_at", "BIGINT");
   await ensureColumn("rent_invoice_payments", "reversed_by", "TEXT");

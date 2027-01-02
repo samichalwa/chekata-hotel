@@ -46,7 +46,7 @@ export function WifiSettingsCard() {
     <Card className="p-5 space-y-4" data-testid="card-wifi-settings">
       <div>
         <h2 className="text-sm font-semibold flex items-center gap-2"><Wifi className="h-4 w-4" /> Wi-Fi hotspot</h2>
-        <p className="text-xs text-muted-foreground mt-1">Limits for the guest Wi-Fi login. When a patron's or staff member's time runs out they can sign in again. A voucher's data is the amount paid divided by the price per MB.</p>
+        <p className="text-xs text-muted-foreground mt-1">Limits for the guest Wi-Fi login. When a patron's or staff member's time runs out they can sign in again. For a voucher sold by amount, the data is the amount paid divided by the price per MB.</p>
       </div>
       <WaitingChanges type="price_change" target="wifi" />
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
