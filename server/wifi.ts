@@ -210,8 +210,8 @@ export function registerWifiRadiusRoutes(app: Express) {
   app.post("/api/wifi/radius/post-auth", radius(async (req, res) => {
     const username = attr(req.body, "User-Name");
     const mac = macKey(attr(req.body, "Calling-Station-Id"));
-    const id = await identify(username);
-    await recordGrant(id, mac, username, req.body);
+    // One at a time, so two devices signing in together can't both take the last place, nor sign in on a voucher being cancelled.
+    await oneAtATime(async () => recordGrant(await identify(username), mac, username, req.body));
     res.status(204).end();
   }));
 
@@ -236,6 +236,16 @@ export function registerWifiRadiusRoutes(app: Express) {
     res.status(204).end();
   }));
 
+  // Devices the hotel has cut off that the router still has online. chekata-billing asks every few seconds and tells the
+  // router to disconnect them (hotspot/disconnect.py); a device leaves this list when the router reports it has stopped.
+  // The router finds a hotspot device only by its address, so one that has since gone to another device is left out.
+  app.post("/api/wifi/radius/disconnects", radius(async (_req, res) => {
+    const rows = await sql`SELECT g.id, g.ip_address FROM wifi_grants g
+      WHERE g.ended_at IS NOT NULL AND g.online = 1 AND g.ip_address IS NOT NULL AND g.last_seen_at > ${Date.now() - 15 * 60_000}
+      AND NOT EXISTS (SELECT 1 FROM wifi_grants o WHERE o.ip_address = g.ip_address AND o.mac <> g.mac AND o.online = 1 AND o.last_seen_at >= g.last_seen_at)
+      ORDER BY g.ended_at LIMIT 50` as any[];
+    res.json({ disconnect: rows.map((g) => ({ id: g.id, ip: g.ip_address })) });
+  }));
 }
 
 /** Staff screens (Wi-Fi Hotspot module). */
@@ -259,14 +269,14 @@ export function registerWifiRoutes(app: Express) {
         for (const v of vs) if (v.data_mb != null) left.set(`V:${v.id}`, Math.max(0, n(v.data_mb) - n(v.used) / 1048576));
       }
       res.json(rows.map((g) => ({ id: g.id, kind: g.kind, dataLeftMb: left.has(g.subject_key) ? left.get(g.subject_key) : null, label: g.subject_label, mac: g.mac, ip: g.ip_address, startedAt: n(g.started_at), expiresAt: n(g.expires_at),
-        online: !!g.online && n(g.last_seen_at) > now - 15 * 60_000, lastSeenAt: n(g.last_seen_at), mbIn: n(g.bytes_in) / 1048576, mbOut: n(g.bytes_out) / 1048576,
+        online: !!g.online && !g.ended_at && n(g.last_seen_at) > now - 15 * 60_000, lastSeenAt: n(g.last_seen_at), mbIn: n(g.bytes_in) / 1048576, mbOut: n(g.bytes_out) / 1048576,
         endedAt: g.ended_at ? n(g.ended_at) : null, endedBy: g.ended_by })));
     } catch (e) { fail(res, e); }
   });
 
   app.post("/api/wifi/sessions/:id/end", W, async (req, res) => {
     try {
-      const [g] = await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)}, online = 0 WHERE id = ${Number(req.params.id)} AND ended_at IS NULL RETURNING id` as any[];
+      const [g] = await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)} WHERE id = ${Number(req.params.id)} AND ended_at IS NULL RETURNING id` as any[];
       if (!g) throw new WifiError("That device's access has already ended.", 409);
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
@@ -377,7 +387,7 @@ export function registerWifiRoutes(app: Express) {
         });
         return cur;
       });
-      await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)}, online = 0 WHERE subject_key = ${`V:${v.id}`} AND ended_at IS NULL`;
+      await sql`UPDATE wifi_grants SET ended_at = ${Date.now()}, ended_by = ${who(req)} WHERE subject_key = ${`V:${v.id}`} AND ended_at IS NULL`;
       void saleCancelled("wifi", `Wi-Fi voucher ${v.code}`, Number(v.amount) || 0, who(req), reason, "/wifi");
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
